@@ -1,7 +1,7 @@
 # AskDesk Status
 
 ## Current
-Prompt 3 (accounts and access, SPEC A1–A9): done. Waiting for the Prompt 3 human checks.
+Prompt 3 (accounts and access, SPEC A1–A9): done. Human checks passed (2026-12-16).
 - [x] 3.1 Seed command (`python -m app.seed`): pilot workspace + admin + public demo workspace (A1)
 - [x] 3.2 Email through Celery + SMTP (Mailpit now, Gmail later) (A2, A5)
 - [x] 3.3 Signup at /w/{slug}/auth/signup + email verification (A2)
@@ -37,4 +37,4 @@ Prompt 3 (accounts and access, SPEC A1–A9): done. Waiting for the Prompt 3 hum
 - One Vitest run failed once right after `npm install` (not reproducible in 6 reruns or in CI).
 
 ## Next
-- Finish the Prompt 3 human checks, then Prompt 4.
+- Prompt 4.
