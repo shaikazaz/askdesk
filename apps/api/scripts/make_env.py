@@ -10,7 +10,9 @@ import secrets
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+_PARENTS = Path(__file__).resolve().parents
+# apps/api/scripts/make_env.py -> parents[3] is the repo root (inside Docker there is none).
+REPO_ROOT = _PARENTS[3] if len(_PARENTS) > 3 else _PARENTS[-1]
 GENERATED = ("POSTGRES_PASSWORD", "JWT_SECRET")
 _URL_PASSWORD = re.compile(r"(://[^:/@]+:)[^@]*(@)")
 

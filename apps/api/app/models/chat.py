@@ -1,0 +1,90 @@
+import datetime as dt
+import uuid
+from typing import Any
+
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, Text, UniqueConstraint, text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db.base import Base, CreatedAt, Timestamps, UUIDPk, WorkspaceScoped, check_in
+
+MESSAGE_ROLES = ("user", "assistant")
+ANSWER_TYPES = ("answer", "not_found", "verified", "error")
+RATINGS = ("up", "down")
+ESCALATION_STATUSES = ("open", "answered", "closed")
+
+
+class Conversation(UUIDPk, WorkspaceScoped, Timestamps, Base):
+    __tablename__ = "conversations"
+    __table_args__ = (Index("ix_conversations_user_id_updated_at", "user_id", "updated_at"),)
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    title: Mapped[str | None] = mapped_column(String(200))
+
+
+class Message(UUIDPk, WorkspaceScoped, CreatedAt, Base):
+    __tablename__ = "messages"
+    __table_args__ = (
+        CheckConstraint(check_in("role", MESSAGE_ROLES), name="role"),
+        CheckConstraint(
+            "answer_type IS NULL OR " + check_in("answer_type", ANSWER_TYPES), name="answer_type"
+        ),
+        Index("ix_messages_conversation_id_created_at", "conversation_id", "created_at"),
+        Index("ix_messages_workspace_id_created_at", "workspace_id", "created_at"),
+    )
+
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE")
+    )
+    role: Mapped[str] = mapped_column(String(10))
+    content: Mapped[str] = mapped_column(Text)
+    standalone_question: Mapped[str | None] = mapped_column(Text)  # SPEC D3 rewrite
+    # Saved with every assistant answer (SPEC E4).
+    answer_type: Mapped[str | None] = mapped_column(String(20))
+    citations: Mapped[list[Any]] = mapped_column(server_default=text("'[]'::jsonb"))
+    prompt_tokens: Mapped[int | None]
+    completion_tokens: Mapped[int | None]
+    latency_ms: Mapped[int | None]
+    provider: Mapped[str | None] = mapped_column(String(30))
+    model: Mapped[str | None] = mapped_column(String(100))
+    prompt_version: Mapped[str | None] = mapped_column(String(30))
+    # messages -> verified_answers -> escalations -> messages is a cycle, so this FK is
+    # added after the tables exist (use_alter).
+    verified_answer_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("verified_answers.id", ondelete="SET NULL", use_alter=True)
+    )
+
+
+class Feedback(UUIDPk, WorkspaceScoped, CreatedAt, Base):
+    __tablename__ = "feedback"
+    __table_args__ = (
+        UniqueConstraint("message_id", "user_id"),
+        CheckConstraint(check_in("rating", RATINGS), name="rating"),
+    )
+
+    message_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"))
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    rating: Mapped[str] = mapped_column(String(4))
+    reason: Mapped[str | None] = mapped_column(Text)
+
+
+class Escalation(UUIDPk, WorkspaceScoped, Timestamps, Base):
+    __tablename__ = "escalations"
+    __table_args__ = (
+        CheckConstraint(check_in("status", ESCALATION_STATUSES), name="status"),
+        Index(
+            "ix_escalations_workspace_id_status_created_at", "workspace_id", "status", "created_at"
+        ),
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    message_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("messages.id", ondelete="SET NULL")
+    )
+    question: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(10), server_default=text("'open'"))
+    answer: Mapped[str | None] = mapped_column(Text)
+    answered_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    answered_at: Mapped[dt.datetime | None]  # response time = answered_at - created_at
+    email_sent_at: Mapped[dt.datetime | None]

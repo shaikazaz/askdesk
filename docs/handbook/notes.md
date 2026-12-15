@@ -21,3 +21,18 @@
 **Interview Qs:**
 1. *Why `secrets` and not `random`?* `random` is a predictable generator meant for simulations. `secrets` uses the operating system's cryptographic generator, so values can't be guessed.
 2. *Why hex for the database password?* It goes inside a URL. Hex has only 0-9 and a-f, so no character needs URL escaping.
+
+## P2.2 Database: async SQLAlchemy models + Alembic migration for every SPEC table
+**Why:** All later features store data. The schema itself blocks some bugs, so they can't happen even if app code is wrong.
+**How it works:**
+- 14 tables: workspaces, users, refresh_tokens, email_tokens, documents, chunks, conversations, messages, feedback, escalations, verified_answers, verified_answer_sources, feature_flags, audit_logs. Every table except `workspaces` has a NOT NULL `workspace_id` (SPEC A1).
+- `chunks.embedding` is `vector(1024)` with an HNSW cosine index; `chunks.tsv` is a generated `tsvector` (from `embed_text`) with a GIN index. Postgres fills `tsv` by itself.
+- Rules enforced by the database: a published document must have `doc_date` (B4); only one published version per version group (B5, partial unique index); no duplicate file per workspace (B1); no self-approval of verified answers (F2); valid roles/statuses; lowercase emails.
+- `messages → verified_answers → escalations → messages` is a cycle, so that one foreign key is added at the end of the migration (`use_alter=True`).
+- Migration `0001` creates the `vector` extension first and drops it on downgrade.
+- Runs inside Docker: Windows Smart App Control blocks SQLAlchemy's compiled files on the laptop, so pytest and alembic run in the `api` container.
+**Files:** `apps/api/app/db/base.py` (`Base`, mixins, `EMBED_DIM`), `app/db/session.py` (`make_engine`, `get_session`), `app/models/*.py`, `migrations/env.py`, `migrations/versions/0001_initial_schema.py`, `alembic.ini`, `Dockerfile`, `docker-compose.yml` (postgres, redis, api).
+**Tests:** `tests/test_migrations.py` (fresh DB: upgrade → downgrade → upgrade; models match migration; indexes; vector(1024); generated tsv; workspace_id everywhere), `tests/test_models.py` (rollback isolation, keyword + vector search, and each DB rule with a negative test).
+**Interview Qs:**
+1. *Why HNSW and not IVFFlat?* HNSW needs no training step and gives good recall even on a small or empty table. IVFFlat must be built after data exists, and its lists must be tuned.
+2. *Why a generated tsvector column instead of computing it in Python?* Postgres keeps it in sync on every insert and update, so it can never be stale, and the GIN index can use it directly.

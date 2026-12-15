@@ -11,8 +11,10 @@ from typing import Annotated, Literal
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-# apps/api/app/core/config.py -> parents[4] is the repo root (missing inside Docker: that's fine).
-_REPO_ROOT_ENV = Path(__file__).resolve().parents[4] / ".env"
+# apps/api/app/core/config.py -> parents[4] is the repo root. Inside Docker the code sits at
+# /app/app/core, so there is no repo root; env vars come from docker compose instead.
+_PARENTS = Path(__file__).resolve().parents
+_REPO_ROOT_ENV = _PARENTS[4] / ".env" if len(_PARENTS) > 4 else None
 
 FAKE = "fake"
 KNOWN_LLM_PROVIDERS = {"ollama", "groq", "gemini", FAKE}

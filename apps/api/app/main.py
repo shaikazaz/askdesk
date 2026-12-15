@@ -10,6 +10,7 @@ from app.core.config import Settings, get_settings
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging, get_logger
 from app.core.request_context import RequestContextMiddleware
+from app.db.session import make_engine, make_sessionmaker
 
 API_VERSION = "0.1.0"
 
@@ -22,6 +23,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         get_logger("app").info("startup", env=settings.ENV)
         yield
+        await app.state.engine.dispose()
         get_logger("app").info("shutdown")
 
     is_prod = settings.ENV == "production"
@@ -34,6 +36,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url=None if is_prod else "/openapi.json",
     )
     app.state.settings = settings
+    # The engine connects lazily: creating it here opens no connection.
+    app.state.engine = make_engine(settings.DATABASE_URL)
+    app.state.sessionmaker = make_sessionmaker(app.state.engine)
 
     register_error_handlers(app)
     app.add_middleware(RequestContextMiddleware)

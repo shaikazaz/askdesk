@@ -1,0 +1,27 @@
+"""Import every model so Base.metadata knows all tables (used by Alembic and tests)."""
+
+from app.db.base import Base
+from app.models.audit import AuditLog
+from app.models.chat import Conversation, Escalation, Feedback, Message
+from app.models.document import Chunk, Document
+from app.models.user import EmailToken, RefreshToken, User
+from app.models.verified import VerifiedAnswer, VerifiedAnswerSource
+from app.models.workspace import FeatureFlag, Workspace
+
+__all__ = [
+    "AuditLog",
+    "Base",
+    "Chunk",
+    "Conversation",
+    "Document",
+    "EmailToken",
+    "Escalation",
+    "FeatureFlag",
+    "Feedback",
+    "Message",
+    "RefreshToken",
+    "User",
+    "VerifiedAnswer",
+    "VerifiedAnswerSource",
+    "Workspace",
+]

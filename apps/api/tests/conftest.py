@@ -1,6 +1,13 @@
-"""Shared test setup. Tests run offline with fake LLM, embedder and email providers."""
+"""Shared test setup.
+
+- Tests run offline with fake LLM, embedder and email providers.
+- A separate test database (<your db>_test) is dropped, recreated and migrated once per run.
+- Each DB test runs inside a transaction that is rolled back afterwards.
+"""
 
 import os
+import re
+from pathlib import Path
 
 # Set before any app import so cached settings never see real providers or real secrets.
 os.environ.update(
@@ -14,15 +21,82 @@ os.environ.update(
     }
 )
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379/15")
-os.environ.setdefault(
-    "DATABASE_URL", "postgresql+asyncpg://askdesk:askdesk@localhost:5432/askdesk_test"
-)
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from httpx import ASGITransport, AsyncClient
+from pydantic import ValidationError
+from sqlalchemy import text
+from sqlalchemy.engine import Connection, make_url
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from app.core.config import Settings
+from app.db.session import get_session
 from app.main import create_app
+
+API_DIR = Path(__file__).resolve().parents[1]
+_FALLBACK_URL = "postgresql+asyncpg://askdesk:askdesk@localhost:5432/askdesk"
+
+
+def _test_database_url() -> str:
+    """TEST_DATABASE_URL if set, else DATABASE_URL (env or .env) with "_test" on the db name."""
+    explicit = os.environ.get("TEST_DATABASE_URL")
+    if explicit:
+        return explicit
+    try:
+        base = Settings().DATABASE_URL  # type: ignore[call-arg]
+    except ValidationError:
+        base = _FALLBACK_URL
+    url = make_url(base)
+    name = url.database or "askdesk"
+    if not name.endswith("_test"):
+        url = url.set(database=f"{name}_test")
+    return url.render_as_string(hide_password=False)
+
+
+TEST_DATABASE_URL = _test_database_url()
+os.environ["DATABASE_URL"] = TEST_DATABASE_URL  # the app under test only ever sees the test DB
+
+
+async def recreate_database(url: str) -> None:
+    """Drop and create an empty database (used for the test DB and the migration test DB)."""
+    parsed = make_url(url)
+    name = parsed.database or ""
+    if not re.fullmatch(r"[a-z0-9_]+_test(_[a-z0-9_]+)?", name):
+        raise RuntimeError(f"refusing to recreate a database not named like a test DB: {name!r}")
+    admin = create_async_engine(
+        parsed.set(database="postgres"), isolation_level="AUTOCOMMIT", poolclass=NullPool
+    )
+    async with admin.connect() as conn:
+        await conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
+        await conn.execute(text(f'CREATE DATABASE "{name}"'))
+    await admin.dispose()
+
+
+async def drop_database(url: str) -> None:
+    parsed = make_url(url)
+    admin = create_async_engine(
+        parsed.set(database="postgres"), isolation_level="AUTOCOMMIT", poolclass=NullPool
+    )
+    async with admin.connect() as conn:
+        await conn.execute(text(f'DROP DATABASE IF EXISTS "{parsed.database}" WITH (FORCE)'))
+    await admin.dispose()
+
+
+def alembic_config(connection: Connection) -> Config:
+    cfg = Config(str(API_DIR / "alembic.ini"))
+    cfg.attributes["connection"] = connection
+    return cfg
+
+
+def run_upgrade(connection: Connection, target: str = "head") -> None:
+    command.upgrade(alembic_config(connection), target)
+
+
+def run_downgrade(connection: Connection, target: str = "base") -> None:
+    command.downgrade(alembic_config(connection), target)
 
 
 @pytest.fixture
@@ -37,6 +111,48 @@ def app(settings: Settings):
 
 @pytest.fixture
 async def client(app):
-    transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as c:
+    """HTTP client for tests that don't touch the database."""
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
+
+
+@pytest.fixture(scope="session")
+async def db_engine():
+    await recreate_database(TEST_DATABASE_URL)
+    engine = create_async_engine(TEST_DATABASE_URL, poolclass=NullPool)
+    async with engine.begin() as conn:
+        await conn.run_sync(run_upgrade)
+    yield engine
+    await engine.dispose()
+
+
+@pytest.fixture
+async def db_session(db_engine):
+    """A session inside a transaction that is always rolled back after the test.
+
+    Code under test may call commit(): with create_savepoint it only releases a savepoint,
+    so nothing reaches the database for real.
+    """
+    async with db_engine.connect() as conn:
+        outer = await conn.begin()
+        session = AsyncSession(
+            bind=conn, join_transaction_mode="create_savepoint", expire_on_commit=False
+        )
+        try:
+            yield session
+        finally:
+            await session.close()
+            await outer.rollback()
+
+
+@pytest.fixture
+async def db_client(app, db_session):
+    """HTTP client whose requests use the rolled-back test session."""
+
+    async def _session_override():
+        yield db_session
+
+    app.dependency_overrides[get_session] = _session_override
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        yield c
+    app.dependency_overrides.clear()

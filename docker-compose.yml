@@ -1,0 +1,68 @@
+# Development stack. Start with:  docker compose up
+# Ollama is NOT here: containers use the Ollama on your laptop (host.docker.internal:11434).
+name: askdesk
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-askdesk}
+      POSTGRES_DB: ${POSTGRES_DB:-askdesk}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run apps/api/scripts/make_env.py to create .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 512m
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction", "--save", ""]
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 128m
+
+  api:
+    build: &api_build
+      context: ./apps/api
+      additional_contexts:
+        certs: ./infra/certs
+    image: askdesk-api-dev
+    env_file: .env
+    environment: &api_env
+      # Inside Docker the services are reached by name, not localhost.
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-askdesk}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-askdesk}
+      REDIS_URL: redis://redis:6379/0
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+      WATCHFILES_FORCE_POLLING: "true"
+    command: >-
+      sh -c "alembic upgrade head &&
+      uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --no-access-log
+      --reload --reload-dir app --reload-dir migrations"
+    volumes:
+      - ./apps/api:/app
+    ports:
+      - "127.0.0.1:8000:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    mem_limit: 512m
+
+volumes:
+  pgdata:
