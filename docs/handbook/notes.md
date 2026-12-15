@@ -104,3 +104,30 @@
 **Interview Qs:**
 1. *Why `uv sync --frozen`?* It installs exactly what `uv.lock` says and fails if the lock is out of date, so CI never tests different versions than the ones you committed.
 2. *Why `permissions: contents: read`?* The default token can write to the repo. If a dependency or step were compromised, a read-only token limits the damage.
+
+## P3.1 Seed command: pilot workspace, first admin, public demo workspace (SPEC A1)
+**Why:** Signup needs a workspace with an allowed email domain, and someone must be admin from day one. "Try the demo" needs a demo workspace.
+**How it works:**
+- `python -m app.seed --slug .. --name .. --domain .. --admin-email ..` checks the input (slug format, admin email must use the domain), then asks for the admin password twice with `getpass` (hidden typing). The password is never printed, logged or passed on the command line.
+- It creates only what is missing and never changes what exists, so running it twice is safe. A slug that exists with a different domain stops the command.
+- The admin is created active and verified. The demo workspace has `is_demo=true` and no email domain (nobody can sign up there; visitors get guest sessions).
+- Note: the prompt calls the flag `is_public_demo`; the column from Prompt 2 is `is_demo`. Same meaning, so no migration.
+- Shared helpers in `app/core/security.py`: Argon2id hashing (`hash_password`, `verify_password` with a dummy hash so unknown emails cost the same time), random tokens stored as SHA-256 (`new_token`, `hash_token`), access JWTs (`create_access_token`, `decode_access_token`: HS256 only, audience, required claims).
+**Files:** `apps/api/app/seed.py` (`check_input`, `ask_password`, `run_seed`, `main`), `app/core/security.py`, `app/core/config.py` (new account settings).
+**Tests:** `tests/test_seed.py` (creates all three; second run changes nothing and does not ask for a password; bad input; password asked twice and never printed), `tests/test_security.py` (Argon2id, wrong/missing hash, email format, token hashing, expired/forged/`alg=none`/wrong-type JWTs).
+**Interview Qs:**
+1. *Why `getpass` instead of a `--password` argument?* Command-line arguments end up in shell history and in the process list, where other users can see them. `getpass` reads from the terminal without echoing.
+2. *Why verify against a dummy hash when the email is unknown?* Argon2 is slow on purpose. If unknown emails returned at once, an attacker could time the responses to find out which emails have accounts.
+
+## P3.2 Email through Celery: SMTP sender for Mailpit and Gmail (SPEC A2, A5)
+**Why:** Sending email can take seconds or fail. The API should answer at once and let a background worker send (and retry) the email.
+**How it works:**
+- The API calls a `Mailer`. With `EMAIL_PROVIDER=smtp` that is `CeleryMailer`, which queues the `email.send` task (`.delay()` runs in a thread so the event loop never blocks). In tests (`EMAIL_PROVIDER=fake`) it is the `FakeEmailSender`, so tests stay offline.
+- The worker runs `send_email`: it builds the sender from settings and sends. Network/SMTP errors (`OSError`) are retried with backoff, up to 5 times.
+- `SmtpEmailSender` uses `smtplib`. `SMTP_STARTTLS=true` (Gmail) turns on TLS before login; the password is never sent over a plain connection. Mailpit needs neither.
+- Links put the token after `#` (`/verify-email#token=...`). The browser never sends the part after `#` to a server, so tokens do not end up in access logs. The log line shows only a masked address (`r***@college.edu`) and never the body.
+**Files:** `app/services/mail.py` (`CeleryMailer`, `make_mailer`, message texts), `app/tasks/email.py` (`send_email`, `mask_email`), `app/providers/smtp.py` (`SmtpEmailSender`), `app/providers/factory.py`, `app/worker.py` (`include=["app.tasks.email"]`).
+**Tests:** `tests/test_email_sending.py` (task registered; task sends and masks the log; mailer queues the task; Mailpit mode sends no password; Gmail mode does STARTTLS before login; links use `#token=`).
+**Interview Qs:**
+1. *Why queue email instead of sending it inside the request?* A slow or broken mail server would slow down or break signup. A queue also gives retries with backoff for free.
+2. *Why put the token after `#` in the link?* The fragment stays in the browser. It is not sent to the server, not written to proxy or access logs, and not leaked in the Referer header.

@@ -9,6 +9,7 @@ from collections.abc import Callable
 from app.core.config import FAKE, Settings
 from app.providers.base import EmailSender, Embedder, LLMClient
 from app.providers.fakes import FakeEmailSender, FakeEmbedder, FakeLLM
+from app.providers.smtp import SmtpEmailSender
 
 
 class FakeProviderInProductionError(RuntimeError):
@@ -23,7 +24,10 @@ LLM_BUILDERS: dict[str, Callable[[Settings], LLMClient]] = {FAKE: lambda s: Fake
 EMBEDDER_BUILDERS: dict[str, Callable[[Settings], Embedder]] = {
     FAKE: lambda s: FakeEmbedder(dim=s.EMBED_DIM)
 }
-EMAIL_BUILDERS: dict[str, Callable[[Settings], EmailSender]] = {FAKE: lambda s: FakeEmailSender()}
+EMAIL_BUILDERS: dict[str, Callable[[Settings], EmailSender]] = {
+    FAKE: lambda s: FakeEmailSender(),
+    "smtp": SmtpEmailSender,
+}
 
 
 def ensure_no_fakes_in_production(settings: Settings) -> None:

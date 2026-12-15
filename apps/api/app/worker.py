@@ -11,7 +11,7 @@ from app.core.logging import configure_logging
 
 def make_celery(settings: Settings | None = None) -> Celery:
     settings = settings or get_settings()
-    app = Celery("askdesk", broker=settings.REDIS_URL)
+    app = Celery("askdesk", broker=settings.REDIS_URL, include=["app.tasks.email"])
     app.conf.update(
         task_serializer="json",
         accept_content=["json"],  # never unpickle data from the broker
