@@ -1,7 +1,7 @@
 # AskDesk Status
 
 ## Current
-Prompt 2 (foundation): done. CI green: https://github.com/shaikazaz/askdesk/actions/runs/49648711787
+Prompt 2 (foundation): done. Human checks passed (2026-12-16). CI green: https://github.com/shaikazaz/askdesk/actions/runs/49648711787
 - [x] 2.1 API skeleton: settings, JSON logs, request IDs, error format, /health
 - [x] 2.2 Database: 14 tables, pgvector HNSW + GIN, migration 0001 (tests run in the api container)
 - [x] 2.3 Test setup: test DB, rollback per test, FakeLLM/FakeEmbedder/FakeEmailSender, production guard
