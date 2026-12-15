@@ -1,5 +1,9 @@
 # Development stack. Start with:  docker compose up
+#   web     http://localhost:5173   (Vite; /api/... is proxied to the api)
+#   api     http://localhost:8000   (FastAPI; docs at /docs)
+#   mailpit http://localhost:8025   (catches every email sent in development)
 # Ollama is NOT here: containers use the Ollama on your laptop (host.docker.internal:11434).
+# Run the API tests:  docker compose run --rm api python -m pytest
 name: askdesk
 
 services:
@@ -62,6 +66,54 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    mem_limit: 512m
+
+  worker:
+    build: *api_build
+    image: askdesk-api-dev
+    env_file: .env
+    environment: *api_env
+    # watchfiles restarts the worker when Python files change (polling, see WATCHFILES_FORCE_POLLING).
+    command: >-
+      watchfiles --filter python
+      "celery -A app.worker.celery_app worker --loglevel=INFO --concurrency=1"
+      app
+    volumes:
+      - ./apps/api:/app
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      api:
+        condition: service_started  # the api container runs the migrations first
+      redis:
+        condition: service_healthy
+    mem_limit: 512m
+
+  mailpit:
+    image: axllent/mailpit
+    environment:
+      MP_MAX_MESSAGES: "500"
+    ports:
+      - "127.0.0.1:8025:8025"  # web inbox
+      - "127.0.0.1:1025:1025"  # SMTP
+    mem_limit: 64m
+
+  web:
+    build:
+      context: ./apps/web
+      additional_contexts:
+        certs: ./infra/certs
+    image: askdesk-web-dev
+    environment:
+      VITE_API_PROXY_TARGET: http://api:8000
+      VITE_USE_POLLING: "true"
+    volumes:
+      - ./apps/web:/app
+      - /app/node_modules  # keep the Linux node_modules from the image
+    ports:
+      - "127.0.0.1:5173:5173"
+    depends_on:
+      - api
     mem_limit: 512m
 
 volumes:

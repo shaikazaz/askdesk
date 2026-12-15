@@ -62,3 +62,20 @@
 **Interview Qs:**
 1. *Why proxy `/api` instead of calling `http://localhost:8000` from the browser?* Same origin means cookies just work (httpOnly, SameSite=Lax) and no CORS rules are needed. Production uses the same layout through Caddy.
 2. *Why `min-h-dvh` and not `min-h-screen`?* On phones, `100vh` includes the area behind the browser's address bar, so content gets hidden. `dvh` follows the visible height.
+
+## P2.5 Dev Docker Compose (postgres, redis, mailpit, api, worker, web)
+**Why:** One command (`docker compose up`) starts everything, the same way on every machine. Low memory (D10): about 410 MB for the whole stack.
+**How it works:**
+- `postgres` (pgvector/pgvector:pg16) and `redis:7-alpine` with health checks; `api` and `worker` wait for them.
+- `api` runs `alembic upgrade head`, then uvicorn with `--reload` (polling through `WATCHFILES_FORCE_POLLING`, watching only `app/` and `migrations/`).
+- `worker` runs Celery (prefork, concurrency 1) under `watchfiles`, so it restarts when Python files change. JSON-only messages (no pickle), `acks_late`, prefetch 1.
+- `mailpit` catches every email: inbox at http://localhost:8025.
+- `web` runs the Vite dev server with polling and `VITE_API_PROXY_TARGET=http://api:8000`. `node_modules` lives in an anonymous volume, so the Windows copy is never used in Linux.
+- No Ollama container: `host.docker.internal:11434` reaches the laptop's Ollama.
+- Every port is bound to 127.0.0.1, so nothing is exposed to the Wi-Fi network.
+- `infra/certs/*.crt` (optional, git-ignored) is trusted inside both images. That fixes AVG's HTTPS scanning, which breaks `uv`/`npm` downloads in containers.
+**Files:** `docker-compose.yml`, `apps/api/Dockerfile`, `apps/web/Dockerfile`, `apps/api/app/worker.py` (`make_celery`, `celery_app`, `ping`).
+**Tests:** `tests/test_worker.py` (ping task runs and is registered; broker from settings; JSON only; acks_late). Checked by hand: `/api/health` through the web proxy, the worker ran a real `system.ping` job, API hot reload, containers reach Ollama.
+**Interview Qs:**
+1. *Why `accept_content=["json"]` in Celery?* Pickle can run code while it loads data. If someone could write to Redis, a pickle message could take over the worker. JSON is plain data.
+2. *Why bind ports to 127.0.0.1?* `"5432:5432"` listens on every network interface, so anyone on the same Wi-Fi could try the database. `127.0.0.1:` keeps it reachable only from the laptop.
