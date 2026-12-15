@@ -1,0 +1,42 @@
+"""FastAPI app factory. Run with: uvicorn app.main:create_app --factory"""
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI
+
+from app.api import health
+from app.core.config import Settings, get_settings
+from app.core.errors import register_error_handlers
+from app.core.logging import configure_logging, get_logger
+from app.core.request_context import RequestContextMiddleware
+
+API_VERSION = "0.1.0"
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()  # stops startup if a required value is missing
+    configure_logging(settings.LOG_LEVEL)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        get_logger("app").info("startup", env=settings.ENV)
+        yield
+        get_logger("app").info("shutdown")
+
+    is_prod = settings.ENV == "production"
+    app = FastAPI(
+        title="AskDesk API",
+        version=API_VERSION,
+        lifespan=lifespan,
+        docs_url=None if is_prod else "/docs",
+        redoc_url=None,
+        openapi_url=None if is_prod else "/openapi.json",
+    )
+    app.state.settings = settings
+
+    register_error_handlers(app)
+    app.add_middleware(RequestContextMiddleware)
+
+    app.include_router(health.router)
+    return app

@@ -1,7 +1,8 @@
 # AskDesk Status
 
 ## Current
-Prompt 1 (setup, rules, spec and computer check): done.
+Prompt 2 (foundation): in progress.
+- [x] 2.1 API skeleton: settings, JSON logs, request IDs, error format, /health
 
 ## Done
 - Prompt 1: CLAUDE.md, SPEC, DECISIONS, folders, .gitignore, .gitattributes, .env.example.
@@ -9,4 +10,4 @@ Prompt 1 (setup, rules, spec and computer check): done.
 - Private GitHub repo created: https://github.com/shaikazaz/askdesk
 
 ## Next
-- Prompt 2.
+- Prompt 2 tasks 2.2 to 2.8.
