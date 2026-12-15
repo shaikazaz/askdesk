@@ -49,3 +49,16 @@
 **Interview Qs:**
 1. *Why a savepoint instead of just rolling back the session?* App code calls `commit()`. Without a savepoint that commit would end the outer transaction and the data would stay. With `create_savepoint`, commit only releases a savepoint inside the outer transaction, which the fixture rolls back.
 2. *Why check for fakes in two places?* Settings validation can be skipped (`model_construct`, or a value changed after startup). The factory check runs right where a provider is built, so a fake can't slip through either way.
+
+## P2.4 Web app skeleton (Vite + React + TypeScript + Tailwind + Vitest)
+**Why:** The base for every screen in SPEC K. Phone-first from day one (K2).
+**How it works:**
+- Vite 8 dev server with React and the Tailwind v4 Vite plugin (`@import 'tailwindcss'` in `index.css`, no config file needed).
+- `proxy.ts` sends `/api/...` to the API with the `/api` prefix removed (`/api/health` → `/health`). The target comes from `VITE_API_PROXY_TARGET` (Docker: `http://api:8000`). In production Caddy will do the same, so the browser always calls same-origin `/api` URLs: no CORS needed.
+- `VITE_USE_POLLING=true` turns on polling, because Docker on Windows does not pass file-change events into containers.
+- Placeholder page: one centered column, `min-h-dvh` (correct height on phone browsers), bigger heading on wider screens.
+**Files:** `apps/web/vite.config.ts`, `apps/web/proxy.ts` (`apiProxy`, `stripApiPrefix`), `src/App.tsx`, `src/main.tsx`, `src/test/setup.ts`.
+**Tests:** `src/App.test.tsx` (heading and one `main` landmark), `proxy.test.ts` (prefix stripping, and `/apidocs` is not proxied).
+**Interview Qs:**
+1. *Why proxy `/api` instead of calling `http://localhost:8000` from the browser?* Same origin means cookies just work (httpOnly, SameSite=Lax) and no CORS rules are needed. Production uses the same layout through Caddy.
+2. *Why `min-h-dvh` and not `min-h-screen`?* On phones, `100vh` includes the area behind the browser's address bar, so content gets hidden. `dvh` follows the visible height.
