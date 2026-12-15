@@ -59,8 +59,10 @@ def check_input(data: SeedInput) -> SeedInput:
         raise SeedError("The pilot slug and the demo slug must be different.")
     if not is_valid_email(f"x@{domain}"):
         raise SeedError(f"Bad email domain {domain!r}.")
-    if not is_valid_email(email) or email_domain(email) != domain:
-        raise SeedError(f"The admin email must be a valid @{domain} address.")
+    # The seeded admin may use any address (the person running this is trusted).
+    # Sign-ups through the API must still use the workspace domain (SPEC A2).
+    if not is_valid_email(email):
+        raise SeedError("The admin email is not a valid email address.")
     if not data.name.strip():
         raise SeedError("The workspace name is empty.")
     return SeedInput(data.slug, data.name.strip(), domain, email, data.demo_slug, data.demo_name)
@@ -122,6 +124,11 @@ async def run_seed(
             )
         )
         report.append(f"Created admin {data.admin_email}.")
+        if email_domain(data.admin_email) != data.domain:
+            report.append(
+                f"Note: the admin email is not @{data.domain}. That is allowed for this admin; "
+                "everyone else must sign up with an @" + data.domain + " address."
+            )
     else:
         report.append(f"{data.admin_email} already exists: password and role not changed.")
 

@@ -63,7 +63,7 @@ async def test_seed_refuses_existing_slug_with_another_domain(db_session):
     [
         ({"slug": "Bad Slug"}, "Bad slug"),
         ({"demo_slug": "cse-pilot"}, "must be different"),
-        ({"admin_email": "head@gmail.com"}, "admin email"),
+        ({"admin_email": "not-an-email"}, "admin email"),
         ({"domain": "not a domain"}, "Bad email domain"),
         ({"name": "  "}, "name is empty"),
     ],
@@ -93,3 +93,29 @@ def test_cli_arguments(monkeypatch):
     assert data.demo_slug == "demo"  # from settings
     with pytest.raises(SystemExit):
         parse_args(["--slug", "cse"])  # missing required values
+
+
+async def test_seeded_admin_may_use_an_outside_address(db_session):
+    outside = SeedInput(**{**GOOD.__dict__, "admin_email": "Owner@Gmail.com"})
+    report = await run_seed(db_session, outside, lambda: SECRET)
+    pilot = await _get_ws(db_session, "cse-pilot")
+    assert pilot.email_domain == "college.edu"  # sign-ups still need @college.edu
+    admin = (
+        await db_session.execute(select(User).where(User.workspace_id == pilot.id))
+    ).scalar_one()
+    assert admin.email == "owner@gmail.com" and admin.role == "admin"
+    assert any("not @college.edu" in line for line in report)
+
+
+async def test_outside_admin_can_log_in_but_outsiders_cannot_sign_up(db_client, db_session, outbox):
+    outside = SeedInput(**{**GOOD.__dict__, "admin_email": "owner@gmail.com"})
+    await run_seed(db_session, outside, lambda: SECRET)
+    login = await db_client.post(
+        "/w/cse-pilot/auth/login", json={"email": "owner@gmail.com", "password": SECRET}
+    )
+    assert login.status_code == 200 and login.json()["role"] == "admin"
+    signup = await db_client.post(
+        "/w/cse-pilot/auth/signup", json={"email": "friend@gmail.com", "password": SECRET}
+    )
+    assert signup.status_code == 422
+    assert outbox == []

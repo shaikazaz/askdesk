@@ -108,7 +108,7 @@
 ## P3.1 Seed command: pilot workspace, first admin, public demo workspace (SPEC A1)
 **Why:** Signup needs a workspace with an allowed email domain, and someone must be admin from day one. "Try the demo" needs a demo workspace.
 **How it works:**
-- `python -m app.seed --slug .. --name .. --domain .. --admin-email ..` checks the input (slug format, admin email must use the domain), then asks for the admin password twice with `getpass` (hidden typing). The password is never printed, logged or passed on the command line.
+- `python -m app.seed --slug .. --name .. --domain .. --admin-email ..` checks the input (slug format, valid emails), then asks for the admin password twice with `getpass` (hidden typing). The password is never printed, logged or passed on the command line.
 - It creates only what is missing and never changes what exists, so running it twice is safe. A slug that exists with a different domain stops the command.
 - The admin is created active and verified. The demo workspace has `is_demo=true` and no email domain (nobody can sign up there; visitors get guest sessions).
 - Note: the prompt calls the flag `is_public_demo`; the column from Prompt 2 is `is_demo`. Same meaning, so no migration.
@@ -214,3 +214,4 @@
 **Interview Qs:**
 1. *Why 404 and not 403 for another workspace's data?* 403 says "this exists, but not for you". 404 reveals nothing, not even that the ID is real.
 2. *Why read the endpoints from the OpenAPI schema?* A hand-written list could be forgotten. The schema always lists every route, so a new endpoint without a matrix row fails CI.
+- Update: the seeded admin may use an email outside the workspace domain (the owner uses a personal address). The person running the seed is trusted; API sign-ups still must match the domain. Tests: `test_seeded_admin_may_use_an_outside_address`, `test_outside_admin_can_log_in_but_outsiders_cannot_sign_up`.
