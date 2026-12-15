@@ -56,9 +56,35 @@ class Settings(BaseSettings):
     SMTP_PORT: int = 1025
     SMTP_USER: str = ""
     SMTP_PASSWORD: SecretStr | None = None
+    # STARTTLS + login (Gmail: true, port 587). Off for Mailpit. The password is only ever
+    # sent after TLS is on.
+    SMTP_STARTTLS: bool = False
+    EMAIL_FROM: str = "AskDesk <no-reply@askdesk.local>"
 
     APP_BASE_URL: str = "http://localhost:5173"
     DAILY_REQUEST_CAP: int = 500
+
+    # Accounts and sessions (SPEC A2-A8)
+    ACCESS_TOKEN_MINUTES: int = 15
+    REFRESH_TOKEN_DAYS: int = 7
+    VERIFY_TOKEN_HOURS: int = 24
+    RESET_TOKEN_MINUTES: int = 30
+    GUEST_SESSION_MINUTES: int = 120
+    # Secure cookies need HTTPS. Browsers allow them on http://localhost, but not on a
+    # phone that opens http://<laptop-ip>:5173; set COOKIE_SECURE=false only for that.
+    COOKIE_SECURE: bool = True
+    # The browser sees the API under this prefix (Vite and Caddy strip it). The refresh
+    # cookie is limited to <prefix>/auth so it is not sent with every request.
+    API_PATH_PREFIX: str = "/api"
+    DEMO_WORKSPACE_SLUG: str = "demo"
+
+    # Rate limits (SPEC A6, A8)
+    LOGIN_LIMIT_PER_MINUTE: int = 5  # per IP + email
+    SIGNUP_LIMIT_PER_MINUTE: int = 3  # per IP
+    RESET_LIMIT_PER_MINUTE: int = 3  # per IP
+    LOCKOUT_FAILURES: int = 10
+    LOCKOUT_MINUTES: int = 15
+    GUEST_SESSIONS_PER_IP_PER_HOUR: int = 5
     SENTRY_DSN: str = ""
 
     @field_validator("LLM_PROVIDERS", mode="before")
