@@ -92,3 +92,15 @@
 **Interview Qs:**
 1. *Why commit the generated `openapi.json`?* The frontend build and its type generation then need no running API, and a diff in a pull request shows exactly how the API contract changed.
 2. *How does the role-matrix test protect you?* It finds endpoints from the schema, not from a list someone has to remember to update. A new endpoint without a row fails CI, so nobody can forget to decide who may call it.
+
+## P2.8 GitHub Actions CI
+**Why:** Every push is checked on a clean Linux machine, so "works on my laptop" problems are caught early.
+**How it works:**
+- `api` job: Postgres (pgvector/pgvector:pg16) and Redis run as service containers. uv installs the locked dependencies (`--frozen`), then `ruff check`, `ruff format --check` and pytest run. The tests create their own `askdesk_test` DB from `DATABASE_URL`.
+- `web` job: Node 24, `npm ci`, Vitest, then `npm run build` (TypeScript check + Vite build).
+- `permissions: contents: read` (least privilege); `concurrency` cancels old runs on the same branch. No secrets are needed: tests use fakes.
+**Files:** `.github/workflows/ci.yml`.
+**Tests:** CI runs every test listed above.
+**Interview Qs:**
+1. *Why `uv sync --frozen`?* It installs exactly what `uv.lock` says and fails if the lock is out of date, so CI never tests different versions than the ones you committed.
+2. *Why `permissions: contents: read`?* The default token can write to the repo. If a dependency or step were compromised, a read-only token limits the damage.
