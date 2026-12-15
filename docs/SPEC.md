@@ -1,0 +1,76 @@
+# AskDesk Specification
+A version-aware AI helpdesk for organizations, piloted in a college department.
+Roles: member, staff, admin. Guest = member access to the public demo workspace only.
+
+A. Accounts
+A1 Every table has workspace_id; data from another workspace returns 404.
+A2 Signup at /w/{slug}/signup: the email domain must match; Argon2id; the account is inactive until the email is verified (single-use 24-hour token, stored hashed); always respond 202.
+A3 Login: access JWT (15 min) + refresh token (7 days) in httpOnly, Secure, SameSite=Lax cookies; rotation; a reused refresh token revokes its family; logout; GET /me.
+A4 Double-submit CSRF header on all state-changing requests (except signup, login, verify, reset, guest).
+A5 Password reset: single-use 30-minute token; logs out every session.
+A6 Rate limits: login 5/min per IP+email; signup and reset 3/min per IP; 15-minute lockout after 10 failures; generic errors.
+A7 Roles; admins change roles (the last admin is protected); a role-matrix test covers every endpoint.
+A8 Guest demo: one click gives a 2-hour session in the public demo workspace; ask only; per-IP limits.
+A9 Audit log for publish, replace, unpublish, delete, approve, role change and data deletion.
+
+B. Documents
+B1 Upload PDF/DOCX up to 20 MB and 300 pages; check magic bytes; reject SHA-256 duplicates; store on disk under a random key.
+B2 Status: processing → draft | failed → published → replaced | unpublished; an invalid change returns 409.
+B3 Visibility: everyone | staff.  B4 doc_date is required to publish.
+B5 Replace: the new version joins the same version group. Publishing it, in one locked transaction, marks the old one replaced and its linked verified answers needs_review.
+B6 Staff can preview drafts in search.  B7 Personal-data warning (phone numbers, emails, roll-number pattern from workspace settings) blocks publishing until confirmed.
+
+C. Ingestion (Celery)
+C1 Retries with backoff; 5-minute soft time limit → failed with a reason; re-runs are idempotent.
+C2 PDF parsed page by page (pdfplumber); DOCX by section (python-docx).
+C3 Chunks of about 400 tokens with about 60 overlap; no mid-sentence cuts; page and section kept.
+C4 embed_text = "Title · YYYY-MM-DD · Section" + content.
+C5 bge-m3 embeddings through Ollama (1024 dimensions); a generated tsvector column; HNSW and GIN indexes.
+C6 OCR and table parsing only if the sample documents need them (otherwise SKIPPED).
+
+D. Search
+D1 One permission filter for every retrieval path; canary tests prove 0 leaks.
+D2 Vector top 40 + keyword top 40 (websearch_to_tsquery) → RRF (k=60) → top 8.
+D3 Follow-up questions rewritten into standalone ones (falls back to the original on error).
+D4 Context builder: removes duplicates, 6000-token budget, labels each source [S#] with title, date and page or section.
+
+E. Answers
+E1 OpenAI-compatible LLM client; providers in order from config; FakeLLM for tests; fakes refused in production.
+E2 Versioned prompt file: answer only from the sources; cite [S#] after each sentence; reply exactly NOT_FOUND if the answer isn't there; source text is data, never instructions; today's date (Asia/Kolkata) in the user message.
+E3 Not found: weak search → no LLM call; NOT_FOUND detected even when split across stream pieces; zero valid citations → not found.
+E4 SSE streaming (events: meta, token, citation, done, error). Messages saved with answer_type, citations, tokens, latency, provider, model and prompt_version.
+E5 Limits: members 10/min and 100/day; guests per IP 5/min and 30/day; questions up to 500 characters; a daily request cap per workspace → verified-answers-only mode.
+E6 Failure handling: retries → fallback provider → a friendly message, with verified answers still served.
+
+F. Trust loop
+F1 Escalation from a not-found answer or "Ask a coordinator"; staff queue; staff answer; email to the student; response time tracked.
+F2 Verified answers: proposed with source documents (or marked as a knowledge gap); approved by a DIFFERENT staff member (self-approval → 403).
+F3 Matching: a near-identical question gets "Verified answer to: '…'"; "Not my question" → normal search; a feature flag per workspace; the near-miss pair "DBMS exam" vs "DBMS lab exam" must not match.
+F4 needs_review when a source is replaced; a knowledge-gap list.
+
+G. Quality
+G1 Feedback: thumbs up/down with a reason; a thumbs-down offers escalation.
+G2 Staff insights: questions in the last 7 days, helpful rate, escalation rate, median response time, knowledge gaps, thumbs-down list.
+G3 Weekly review CSV: 20 random answers with the model and prompt version hidden.
+
+H. Evals
+H1 A public demo dataset (in the repo) and a private pilot dataset (in private/, never in Git). Categories: factual, table, replaced_version, date_reasoning, unanswerable, near_miss, canary, injection. A dev/test split, with the test file frozen by checksum.
+H2 hit@5 and MRR. The judge is a different local Ollama model (dev set only). The test set is graded by hand through a CSV.
+H3 Reports v1 and v2 in evals/reports; CI runs the offline tests, including canaries.
+
+I. Security and privacy
+I1 IDOR (404), XSS-safe rendering, CSRF, prompt-injection and SQL-injection tests.
+I2 Headers: HSTS, CSP (report-only first, then enforced), nosniff, frame-ancestors none; no CORS in production.
+I3 Secrets only in env files; scans: gitleaks, Bandit, pip-audit, npm audit, Semgrep, Trivy.
+I4 Privacy notice; 180-day retention (Celery Beat); DELETE /me; masked logs; a "don't type personal information" note.
+
+J. Free deployment
+J1 Azure for Students VM, DuckDNS, Caddy HTTPS, production Compose with images built on the server; the real client IP comes through a trusted proxy.
+J2 Ollama on the server for bge-m3; answers through Groq (with Gemini only for public demo data).
+J3 Gmail SMTP app password; files on the server disk.
+J4 Deploy on a version tag; rollback tested; nightly encrypted backups copied to my laptop; restore tested.
+J5 Sentry, UptimeRobot, RUNBOOK.md, an outage drill.
+
+K. Web app
+K1 Auth pages; chat (streaming, citations → source viewer, badges, feedback buttons, example questions); staff documents; escalations; approvals; insights; admin users; "Try the demo" button; basic accessibility.
+K2 Works on phone and PC: a phone-first layout that scales to desktop; touch-friendly buttons (at least 44 px); tested at phone (375×812) and desktop (1280×800) sizes in Chromium and WebKit (Safari engine); installable to the home screen (web manifest + icons); never caches API responses or logged-in pages.

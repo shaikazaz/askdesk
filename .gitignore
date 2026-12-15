@@ -1,0 +1,22 @@
+# Secrets: never commit real env files
+.env
+.env.*
+!.env.example
+
+# Private pilot data
+private/
+
+# Python
+.venv
+__pycache__
+.pytest_cache
+coverage
+
+# Node / frontend
+node_modules
+dist
+
+# Logs and test output
+*.log
+test-results
+playwright-report
