@@ -1,0 +1,78 @@
+"""The app refuses fake providers when ENV=production (CLAUDE.md quality rule 2)."""
+
+import pytest
+from pydantic import ValidationError
+
+from app.core.config import Settings
+from app.main import create_app
+from app.providers.factory import (
+    FakeProviderInProductionError,
+    ProviderNotAvailableError,
+    get_email_sender,
+    get_embedder,
+    get_llm_clients,
+)
+from app.providers.fakes import FakeEmailSender, FakeEmbedder, FakeLLM
+
+REAL = {
+    "DATABASE_URL": "postgresql+asyncpg://u:p@db/x",
+    "REDIS_URL": "redis://r:6379/0",
+    "JWT_SECRET": "p" * 40,
+    "LLM_PROVIDERS": "ollama,groq",
+    "EMBED_PROVIDER": "ollama",
+    "EMAIL_PROVIDER": "smtp",
+}
+
+
+def prod(**overrides) -> Settings:
+    return Settings(_env_file=None, **{**REAL, "ENV": "production", **overrides})  # type: ignore[call-arg]
+
+
+def unchecked_prod(**overrides) -> Settings:
+    """Production settings that skipped validation (e.g. built in code or changed later)."""
+    values = Settings(_env_file=None, **{**REAL, "ENV": "development"}).model_dump()  # type: ignore[call-arg]
+    values.update(ENV="production", **overrides)
+    return Settings.model_construct(**values)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"LLM_PROVIDERS": "fake"},
+        {"LLM_PROVIDERS": "ollama,fake"},
+        {"EMBED_PROVIDER": "fake"},
+        {"EMAIL_PROVIDER": "fake"},
+    ],
+)
+def test_production_settings_refuse_fakes(overrides):
+    with pytest.raises(ValidationError, match="fake providers are not allowed"):
+        prod(**overrides)
+
+
+def test_production_settings_accept_real_providers():
+    assert prod().fake_providers() == []
+
+
+def test_factories_refuse_fakes_even_if_validation_was_skipped():
+    with pytest.raises(FakeProviderInProductionError):
+        get_llm_clients(unchecked_prod(LLM_PROVIDERS=["fake"]))
+    with pytest.raises(FakeProviderInProductionError):
+        get_embedder(unchecked_prod(EMBED_PROVIDER="fake"))
+    with pytest.raises(FakeProviderInProductionError):
+        get_email_sender(unchecked_prod(EMAIL_PROVIDER="fake"))
+
+
+def test_app_refuses_to_start_in_production_with_fakes():
+    with pytest.raises(FakeProviderInProductionError):
+        create_app(unchecked_prod(EMAIL_PROVIDER="fake"))
+
+
+def test_test_env_builds_fakes(settings):
+    assert isinstance(get_llm_clients(settings)[0], FakeLLM)
+    assert isinstance(get_embedder(settings), FakeEmbedder)
+    assert isinstance(get_email_sender(settings), FakeEmailSender)
+
+
+def test_unregistered_real_provider_gives_a_clear_error():
+    with pytest.raises(ProviderNotAvailableError, match="ollama"):
+        get_llm_clients(prod())

@@ -36,3 +36,16 @@
 **Interview Qs:**
 1. *Why HNSW and not IVFFlat?* HNSW needs no training step and gives good recall even on a small or empty table. IVFFlat must be built after data exists, and its lists must be tuned.
 2. *Why a generated tsvector column instead of computing it in Python?* Postgres keeps it in sync on every insert and update, so it can never be stale, and the GIN index can use it directly.
+
+## P2.3 Test setup: test database, rollback per test, fakes, production guard
+**Why:** Tests must run offline, fast and repeatably (rule 2). Fakes must never reach production.
+**How it works:**
+- `conftest.py` uses a separate DB (`<db>_test`). It is dropped, recreated and migrated once per run. It refuses to drop any DB whose name doesn't look like a test DB.
+- `db_session` opens a connection, starts a transaction, and binds the session with `join_transaction_mode="create_savepoint"`, so even a `commit()` in app code is rolled back after the test. `db_client` is an httpx `AsyncClient` whose requests use that session.
+- `FakeLLM` returns queued replies (or a default), streams in small pieces (even mid-word), records calls, and can fail the first N calls. `FakeEmbedder` hashes words into 1024 slots, so similar texts get similar vectors. `FakeEmailSender` keeps an outbox.
+- Guard: `Settings` rejects `fake` providers when `ENV=production`. `providers.factory` checks again (for settings built without validation), and `create_app` calls the same check at startup.
+**Files:** `apps/api/app/providers/base.py` (interfaces), `fakes.py`, `factory.py` (`ensure_no_fakes_in_production`, `get_llm_clients`, `get_embedder`, `get_email_sender`), `tests/conftest.py`, `tests/factories.py`.
+**Tests:** `tests/test_fakes.py`, `tests/test_production_guard.py` (each fake setting in production fails; factories and `create_app` also refuse; real providers pass).
+**Interview Qs:**
+1. *Why a savepoint instead of just rolling back the session?* App code calls `commit()`. Without a savepoint that commit would end the outer transaction and the data would stay. With `create_savepoint`, commit only releases a savepoint inside the outer transaction, which the fixture rolls back.
+2. *Why check for fakes in two places?* Settings validation can be skipped (`model_construct`, or a value changed after startup). The factory check runs right where a provider is built, so a fake can't slip through either way.

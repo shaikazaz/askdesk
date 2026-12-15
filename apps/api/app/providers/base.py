@@ -1,0 +1,49 @@
+"""Provider interfaces: LLM chat, embeddings and email. Real and fake providers share them."""
+
+from collections.abc import AsyncIterator, Sequence
+from dataclasses import dataclass
+from typing import Protocol, TypedDict
+
+
+class ChatMessage(TypedDict):
+    role: str  # "system" | "user" | "assistant" (OpenAI-compatible)
+    content: str
+
+
+@dataclass(frozen=True)
+class LLMResult:
+    text: str
+    provider: str
+    model: str
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+
+
+class LLMError(Exception):
+    """A provider call failed (timeout, HTTP error, bad reply). Callers may fall back."""
+
+
+class LLMClient(Protocol):
+    provider: str
+    model: str
+
+    async def complete(self, messages: Sequence[ChatMessage], **options) -> LLMResult: ...
+
+    def stream(self, messages: Sequence[ChatMessage], **options) -> AsyncIterator[str]: ...
+
+
+class Embedder(Protocol):
+    dim: int
+
+    async def embed(self, texts: Sequence[str]) -> list[list[float]]: ...
+
+
+@dataclass(frozen=True)
+class EmailMessage:
+    to: str
+    subject: str
+    text: str
+
+
+class EmailSender(Protocol):
+    async def send(self, message: EmailMessage) -> None: ...

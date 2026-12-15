@@ -4,6 +4,7 @@
 Prompt 2 (foundation): in progress.
 - [x] 2.1 API skeleton: settings, JSON logs, request IDs, error format, /health
 - [x] 2.2 Database: 14 tables, pgvector HNSW + GIN, migration 0001 (tests run in the api container)
+- [x] 2.3 Test setup: test DB, rollback per test, FakeLLM/FakeEmbedder/FakeEmailSender, production guard
 - [x] 2.6 Local .env made by `apps/api/scripts/make_env.py` (done early: the database needs its password)
 
 ## Done

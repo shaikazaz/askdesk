@@ -11,12 +11,14 @@ from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging, get_logger
 from app.core.request_context import RequestContextMiddleware
 from app.db.session import make_engine, make_sessionmaker
+from app.providers.factory import ensure_no_fakes_in_production
 
 API_VERSION = "0.1.0"
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()  # stops startup if a required value is missing
+    ensure_no_fakes_in_production(settings)
     configure_logging(settings.LOG_LEVEL)
 
     @asynccontextmanager
