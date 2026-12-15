@@ -8,6 +8,7 @@ Prompt 2 (foundation): in progress.
 - [x] 2.4 Web skeleton: Vite + React + TS + Tailwind, /api proxy, Vitest
 - [x] 2.5 Dev Docker Compose: postgres, redis, mailpit, api, worker, web (about 410 MB in total)
 - [x] 2.6 Local .env made by `apps/api/scripts/make_env.py` (done early: the database needs its password)
+- [x] 2.7 `python -m app.export_openapi` writes apps/api/openapi.json; role-matrix test started
 
 ## Done
 - Prompt 1: CLAUDE.md, SPEC, DECISIONS, folders, .gitignore, .gitattributes, .env.example.

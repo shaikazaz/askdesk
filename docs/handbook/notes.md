@@ -79,3 +79,16 @@
 **Interview Qs:**
 1. *Why `accept_content=["json"]` in Celery?* Pickle can run code while it loads data. If someone could write to Redis, a pickle message could take over the worker. JSON is plain data.
 2. *Why bind ports to 127.0.0.1?* `"5432:5432"` listens on every network interface, so anyone on the same Wi-Fi could try the database. `127.0.0.1:` keeps it reachable only from the laptop.
+
+## P2.7 OpenAPI export without a server (+ role-matrix test started)
+**Why:** The web app will generate its TypeScript API types from `openapi.json` (openapi-typescript). The role matrix (rule 4) needs a list of every endpoint.
+**How it works:**
+- `python -m app.export_openapi` builds the app with placeholder settings (no .env, DB or Redis needed), calls `app.openapi()` and writes `apps/api/openapi.json`. No uvicorn and no network.
+- A test fails when the committed `openapi.json` is out of date, so the frontend types can't drift from the API.
+- `tests/test_role_matrix.py` reads every endpoint from the OpenAPI schema and fails if one has no row in `MATRIX`. Right now only anonymous requests are tested; the logged-in roles join when login exists.
+- Note: FastAPI 0.168 wraps included routers in a private `_IncludedRouter`, so `app.routes` no longer lists endpoints. The OpenAPI schema is the stable public list.
+**Files:** `apps/api/app/export_openapi.py` (`build_schema`, `render`, `main`), `apps/api/openapi.json`, `tests/test_role_matrix.py` (`MATRIX`, `api_endpoints`).
+**Tests:** `tests/test_export_openapi.py` (works without a server; writes the file; no settings values leak; committed file is up to date), `tests/test_role_matrix.py` (unlisted endpoint is caught; no stale rows; every role listed).
+**Interview Qs:**
+1. *Why commit the generated `openapi.json`?* The frontend build and its type generation then need no running API, and a diff in a pull request shows exactly how the API contract changed.
+2. *How does the role-matrix test protect you?* It finds endpoints from the schema, not from a list someone has to remember to update. A new endpoint without a row fails CI, so nobody can forget to decide who may call it.
