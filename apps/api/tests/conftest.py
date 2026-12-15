@@ -8,6 +8,7 @@
 import os
 import re
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 # Set before any app import so cached settings never see real providers or real secrets.
 os.environ.update(
@@ -20,7 +21,13 @@ os.environ.update(
         "LOG_LEVEL": "INFO",
     }
 )
-os.environ.setdefault("REDIS_URL", "redis://localhost:6379/15")
+# Tests always use Redis database 15 and empty it before each test, so they can never
+# touch the dev database 0 (the Celery queue and real rate-limit counters live there).
+os.environ["REDIS_URL"] = urlunsplit(
+    urlsplit(os.environ.get("REDIS_URL", "redis://localhost:6379/0"))._replace(path="/15")
+)
+# The test client calls the API without the "/api" prefix that Vite and Caddy strip.
+os.environ["API_PATH_PREFIX"] = ""
 
 import pytest
 from alembic import command
@@ -105,8 +112,23 @@ def settings() -> Settings:
 
 
 @pytest.fixture
-def app(settings: Settings):
-    return create_app(settings)
+async def app(settings: Settings):
+    app = create_app(settings)
+    yield app
+    await app.state.redis.aclose()
+
+
+@pytest.fixture
+async def redis(app):
+    """The app's Redis (test database 15), emptied before the test."""
+    await app.state.redis.flushdb()
+    return app.state.redis
+
+
+@pytest.fixture
+def outbox(app):
+    """Emails the app sent during the test (FakeEmailSender)."""
+    return app.state.mailer.outbox
 
 
 @pytest.fixture
@@ -145,14 +167,34 @@ async def db_session(db_engine):
             await outer.rollback()
 
 
+def _https_client(app) -> AsyncClient:
+    # https, so the client sends back the Secure cookies the API sets (like a browser).
+    return AsyncClient(transport=ASGITransport(app=app), base_url="https://test")
+
+
 @pytest.fixture
-async def db_client(app, db_session):
-    """HTTP client whose requests use the rolled-back test session."""
+async def db_client(app, db_session, redis):
+    """HTTP client whose requests use the rolled-back test session and a clean Redis."""
 
     async def _session_override():
         yield db_session
 
     app.dependency_overrides[get_session] = _session_override
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+    async with _https_client(app) as c:
         yield c
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+async def make_client(app, db_client):
+    """Extra clients (other browsers) that share the same app and test session."""
+    clients: list[AsyncClient] = []
+
+    def _make() -> AsyncClient:
+        c = _https_client(app)
+        clients.append(c)
+        return c
+
+    yield _make
+    for c in clients:
+        await c.aclose()

@@ -1,0 +1,120 @@
+"""SPEC A7: roles; admins change roles; the last admin is protected."""
+
+import pytest
+from sqlalchemy import select
+
+from app.models import AuditLog
+from tests.auth_helpers import csrf, log_in, make_active_user, make_guest
+from tests.factories import make_workspace
+
+
+@pytest.fixture
+async def ws(db_session):
+    return await make_workspace(db_session, slug="cse", email_domain="college.edu")
+
+
+@pytest.fixture
+async def admin(db_session, ws):
+    return await make_active_user(db_session, ws, role="admin", email="head@college.edu")
+
+
+@pytest.fixture
+async def as_admin(db_client, db_session, settings, admin):
+    return await log_in(db_client, db_session, settings, admin)
+
+
+async def set_role(client, user_id, role):
+    return await client.patch(f"/admin/users/{user_id}", json={"role": role}, headers=csrf(client))
+
+
+async def test_admin_promotes_a_member_and_it_is_audited(as_admin, db_session, ws, admin):
+    member = await make_active_user(db_session, ws)
+    response = await set_role(as_admin, member.id, "staff")
+    assert response.status_code == 200
+    assert response.json()["role"] == "staff"
+    await db_session.refresh(member)
+    assert member.role == "staff"
+
+    [entry] = (await db_session.execute(select(AuditLog))).scalars().all()
+    assert entry.action == "role_change" and entry.target_type == "user"
+    assert entry.target_id == member.id and entry.actor_user_id == admin.id
+    assert entry.workspace_id == ws.id
+    assert entry.details == {"from": "member", "to": "staff"}
+
+
+async def test_same_role_is_a_no_op_without_audit(as_admin, db_session, ws):
+    member = await make_active_user(db_session, ws)
+    assert (await set_role(as_admin, member.id, "member")).status_code == 200
+    assert (await db_session.execute(select(AuditLog))).first() is None
+
+
+async def test_last_admin_cannot_be_demoted(as_admin, db_session, admin):
+    response = await set_role(as_admin, admin.id, "staff")
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "last_admin"
+    await db_session.refresh(admin)
+    assert admin.role == "admin"
+    assert (await db_session.execute(select(AuditLog))).first() is None
+
+
+async def test_an_admin_can_step_down_when_another_admin_exists(
+    as_admin, make_client, db_session, settings, ws, admin
+):
+    second = await make_active_user(db_session, ws, role="admin")
+    assert (await set_role(as_admin, admin.id, "member")).status_code == 200
+    # Now `second` is the last admin and is protected.
+    other = await log_in(make_client(), db_session, settings, second)
+    assert (await set_role(other, second.id, "staff")).status_code == 409
+
+
+async def test_inactive_admins_do_not_count(as_admin, db_session, ws, admin):
+    await make_active_user(db_session, ws, role="admin", is_active=False)
+    assert (await set_role(as_admin, admin.id, "staff")).status_code == 409
+
+
+async def test_role_change_applies_at_once(db_client, make_client, db_session, settings, ws, admin):
+    member = await make_active_user(db_session, ws)
+    member_client = await log_in(make_client(), db_session, settings, member)
+    assert (await member_client.get("/admin/users")).status_code == 403
+
+    await log_in(db_client, db_session, settings, admin)
+    await set_role(db_client, member.id, "admin")
+    # Same access token as before: the role is read from the database on each request.
+    assert (await member_client.get("/admin/users")).status_code == 200
+
+
+@pytest.mark.parametrize("role", ["member", "staff"])
+async def test_non_admins_cannot_change_roles(db_client, db_session, settings, ws, admin, role):
+    actor = await make_active_user(db_session, ws, role=role)
+    await log_in(db_client, db_session, settings, actor)
+    response = await set_role(db_client, actor.id, "admin")
+    assert response.status_code == 403
+    await db_session.refresh(actor)
+    assert actor.role == role
+
+
+async def test_invalid_role_is_422(as_admin, db_session, ws):
+    member = await make_active_user(db_session, ws)
+    assert (await set_role(as_admin, member.id, "superuser")).status_code == 422
+    assert (await set_role(as_admin, member.id, "guest")).status_code == 422
+
+
+async def test_unknown_user_is_404(as_admin):
+    response = await set_role(as_admin, "6f1b0c56-0000-4000-8000-000000000000", "staff")
+    assert response.status_code == 404
+
+
+async def test_guests_have_no_role_to_change(as_admin, db_session):
+    demo = await make_workspace(db_session, is_demo=True)
+    guest = await make_guest(db_session, demo)
+    assert (await set_role(as_admin, guest.id, "admin")).status_code == 404
+
+
+async def test_admin_lists_users_of_the_workspace(as_admin, db_session, ws, admin):
+    member = await make_active_user(db_session, ws, role="member")
+    response = await as_admin.get("/admin/users")
+    assert response.status_code == 200
+    rows = {u["id"]: u for u in response.json()}
+    assert set(rows) == {str(admin.id), str(member.id)}
+    assert rows[str(member.id)]["role"] == "member"
+    assert "password_hash" not in rows[str(member.id)]

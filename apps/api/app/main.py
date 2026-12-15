@@ -4,14 +4,17 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from redis.asyncio import Redis
 
-from app.api import health
+from app.api import admin, auth, health
 from app.core.config import Settings, get_settings
+from app.core.csrf import CSRFMiddleware
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging, get_logger
 from app.core.request_context import RequestContextMiddleware
 from app.db.session import make_engine, make_sessionmaker
 from app.providers.factory import ensure_no_fakes_in_production
+from app.services.mail import make_mailer
 
 API_VERSION = "0.1.0"
 
@@ -25,6 +28,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         get_logger("app").info("startup", env=settings.ENV)
         yield
+        await app.state.redis.aclose()
         await app.state.engine.dispose()
         get_logger("app").info("shutdown")
 
@@ -41,9 +45,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # The engine connects lazily: creating it here opens no connection.
     app.state.engine = make_engine(settings.DATABASE_URL)
     app.state.sessionmaker = make_sessionmaker(app.state.engine)
+    # Rate limits and lockouts (SPEC A6). Like the engine, it connects on first use.
+    app.state.redis = Redis.from_url(settings.REDIS_URL, decode_responses=True)
+    app.state.mailer = make_mailer(settings)
 
     register_error_handlers(app)
+    # The last middleware added runs first: request IDs are set before the CSRF check.
+    app.add_middleware(CSRFMiddleware)
     app.add_middleware(RequestContextMiddleware)
 
     app.include_router(health.router)
+    app.include_router(auth.router)
+    app.include_router(admin.router)
     return app

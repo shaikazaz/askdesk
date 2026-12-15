@@ -31,11 +31,14 @@ INTERNAL_ERROR_MESSAGE = "Something went wrong. Please try again."
 class AppError(Exception):
     """Raise this from app code to return a clean error with our own code and message."""
 
-    def __init__(self, status_code: int, code: str, message: str) -> None:
+    def __init__(
+        self, status_code: int, code: str, message: str, headers: dict[str, str] | None = None
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
         self.code = code
         self.message = message
+        self.headers = headers
 
 
 def current_request_id(request: Request | None = None) -> str:
@@ -72,7 +75,9 @@ def _default_message(status_code: int) -> str:
 
 
 async def _app_error_handler(request: Request, exc: AppError) -> JSONResponse:
-    return error_response(exc.status_code, exc.code, exc.message, current_request_id(request))
+    return error_response(
+        exc.status_code, exc.code, exc.message, current_request_id(request), headers=exc.headers
+    )
 
 
 async def _http_error_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:

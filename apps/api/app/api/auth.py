@@ -1,0 +1,358 @@
+"""Accounts: signup, email verification, login, refresh, logout, password reset, guest
+sessions and GET /me (SPEC A2, A3, A5, A6, A8).
+
+Error messages are generic on purpose: no answer tells a caller whether an email has an
+account (no user enumeration).
+"""
+
+import datetime as dt
+import uuid
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, Path, Request, Response, status
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
+from app.api.deps import CurrentUserDep, RedisDep, SessionDep, SettingsDep
+from app.core import ratelimit
+from app.core.config import Settings
+from app.core.errors import AppError, current_request_id, error_response
+from app.core.security import (
+    email_domain,
+    hash_password,
+    is_valid_email,
+    needs_rehash,
+    normalize_email,
+    password_problem,
+    utcnow,
+    verify_password,
+)
+from app.models import User, Workspace
+from app.services import mail
+from app.services.accounts import (
+    RESET_PASSWORD,
+    VERIFY_EMAIL,
+    consume_email_token,
+    issue_email_token,
+    user_by_email,
+    workspace_by_slug,
+)
+from app.services.sessions import (
+    REFRESH_COOKIE,
+    RefreshRejected,
+    clear_session_cookies,
+    end_all_sessions,
+    guest_expires_at,
+    revoke_by_token,
+    rotate_session,
+    set_session_cookies,
+    start_session,
+)
+
+router = APIRouter(tags=["auth"])
+
+SLUG_PATTERN = r"^[a-z0-9][a-z0-9-]{1,39}$"
+Slug = Annotated[str, Path(pattern=SLUG_PATTERN)]
+MailerDep = Annotated[mail.Mailer, Depends(mail.get_mailer)]
+
+BAD_LOGIN = "Email or password is incorrect."
+NOT_VERIFIED = "Please confirm your email first. Check your inbox for the link."
+CHECK_EMAIL = "If this email can be used, we have sent a link to it. Check your inbox."
+
+
+class SignupIn(BaseModel):
+    email: str = Field(max_length=320)
+    password: str = Field(max_length=1024)
+
+
+class LoginIn(BaseModel):
+    email: str = Field(max_length=320)
+    password: str = Field(max_length=1024)
+
+
+class TokenIn(BaseModel):
+    token: str = Field(min_length=1, max_length=200)
+
+
+class ResetRequestIn(BaseModel):
+    email: str = Field(max_length=320)
+
+
+class ResetConfirmIn(BaseModel):
+    token: str = Field(min_length=1, max_length=200)
+    password: str = Field(max_length=1024)
+
+
+class AcceptedOut(BaseModel):
+    status: Literal["accepted"] = "accepted"
+    message: str
+
+
+class VerifiedOut(BaseModel):
+    status: Literal["verified"] = "verified"
+
+
+class WorkspaceOut(BaseModel):
+    slug: str
+    name: str
+    is_demo: bool
+
+
+class MeOut(BaseModel):
+    id: uuid.UUID
+    email: str
+    role: Literal["member", "staff", "admin"]
+    is_guest: bool
+    workspace: WorkspaceOut
+    guest_expires_at: dt.datetime | None = None
+
+
+def me_out(user: User, workspace: Workspace, guest_expires_at: dt.datetime | None) -> MeOut:
+    return MeOut(
+        id=user.id,
+        email=user.email,
+        role=user.role,  # type: ignore[arg-type]
+        is_guest=user.is_guest,
+        workspace=WorkspaceOut(slug=workspace.slug, name=workspace.name, is_demo=workspace.is_demo),
+        guest_expires_at=guest_expires_at,
+    )
+
+
+def _guest_end(settings: Settings, user: User) -> dt.datetime | None:
+    return guest_expires_at(settings, user) if user.is_guest else None
+
+
+def _check_password(password: str) -> None:
+    problem = password_problem(password)
+    if problem:
+        raise AppError(422, "validation_error", problem)
+
+
+@router.post(
+    "/w/{slug}/auth/signup", status_code=status.HTTP_202_ACCEPTED, response_model=AcceptedOut
+)
+async def signup(
+    slug: Slug,
+    body: SignupIn,
+    request: Request,
+    session: SessionDep,
+    settings: SettingsDep,
+    redis: RedisDep,
+    mailer: MailerDep,
+) -> AcceptedOut:
+    """Create an inactive account and email a verification link. Always 202 for a valid
+    request, whether or not the email already has an account."""
+    await ratelimit.hit(
+        redis, "signup", ratelimit.client_ip(request), settings.SIGNUP_LIMIT_PER_MINUTE, 60
+    )
+    ws = await workspace_by_slug(session, slug)
+    if not ws.email_domain or ws.is_demo:
+        raise AppError(403, "signup_closed", "Sign-up is not open for this workspace.")
+    email = normalize_email(body.email)
+    if not is_valid_email(email):
+        raise AppError(422, "validation_error", "Enter a valid email address.")
+    if email_domain(email) != ws.email_domain.lower():
+        raise AppError(
+            422, "validation_error", f"Use your @{ws.email_domain} email address to sign up."
+        )
+    _check_password(body.password)
+    password_hash = hash_password(body.password)  # always hashed: same timing for every path
+
+    user = await user_by_email(session, ws, email, for_update=True)
+    lifetime = dt.timedelta(hours=settings.VERIFY_TOKEN_HOURS)
+    if user is None:
+        user = User(workspace_id=ws.id, email=email, password_hash=password_hash, role="member")
+        session.add(user)
+        try:
+            await session.flush()
+        except IntegrityError:  # the same email signed up at the same moment
+            await session.rollback()
+            return AcceptedOut(message=CHECK_EMAIL)
+        token = await issue_email_token(session, user, VERIFY_EMAIL, lifetime)
+        message = mail.verify_email_message(settings, email, ws.name, token)
+    elif not user.is_active and not user.is_guest and user.email_verified_at is None:
+        # Not verified yet: the newest sign-up wins and older links stop working.
+        user.password_hash = password_hash
+        token = await issue_email_token(session, user, VERIFY_EMAIL, lifetime)
+        message = mail.verify_email_message(settings, email, ws.name, token)
+    else:
+        message = mail.already_registered_message(settings, email, ws.name)
+    await session.commit()
+    await mailer.send(message)
+    return AcceptedOut(message=CHECK_EMAIL)
+
+
+@router.post("/auth/verify-email", response_model=VerifiedOut)
+async def verify_email(body: TokenIn, session: SessionDep) -> VerifiedOut:
+    """Activate the account behind a verification link (single use, 24 hours)."""
+    user = await consume_email_token(session, body.token, VERIFY_EMAIL)
+    user.is_active = True
+    user.email_verified_at = user.email_verified_at or utcnow()
+    await session.commit()
+    return VerifiedOut()
+
+
+@router.post("/w/{slug}/auth/login", response_model=MeOut)
+async def login(
+    slug: Slug,
+    body: LoginIn,
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    settings: SettingsDep,
+    redis: RedisDep,
+) -> MeOut:
+    """Check the password and start a session (access + refresh + CSRF cookies)."""
+    email = normalize_email(body.email)
+    ip = ratelimit.client_ip(request)
+    await ratelimit.hit(redis, "login", f"{ip}|{slug}|{email}", settings.LOGIN_LIMIT_PER_MINUTE, 60)
+    ws = await workspace_by_slug(session, slug)
+    ws_key = str(ws.id)
+    await ratelimit.ensure_not_locked(redis, ws_key, email)
+
+    user = await user_by_email(session, ws, email)
+    ok = verify_password(user.password_hash if user else None, body.password)
+    if not ok or user is None or user.is_guest:
+        await ratelimit.record_login_failure(
+            redis, ws_key, email, settings.LOCKOUT_FAILURES, settings.LOCKOUT_MINUTES * 60
+        )
+        raise AppError(401, "invalid_credentials", BAD_LOGIN)
+    if not user.is_active:
+        # Only shown with the right password, so it reveals nothing to a stranger.
+        raise AppError(403, "email_not_verified", NOT_VERIFIED)
+
+    await ratelimit.clear_login_failures(redis, ws_key, email)
+    if user.password_hash and needs_rehash(user.password_hash):
+        user.password_hash = hash_password(body.password)
+    user.last_login_at = utcnow()
+    issued = await start_session(session, settings, user)
+    await session.commit()
+    set_session_cookies(response, settings, issued)
+    return me_out(user, ws, None)
+
+
+@router.post("/auth/refresh", response_model=MeOut)
+async def refresh(
+    request: Request, response: Response, session: SessionDep, settings: SettingsDep
+) -> MeOut | JSONResponse:
+    """Swap the refresh cookie for new cookies. A reused refresh token revokes its family."""
+    token = request.cookies.get(REFRESH_COOKIE)
+    try:
+        if not token:
+            raise RefreshRejected
+        user, issued = await rotate_session(session, settings, token)
+    except RefreshRejected:
+        failed = error_response(
+            401, "unauthorized", "Please log in again.", current_request_id(request)
+        )
+        clear_session_cookies(failed, settings)
+        return failed
+    ws = await session.get(Workspace, user.workspace_id)
+    await session.commit()
+    set_session_cookies(response, settings, issued)
+    assert ws is not None  # noqa: S101  # users.workspace_id is a NOT NULL foreign key
+    return me_out(user, ws, _guest_end(settings, user))
+
+
+@router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(request: Request, session: SessionDep, settings: SettingsDep) -> Response:
+    """End this session (its refresh-token family) and clear the cookies. Safe to repeat."""
+    token = request.cookies.get(REFRESH_COOKIE)
+    if token:
+        await revoke_by_token(session, token)
+        await session.commit()
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    clear_session_cookies(response, settings)
+    return response
+
+
+@router.post(
+    "/w/{slug}/auth/password-reset",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=AcceptedOut,
+)
+async def request_password_reset(
+    slug: Slug,
+    body: ResetRequestIn,
+    request: Request,
+    session: SessionDep,
+    settings: SettingsDep,
+    redis: RedisDep,
+    mailer: MailerDep,
+) -> AcceptedOut:
+    """Email a reset link (single use, 30 minutes) if the account exists. Always 202."""
+    await ratelimit.hit(
+        redis, "reset", ratelimit.client_ip(request), settings.RESET_LIMIT_PER_MINUTE, 60
+    )
+    ws = await workspace_by_slug(session, slug)
+    email = normalize_email(body.email)
+    user = await user_by_email(session, ws, email) if is_valid_email(email) else None
+    if user is not None and user.is_active and not user.is_guest:
+        lifetime = dt.timedelta(minutes=settings.RESET_TOKEN_MINUTES)
+        token = await issue_email_token(session, user, RESET_PASSWORD, lifetime)
+        await session.commit()
+        await mailer.send(mail.reset_password_message(settings, email, token))
+    return AcceptedOut(message=CHECK_EMAIL)
+
+
+@router.post("/auth/password-reset/confirm", status_code=status.HTTP_204_NO_CONTENT)
+async def confirm_password_reset(
+    body: ResetConfirmIn, session: SessionDep, settings: SettingsDep, redis: RedisDep
+) -> Response:
+    """Set a new password and log out every session of this account."""
+    _check_password(body.password)
+    user = await consume_email_token(session, body.token, RESET_PASSWORD)
+    user.password_hash = hash_password(body.password)
+    await end_all_sessions(session, user)
+    await session.commit()
+    await ratelimit.clear_login_failures(redis, str(user.workspace_id), user.email)
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    clear_session_cookies(response, settings)
+    return response
+
+
+@router.post("/auth/guest", status_code=status.HTTP_201_CREATED, response_model=MeOut)
+async def start_guest_session(
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    settings: SettingsDep,
+    redis: RedisDep,
+) -> MeOut:
+    """One click: a 2-hour guest session in the public demo workspace (ask only)."""
+    await ratelimit.hit(
+        redis, "guest", ratelimit.client_ip(request), settings.GUEST_SESSIONS_PER_IP_PER_HOUR, 3600
+    )
+    ws = (
+        await session.execute(
+            select(Workspace).where(
+                Workspace.slug == settings.DEMO_WORKSPACE_SLUG, Workspace.is_demo.is_(True)
+            )
+        )
+    ).scalar_one_or_none()
+    if ws is None:
+        raise AppError(404, "not_found", "The demo is not available right now.")
+    now = utcnow()
+    guest = User(
+        workspace_id=ws.id,
+        email=f"guest-{uuid.uuid4().hex}@guest.invalid",  # .invalid can never be a real address
+        password_hash=None,  # guests can never log in with a password
+        role="member",
+        is_active=True,
+        is_guest=True,
+        created_at=now,  # set here: the guest session length is counted from it
+    )
+    session.add(guest)
+    await session.flush()
+    issued = await start_session(session, settings, guest)
+    await session.commit()
+    set_session_cookies(response, settings, issued)
+    return me_out(guest, ws, _guest_end(settings, guest))
+
+
+@router.get("/me", response_model=MeOut)
+async def me(current: CurrentUserDep) -> MeOut:
+    """The logged-in user (or guest) and their workspace."""
+    return me_out(current.user, current.workspace, current.guest_expires_at)

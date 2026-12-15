@@ -1,0 +1,47 @@
+"""Audit log (SPEC A9): who did what, and when. Rows are only ever added, never edited.
+
+The entry is added to the caller's transaction, so it is saved only if the action itself
+is saved (no log line for an action that was rolled back, and no action without one).
+"""
+
+import uuid
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models import AuditLog
+
+# SPEC A9. Later prompts add the endpoints that write the other actions.
+AUDIT_ACTIONS = (
+    "publish",
+    "replace",
+    "unpublish",
+    "delete",
+    "approve",
+    "role_change",
+    "data_deletion",
+)
+
+
+def record(
+    session: AsyncSession,
+    *,
+    workspace_id: uuid.UUID,
+    actor_user_id: uuid.UUID | None,
+    action: str,
+    target_type: str,
+    target_id: uuid.UUID | None,
+    details: dict[str, Any] | None = None,
+) -> AuditLog:
+    if action not in AUDIT_ACTIONS:
+        raise ValueError(f"unknown audit action: {action!r}")
+    entry = AuditLog(
+        workspace_id=workspace_id,
+        actor_user_id=actor_user_id,
+        action=action,
+        target_type=target_type,
+        target_id=target_id,
+        details=details or {},
+    )
+    session.add(entry)
+    return entry

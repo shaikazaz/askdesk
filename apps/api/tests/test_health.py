@@ -26,7 +26,10 @@ async def test_unsafe_incoming_request_id_is_replaced(client):
 
 
 async def test_health_rejects_post(client):
-    response = await client.post("/health")
+    # With a valid CSRF pair, so the request reaches routing (the CSRF check runs first).
+    response = await client.post(
+        "/health", headers={"X-CSRF-Token": "t0k", "Cookie": "csrf_token=t0k"}
+    )
     assert response.status_code == 405
     assert response.json()["error"]["code"] == "method_not_allowed"
 

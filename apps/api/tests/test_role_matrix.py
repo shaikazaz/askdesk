@@ -4,20 +4,60 @@
 row here. Endpoints are read from the OpenAPI schema, so every endpoint must stay in the
 schema (include_in_schema=False is not allowed in this project).
 
-Logged-in roles (member, staff, admin, guest) are checked once login exists (Prompt 3).
-Until then only anonymous requests can be made, so only they are tested.
+Each request is valid for the endpoint (right body, real ids, CSRF header), so the status
+shows only who may call it. 401 = must log in; 403 = logged in but not allowed.
 """
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
 
 import pytest
 
+from tests.auth_helpers import PASSWORD, csrf, log_in, make_active_user, make_guest
+from tests.factories import make_workspace
+
 ROLES = ("anonymous", "guest", "member", "staff", "admin")
-TESTABLE_ROLES = ("anonymous",)  # grows when auth lands
 
-PUBLIC = dict.fromkeys(ROLES, 200)
 
-# (method, path) -> {role: expected status}
-MATRIX: dict[tuple[str, str], dict[str, int]] = {
-    ("GET", "/health"): PUBLIC,
+def everyone(status: int) -> dict[str, int]:
+    return dict.fromkeys(ROLES, status)
+
+
+LOGGED_IN = {"anonymous": 401, "guest": 200, "member": 200, "staff": 200, "admin": 200}
+ADMIN_ONLY = {"anonymous": 401, "guest": 403, "member": 403, "staff": 403, "admin": 200}
+
+
+@dataclass
+class Row:
+    expected: dict[str, int]
+    body: Callable[[dict], Any] | None = None
+    note: str = field(default="")
+
+
+# (method, path) -> who gets which status
+MATRIX: dict[tuple[str, str], Row] = {
+    ("GET", "/health"): Row(everyone(200)),
+    ("POST", "/w/{slug}/auth/signup"): Row(
+        everyone(202), lambda w: {"email": "newcomer@matrix.edu", "password": "x" * 12}
+    ),
+    ("POST", "/w/{slug}/auth/login"): Row(
+        everyone(200), lambda w: {"email": w["login_user"].email, "password": PASSWORD}
+    ),
+    ("POST", "/auth/verify-email"): Row(everyone(400), lambda w: {"token": "not-a-token"}),
+    ("POST", "/auth/refresh"): Row(LOGGED_IN),
+    ("POST", "/auth/logout"): Row(everyone(204)),
+    ("POST", "/w/{slug}/auth/password-reset"): Row(
+        everyone(202), lambda w: {"email": w["login_user"].email}
+    ),
+    ("POST", "/auth/password-reset/confirm"): Row(
+        everyone(400), lambda w: {"token": "not-a-token", "password": "x" * 12}
+    ),
+    ("POST", "/auth/guest"): Row(everyone(201)),
+    ("GET", "/me"): Row(LOGGED_IN),
+    ("GET", "/admin/users"): Row(ADMIN_ONLY),
+    ("PATCH", "/admin/users/{user_id}"): Row(ADMIN_ONLY, lambda w: {"role": "staff"}),
+    ("GET", "/admin/audit-logs"): Row(ADMIN_ONLY),
 }
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
@@ -45,15 +85,8 @@ def test_matrix_has_no_stale_rows(app):
 
 
 def test_every_row_covers_every_role():
-    for key, expected in MATRIX.items():
-        assert set(expected) == set(ROLES), f"{key} must list all roles"
-
-
-@pytest.mark.parametrize("role", TESTABLE_ROLES)
-@pytest.mark.parametrize(("method", "path"), sorted(MATRIX))
-async def test_role_gets_expected_status(client, role, method, path):
-    response = await client.request(method, path)
-    assert response.status_code == MATRIX[(method, path)][role]
+    for key, row in MATRIX.items():
+        assert set(row.expected) == set(ROLES), f"{key} must list all roles"
 
 
 def test_an_unlisted_endpoint_is_caught(app):
@@ -67,3 +100,40 @@ def test_an_unlisted_endpoint_is_caught(app):
 
     app.include_router(probe)
     assert api_endpoints(app) - set(MATRIX) == {("POST", "/_probe/{item_id}")}
+
+
+@pytest.fixture
+async def world(db_session, settings):
+    ws = await make_workspace(db_session, slug="matrix", email_domain="matrix.edu")
+    demo = await make_workspace(db_session, slug=settings.DEMO_WORKSPACE_SLUG, is_demo=True)
+    return {
+        "ws": ws,
+        "demo": demo,
+        "member": await make_active_user(db_session, ws, role="member"),
+        "staff": await make_active_user(db_session, ws, role="staff"),
+        "admin": await make_active_user(db_session, ws, role="admin"),
+        "guest": await make_guest(db_session, demo),
+        "login_user": await make_active_user(db_session, ws),
+        "target": await make_active_user(db_session, ws),  # the user whose role is changed
+    }
+
+
+@pytest.mark.parametrize("role", ROLES)
+@pytest.mark.parametrize(("method", "path"), sorted(MATRIX))
+async def test_role_gets_expected_status(
+    db_client, db_session, settings, world, role, method, path
+):
+    if role == "anonymous":
+        # Not logged in, but holding a CSRF pair: this row tests login, not CSRF.
+        db_client.cookies.set("csrf_token", "anon-csrf", domain="test.local")
+    else:
+        await log_in(db_client, db_session, settings, world[role])
+    row = MATRIX[(method, path)]
+    url = path.format(slug=world["ws"].slug, user_id=world["target"].id)
+    response = await db_client.request(
+        method,
+        url,
+        json=row.body(world) if row.body else None,
+        headers=csrf(db_client),
+    )
+    assert response.status_code == row.expected[role], response.text

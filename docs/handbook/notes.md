@@ -131,3 +131,86 @@
 **Interview Qs:**
 1. *Why queue email instead of sending it inside the request?* A slow or broken mail server would slow down or break signup. A queue also gives retries with backoff for free.
 2. *Why put the token after `#` in the link?* The fragment stays in the browser. It is not sent to the server, not written to proxy or access logs, and not leaked in the Referer header.
+
+## P3.3 Signup with email verification (SPEC A2)
+**Why:** Only people with the college email may join, and we must know they own that address.
+**How it works:**
+- `POST /w/{slug}/auth/signup` checks the email format, that the domain equals the workspace's `email_domain` (exact match, so `sub.college.edu` is refused), and the password length (10–128). It always hashes the password, so every path takes about the same time.
+- New email: an inactive `member` is created, plus a verification token (random, 24 hours, only its SHA-256 stored). The link is queued as an email.
+- Email already verified: no change; the owner gets a "you already have an account" email. Not verified yet: the newest password wins and older links stop working.
+- Every valid request gets the same `202` body, so nobody can test which emails have accounts. Bad input gets a clear `422` (it does not depend on who exists).
+- `POST /auth/verify-email` locks the token row (`FOR UPDATE`), checks it is unused and unexpired, marks it used and activates the user. Unknown, used or expired → `400 invalid_token`.
+**Files:** `app/api/auth.py` (`signup`, `verify_email`), `app/services/accounts.py` (`issue_email_token`, `consume_email_token`).
+**Tests:** `tests/test_signup.py` (19 tests: inactive user, hashed 24-hour token, single use, expiry, same 202 for existing emails, newest link wins, domain/format/password errors, demo has no signup, unverified cannot log in).
+**Interview Qs:**
+1. *Why store only a hash of the email token?* If the database leaks, the attacker gets hashes, not working links. The token is random, so a fast SHA-256 is enough (no salt or Argon2 needed).
+2. *Why lock the token row with `SELECT ... FOR UPDATE`?* Two clicks at the same moment could both see "unused". The lock makes the second request wait and then see "used".
+
+## P3.4 Login, refresh rotation with reuse detection, logout, GET /me (SPEC A3)
+**How it works:**
+- Login checks the password (Argon2id) and sets 3 cookies: `access_token` (JWT, 15 min, httpOnly), `refresh_token` (random, 7 days, httpOnly, path `/api/auth` only) and `csrf_token` (readable by JavaScript). All are `SameSite=Lax`; `Secure` is on unless `COOKIE_SECURE=false`.
+- Each refresh token belongs to a family (one login). `POST /auth/refresh` locks the row, revokes it, links it to its replacement and returns new cookies. If a revoked token comes back, someone copied it: the whole family is revoked, and both the thief and the user must log in again.
+- `GET /me` reads the access cookie. The user is loaded from the database each time, so a role change or deactivation works at once. The token's `sv` (session version) must match the user's; a password reset bumps it, which kills every old access token.
+- `POST /auth/logout` revokes this device's family and clears the cookies. Other devices stay logged in.
+- Wrong password and unknown email give the same `401` text. A correct password on an unverified account gets `403 email_not_verified` (safe: only the owner knows the password).
+**Files:** `app/services/sessions.py` (`start_session`, `rotate_session`, `revoke_family`, `end_all_sessions`, cookie helpers), `app/api/deps.py` (`get_current_user`, `require_roles`), `app/api/auth.py` (`login`, `refresh`, `logout`, `me`).
+**Tests:** `tests/test_sessions.py` (21 tests: cookie flags and lifetimes, rotation, reuse revokes the family, expiry, logout, tampered/expired JWTs, deactivated user, session version).
+**Interview Qs:**
+1. *Why rotate refresh tokens?* A stolen refresh token can be used only once before the real user's next refresh exposes it. Reuse is the alarm; revoking the family ends the attack.
+2. *Why read the role from the database instead of the JWT?* A JWT can't be changed after it is issued. If the role lived in it, a demoted admin would keep admin rights for up to 15 minutes.
+
+## P3.5 Double-submit CSRF (SPEC A4)
+**How it works:** `CSRFMiddleware` (pure ASGI) checks every POST/PUT/PATCH/DELETE: the `X-CSRF-Token` header must equal the `csrf_token` cookie (`hmac.compare_digest`). Another site can make the browser send our cookies but cannot read them, so it can't copy the value. Exempt (no session yet): signup, login, password reset request/confirm, verify email, guest. Failing requests get `403 csrf_failed`. Because it is middleware, future endpoints are covered automatically.
+**Files:** `app/core/csrf.py` (`CSRFMiddleware`, `EXEMPT_PATHS`, `is_exempt`), `app/main.py`.
+**Tests:** `tests/test_csrf.py` (missing, wrong, header without cookie; PUT/PATCH/DELETE checked; GET not; exempt endpoints work; exempt list is exact).
+**Interview Qs:**
+1. *SameSite=Lax already blocks most cross-site POSTs. Why CSRF tokens too?* Defense in depth: older browsers, same-site subdomains and some top-level navigations are not covered by SameSite alone.
+2. *Why compare with `hmac.compare_digest`?* A normal `==` stops at the first different character, so timing could reveal the token bit by bit. `compare_digest` takes the same time either way.
+
+## P3.6 Password reset (SPEC A5)
+**How it works:** `POST /w/{slug}/auth/password-reset` always returns the same `202`. Only an active, non-guest account gets an email with a 30-minute single-use token; a new request kills the older link. `POST /auth/password-reset/confirm` checks the new password first (a weak one does not use up the token), sets the new hash, bumps `session_version` and revokes every refresh token (logs out every device), clears the login lockout, and clears this browser's cookies.
+**Files:** `app/api/auth.py` (`request_password_reset`, `confirm_password_reset`), `app/services/sessions.py` (`end_all_sessions`).
+**Tests:** `tests/test_password_reset.py` (10 tests: 30 minutes, same 202 for unknown emails, unverified gets nothing, every device logged out, single use, expiry, older link dies, weak password keeps the token).
+**Interview Qs:**
+1. *Why log out every session after a reset?* People reset because they think someone else knows the password. Leaving old sessions alive would leave the attacker logged in.
+2. *Why check the new password before using the token?* Otherwise a typo in the new password would burn the link, and the user would have to ask for a new email.
+
+## P3.7 Rate limits and lockout in Redis (SPEC A6)
+**How it works:** `ratelimit.hit` is a fixed-window counter: `INCR` + `EXPIRE` in one transaction on a key named after the window. Login: 5/min per IP+workspace+email; signup and reset: 3/min per IP. Over the limit → `429` with `Retry-After`. Lockout: failed logins are counted per workspace+email (also for emails with no account, so a lockout reveals nothing). The 10th failure sets a 15-minute lock; even the right password then gets `429`. A success or a password reset clears the count. Keys contain hashes, not emails.
+**Files:** `app/core/ratelimit.py` (`hit`, `RateLimited`, `ensure_not_locked`, `record_login_failure`, `clear_login_failures`, `client_ip`).
+**Tests:** `tests/test_rate_limits.py` (10 tests). Tests use Redis database 15 and empty it before each test.
+**Interview Qs:**
+1. *Why lock by email even when the account doesn't exist?* If only real accounts got locked, an attacker could find real emails by watching which ones lock.
+2. *What is the weakness of a fixed window?* Someone can send 5 requests at the end of one minute and 5 at the start of the next (10 in 2 seconds). It is still good enough for login; a sliding window fixes it at more cost.
+
+## P3.8 Roles and role changes (SPEC A7)
+**How it works:** `require_roles("admin")` gives `401` when not logged in and `403` for other roles (guests are always `403` unless an endpoint allows them). `PATCH /admin/users/{id}` first locks the workspace row (`FOR UPDATE`), so role changes in one workspace run one at a time; then it refuses (`409 last_admin`) to remove the admin role from the last active admin. Changing to the same role does nothing. `GET /admin/users` lists the workspace's accounts (no guests, no password hashes).
+**Files:** `app/api/admin.py` (`list_users`, `change_role`), `app/api/deps.py` (`require_roles`, `AdminDep`).
+**Tests:** `tests/test_roles.py` (12 tests), `tests/test_role_matrix.py`.
+**Interview Qs:**
+1. *Two admins demote each other at the same moment. What stops zero admins?* Both requests lock the same workspace row first, so the second waits. When it runs, it counts one admin and refuses.
+2. *Why return 409 and not 403 for the last admin?* The caller is allowed to change roles; the request conflicts with the current state of the data.
+
+## P3.9 Guest demo sessions (SPEC A8)
+**How it works:** `POST /auth/guest` (5 per IP per hour) creates a guest user in the workspace named by `DEMO_WORKSPACE_SLUG` (it must have `is_demo=true`). The guest has no password and an `@guest.invalid` address. The session ends 2 hours after the guest was created: the refresh token expires then, refreshes never extend it, and `/me` refuses it after that. Guests have the member role but `require_roles` refuses them unless an endpoint says `allow_guests=True` (the ask endpoint will, later).
+**Files:** `app/api/auth.py` (`start_guest_session`), `app/services/sessions.py` (`guest_expires_at`, `session_end`).
+**Tests:** `tests/test_guest.py` (10 tests).
+**Interview Qs:**
+1. *Why a real user row for each guest instead of one shared guest account?* Each guest gets its own conversations and limits, and one guest's session can't be hijacked by another. Old guest rows will be removed by the retention job (SPEC I4).
+2. *Why use the `.invalid` domain?* RFC 2606 reserves it: it can never be a real address, so we can never email a stranger by mistake.
+
+## P3.10 Audit log (SPEC A9)
+**How it works:** `audit.record()` adds an `AuditLog` row to the caller's transaction, so the row is saved only if the action is saved. Only the SPEC actions are allowed (publish, replace, unpublish, delete, approve, role_change, data_deletion). Role changes write `{"from", "to"}`, not emails. `GET /admin/audit-logs` shows the admin's own workspace, newest first, with paging.
+**Files:** `app/services/audit.py` (`record`, `AUDIT_ACTIONS`), `app/api/admin.py` (`list_audit_logs`).
+**Tests:** `tests/test_audit.py` (6 tests).
+**Interview Qs:**
+1. *Why write the audit row in the same transaction as the action?* If they were separate, a crash between them could leave an action with no log, or a log for an action that never happened.
+2. *Why not put emails into the audit details?* Logs are kept a long time and copied around. IDs are enough to find the person; this keeps personal data in one place (SPEC I4).
+
+## P3.11 Workspace isolation (IDOR) and the full role matrix (SPEC A1, A7)
+**How it works:** Every query filters by the logged-in user's `workspace_id`. A row from another workspace gets the same `404` as a row that does not exist. Credentials work only in their own workspace. A correctly signed JWT that names the wrong workspace is refused. The role matrix now logs in as anonymous, guest, member, staff and admin and calls every endpoint with a valid body and CSRF header; it fails if an endpoint has no row.
+**Files:** `tests/test_idor.py`, `tests/test_role_matrix.py` (`MATRIX`, `Row`).
+**Tests:** `test_idor.py` (7 tests, including "every table except workspaces has a NOT NULL workspace_id"), `test_role_matrix.py` (65 role × endpoint checks plus 5 structure tests).
+**Interview Qs:**
+1. *Why 404 and not 403 for another workspace's data?* 403 says "this exists, but not for you". 404 reveals nothing, not even that the ID is real.
+2. *Why read the endpoints from the OpenAPI schema?* A hand-written list could be forgotten. The schema always lists every route, so a new endpoint without a matrix row fails CI.

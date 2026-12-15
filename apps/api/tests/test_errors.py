@@ -54,7 +54,11 @@ async def test_unknown_route_returns_404_in_our_format(err_client):
 
 
 async def test_validation_error_returns_422_in_our_format(err_client):
-    response = await err_client.post("/_test/items", json={"name": "x", "count": "many"})
+    response = await err_client.post(
+        "/_test/items",
+        json={"name": "x", "count": "many"},
+        headers={"X-CSRF-Token": "t0k", "Cookie": "csrf_token=t0k"},  # pass the CSRF check
+    )
     error = assert_error_shape(response, 422, "validation_error")
     assert "count" in error["message"]
     assert "many" not in error["message"]  # the submitted value is never echoed
