@@ -5,6 +5,7 @@ Prompt 7 (escalations and verified answers, SPEC F1-F4 + K1 screens): in progres
 - [x] 7.1 F1: escalations (ask a coordinator with the question + sources tried, staff queue open/in progress/answered oldest first, take, answer, email through Celery, response time; students see only their own); messages.sources_tried; migration 0003
 - [x] 7.2 F2: verified answers (propose with published sources or a knowledge gap, approval by a different staff member: self-approval 403 in code + DB, reject, archive, edit = new revision that needs approval again, audit for each); migration 0004
 - [x] 7.3 F3: verified answer before normal search for a near-identical question ("Verified answer to: '…'"), "Not my question" → normal search, flag verified_matching per workspace (default on, admin endpoints); threshold 0.965 + same-numbers guard tuned on 20 real bge-m3 pairs (12 near-miss incl. DBMS exam / DBMS lab exam): 0 wrong (DECISIONS D11)
+- [x] 7.4 F4: replace / unpublish / delete → needs_review, not served until another staff member re-approves (sources move to the published version, or pick new ones; DECISIONS D12); knowledge-gap list (`?kind=gap&status=proposed`)
 
 ## Prompt 6
 Prompt 6 (web app on phone and PC, SPEC K1, K2): done. Laptop checks passed (2026-12-16); phone checks deferred to Prompt 10 (HTTPS domain).
