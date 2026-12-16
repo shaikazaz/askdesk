@@ -337,3 +337,21 @@ def test_a_list_ends_the_paragraph_before_it():
     text = "Exams are not postponed.\nIt can be used for:\n- Sensors [S1]"
     result = ground_answer(text, {1: src(1, "Sensors")})
     assert (result.kept, result.dropped_uncited) == (1, 1)
+
+
+def test_a_paraphrase_sharing_a_common_phrase_does_not_move():
+    """Groq gpt-oss on Q2 cited page 4 ([S2]) in its own words; the Attendance Policy shares
+    only "within one week after" (4 of 12 words). Before the fix the citation moved there."""
+    attendance = src(4, "Medical leave must be applied for within one week after rejoining.")
+    sources = {**OD, 4: attendance}
+    text = "You must submit your OD claim within one week after the event. [S2]"
+    result = ground_answer(text, sources)
+    assert result.moved_citations == 0
+    assert result.text == "You must submit your OD claim within one week after the event [S2]."
+
+
+def test_a_full_quote_still_moves():
+    """Ollama on Q2: the whole page-4 sentence, cited [S1] (page 2)."""
+    text = "Students are required to submit the ODs latest by one week post the event. [S1]"
+    result = ground_answer(text, OD)
+    assert result.moved_citations == 1 and result.text.endswith("[S2].")

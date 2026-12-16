@@ -19,8 +19,10 @@
    event [S1]"; [S1] (page 2) says "at least a week in advance ... Post the event", [S2]
    (page 4) says "latest by one week post the event". Measure: the longest run of words the
    unit shares with a source. It moves only if another single source shares at least
-   MIN_SHARED_RUN words in a row and MOVE_MARGIN more than the cited one (ties: no move).
-   The number check then runs against the new source.
+   MIN_SHARED_RUN words in a row, covering MIN_QUOTED_SHARE of the unit's words (the unit is
+   really quoted from it), and MOVE_MARGIN more than the cited one (ties: no move). The
+   number check then runs against the new source. (Groq's Q2 paraphrase shared only the
+   generic "within one week after" with the Attendance Policy: 4 of 12 words, no move.)
 If no unit is left, the caller turns the answer into "not found".
 """
 
@@ -42,6 +44,7 @@ _LIST_ITEM = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)]|[a-z][.)])\s+")
 _NUMBER = re.compile(r"\d+")
 _WORD = re.compile(r"[^\W_]+")
 MIN_SHARED_RUN = 4  # words in a row the better source must share with the sentence
+MIN_QUOTED_SHARE = 0.6  # ... covering this share of the sentence's words
 MOVE_MARGIN = 2  # ... and this many more than the cited source
 _THOUSANDS = re.compile(r"(?<=\d),(?=\d)")
 
@@ -167,7 +170,9 @@ def better_source(unit: str, cited: int, sources: Mapping[int, Source]) -> int |
     leaders = [n for n, r in runs.items() if r == top]
     if len(leaders) != 1 or leaders[0] == cited:
         return None
-    if top < MIN_SHARED_RUN or top < runs.get(cited, 0) + MOVE_MARGIN:
+    if top < MIN_SHARED_RUN or top < MIN_QUOTED_SHARE * len(words):
+        return None
+    if top < runs.get(cited, 0) + MOVE_MARGIN:
         return None
     return leaders[0]
 
