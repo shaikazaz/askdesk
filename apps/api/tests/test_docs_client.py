@@ -94,3 +94,38 @@ def test_unreachable_api_is_reported(monkeypatch, capsys):
     monkeypatch.setenv("ASKDESK_PASSWORD", "x")
     assert main(["--api", "http://127.0.0.1:9", "--email", "a@b.edu", "list"]) == 1
     assert "cannot reach the API" in capsys.readouterr().err
+
+
+def test_publish_takes_several_ids_with_one_login(monkeypatch, capsys):
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.path == "/w/cse/auth/login":
+            return httpx.Response(200, headers=COOKIES, json={})
+        if request.url.path == "/documents/bad/publish":
+            return httpx.Response(
+                409, json={"error": {"code": "doc_date_required", "message": "Add a date"}}
+            )
+        return httpx.Response(200, json={**DOC, "status": "published"})
+
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        "scripts.docs_client.httpx.Client",
+        lambda **kw: real_client(**kw, transport=httpx.MockTransport(handler)),
+    )
+    monkeypatch.setenv("ASKDESK_PASSWORD", "right")
+    assert main(["--email", "a@college.edu", "publish", "d1", "bad", "d2"]) == 1
+    paths = [r.url.path for r in seen]
+    assert paths.count("/w/cse/auth/login") == 1
+    assert paths[1:] == ["/documents/d1/publish", "/documents/bad/publish", "/documents/d2/publish"]
+    out = capsys.readouterr()
+    assert out.out.count("published") == 2 and "REFUSED   bad: HTTP 409" in out.out
+    assert "1 of 3 documents were refused" in out.err
+
+
+def test_confirm_personal_data_takes_several_ids():
+    from scripts.docs_client import build_parser
+
+    args = build_parser().parse_args(["confirm-personal-data", "a", "b"])
+    assert args.ids == ["a", "b"]

@@ -9,7 +9,8 @@ Run it inside Docker while `docker compose up` is running, e.g.:
         python scripts/docs_client.py --email you@example.com upload /samples --date 2025-07-01
 
 Commands: list | upload PATH... | wait ID | show ID | chunks ID | set-date ID DATE |
-          confirm-personal-data ID | publish ID | replace ID FILE | unpublish ID | reprocess ID
+          confirm-personal-data ID... | publish ID... | replace ID FILE | unpublish ID |
+          reprocess ID      (ID... = one or more ids, done with one login)
 """
 
 import argparse
@@ -133,8 +134,10 @@ def build_parser() -> argparse.ArgumentParser:
     up.add_argument("--date", help="YYYY-MM-DD (needed later to publish)")
     up.add_argument("--visibility", choices=["everyone", "staff"])
     up.add_argument("--title", help="only when uploading one file")
-    for name in ("show", "wait", "confirm-personal-data", "publish", "unpublish", "reprocess"):
+    for name in ("show", "wait", "unpublish", "reprocess"):
         sub.add_parser(name).add_argument("id")
+    for name in ("confirm-personal-data", "publish"):
+        sub.add_parser(name).add_argument("ids", nargs="+", metavar="ID")
     ch = sub.add_parser("chunks")
     ch.add_argument("id")
     ch.add_argument("--limit", type=int, default=5)
@@ -194,6 +197,16 @@ def run(args: argparse.Namespace, client: DocsClient) -> None:
             print(c["content"][:400])
     elif cmd == "set-date":
         print(row(client.patch(args.id, {"doc_date": args.date})))
+    elif cmd in ("confirm-personal-data", "publish"):
+        failed = 0
+        for doc_id in args.ids:
+            try:
+                print(row(client.action(doc_id, cmd)))
+            except ApiError as exc:  # one refused document does not stop the others
+                failed += 1
+                print(f"REFUSED   {doc_id}: {exc}")
+        if failed:
+            raise ApiError(f"{failed} of {len(args.ids)} documents were refused")
     else:
         print(row(client.action(args.id, cmd)))
 

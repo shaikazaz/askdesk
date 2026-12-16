@@ -454,3 +454,8 @@
 **Threshold:** `SEARCH_MIN_SIMILARITY` 0.45 → 0.50. It blocks the clearly off-topic questions without an LLM call; borderline ones (wifi password 0.51, passport 0.50, bus pass 0.56) go to the model, whose NOT_FOUND / zero-citation rules are the second gate. Refusing a real question is worse than one extra LLM call.
 **Found:** Ollama's OpenAI endpoint used only 2,050 of ~6,000 prompt tokens (live `llm_prompt_truncated` warning). Fix on the laptop: Windows environment variable `OLLAMA_CONTEXT_LENGTH=8192`, then restart Ollama.
 **Interview Q:** *How did you choose the similarity threshold?* From measured scores on real documents: answerable vs off-topic questions, then a value below the lowest answerable score, because a false "not found" costs more than one extra LLM call.
+
+## P5 docs_client: confirm and publish several documents with one login
+**Why:** the owner must publish 9 drafts and confirm 2 personal-data flags under their own admin account (B7 records who confirmed; the audit log records who published). One login per command and the 5-logins-a-minute limit (A6) made 11 separate commands slow.
+**How it works:** `confirm-personal-data ID...` and `publish ID...` take one or more ids; each document is tried in turn, a refused one is printed as `REFUSED` and the others continue; the exit code is 1 if any was refused.
+**Tests:** `test_docs_client.py` (+2: one login for three ids, a 409 in the middle does not stop the rest).
