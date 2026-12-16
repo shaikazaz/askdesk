@@ -9,6 +9,7 @@ Prompt 6 (web app on phone and PC, SPEC K1, K2): in progress.
 - [x] 6.5 Staff documents: upload (PDF/DOCX), list with status filters (auto-refresh while processing), date/title/visibility edit, personal-data review + confirm, publish (confirm, names the replaced version), new version, unpublish, delete (confirm), reprocess, draft preview, other versions
 - [x] 6.6 Admin users (role change with confirm, last-admin message) and "Try the demo" (guest session → chat)
 - [x] 6.7 Demo data: 5 fictional PDFs in demo_docs/ (owner's choice), `python -m app.seed_demo` (checks, ingest, publish, v1 → replaced, example questions); publish logic moved to services/publishing.py; live run into the dev demo workspace: 5 published
+- [x] 6.8 K2: web manifest + icons (192, 512, maskable, apple-touch), no service worker, no-store on dev/preview servers; phone-first layout (sidebar from md), 44 px targets, 16 px inputs, safe areas
 
 ## Prompt 5 (search and AI answers): done.
 Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Groq gpt-oss-20b 10/10.

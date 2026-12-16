@@ -8,6 +8,10 @@ import { apiProxy } from './proxy.ts'
 const apiTarget = process.env.VITE_API_PROXY_TARGET ?? 'http://localhost:8000'
 // Docker on Windows does not pass file-change events into containers, so poll instead.
 const usePolling = process.env.VITE_USE_POLLING === 'true'
+// SPEC K2: never cache logged-in pages. The pages are built in the browser from API data
+// (which is no-store too), and there is no service worker. Production: Caddy (SPEC J1)
+// sends no-store for index.html and long caching only for the hashed /assets files.
+export const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' }
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -16,6 +20,14 @@ export default defineConfig({
     strictPort: true,
     watch: usePolling ? { usePolling: true, interval: 500 } : undefined,
     proxy: apiProxy(apiTarget),
+    headers: NO_STORE_HEADERS,
+  },
+  // `vite preview` serves the production build (used by the e2e tests).
+  preview: {
+    port: 4173,
+    strictPort: true,
+    proxy: apiProxy(apiTarget),
+    headers: NO_STORE_HEADERS,
   },
   test: {
     environment: 'jsdom',
