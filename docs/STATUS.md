@@ -6,6 +6,7 @@ Prompt 6 (web app on phone and PC, SPEC K1, K2): in progress.
 - [x] 6.2 Typed API client (openapi-typescript + openapi-fetch), CSRF header, single-flight refresh (5 parallel 401s → 1 refresh; fixes the "two refreshes log you out" issue); CI checks the generated types
 - [x] 6.3 Auth pages (start, login, sign-up, forgot password, /verify-email#token, /reset-password#token: token read from the fragment, removed from the URL, never logged), app shell with role menu (Escalations/Approvals/Insights disabled), route guards
 - [x] 6.4 Chat: streaming, [S#] chips + Sources list → source viewer, badges (verified, not found, OCR, verified-only mode), example questions, staff draft preview; done.content replaces the streamed text; react-markdown without HTML or images
+- [x] 6.5 Staff documents: upload (PDF/DOCX), list with status filters (auto-refresh while processing), date/title/visibility edit, personal-data review + confirm, publish (confirm, names the replaced version), new version, unpublish, delete (confirm), reprocess, draft preview, other versions
 
 ## Prompt 5 (search and AI answers): done.
 Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Groq gpt-oss-20b 10/10.

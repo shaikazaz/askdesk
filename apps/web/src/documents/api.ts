@@ -1,0 +1,148 @@
+// Staff document API calls (SPEC B1-B7) as TanStack Query hooks.
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type DocStatus, type DocumentOut, api, unwrap } from '../api/client'
+
+export const DOCS_KEY = ['documents'] as const
+const POLL_MS = 3000
+export const MAX_UPLOAD_MB = 20
+
+export const STATUS_LABEL: Record<DocStatus, string> = {
+  processing: 'Processing',
+  draft: 'Draft',
+  failed: 'Failed',
+  published: 'Published',
+  replaced: 'Replaced',
+  unpublished: 'Unpublished',
+}
+
+export const STATUS_TONE: Record<DocStatus, 'blue' | 'purple' | 'red' | 'green' | 'slate'> = {
+  processing: 'blue',
+  draft: 'purple',
+  failed: 'red',
+  published: 'green',
+  replaced: 'slate',
+  unpublished: 'slate',
+}
+
+// Re-check every 3 s while something is still being processed by the worker.
+const pollWhileProcessing = (docs: DocumentOut[] | DocumentOut | undefined) => {
+  const list = Array.isArray(docs) ? docs : docs ? [docs] : []
+  return list.some((d) => d.status === 'processing') ? POLL_MS : false
+}
+
+export function useDocuments(status?: DocStatus) {
+  return useQuery({
+    queryKey: [...DOCS_KEY, 'list', status ?? 'all'],
+    queryFn: () => unwrap(api.GET('/documents', { params: { query: { status, limit: 200 } } })),
+    refetchInterval: (q) => pollWhileProcessing(q.state.data),
+  })
+}
+
+export function useVersions(versionGroupId: string | undefined) {
+  return useQuery({
+    queryKey: [...DOCS_KEY, 'versions', versionGroupId],
+    queryFn: () =>
+      unwrap(api.GET('/documents', { params: { query: { version_group_id: versionGroupId, limit: 200 } } })),
+    enabled: !!versionGroupId,
+  })
+}
+
+export function useDocument(id: string) {
+  return useQuery({
+    queryKey: [...DOCS_KEY, 'one', id],
+    queryFn: () => unwrap(api.GET('/documents/{document_id}', { params: { path: { document_id: id } } })),
+    refetchInterval: (q) => pollWhileProcessing(q.state.data),
+  })
+}
+
+export function useChunks(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: [...DOCS_KEY, 'chunks', id],
+    queryFn: () =>
+      unwrap(api.GET('/documents/{document_id}/chunks', { params: { path: { document_id: id }, query: { limit: 200 } } })),
+    enabled,
+  })
+}
+
+export type UploadInput = {
+  file: File
+  title?: string
+  docDate?: string
+  visibility?: 'everyone' | 'staff'
+  versionOf?: string // upload as the next version of this document (SPEC B5)
+}
+
+export function uploadProblem(file: File | null | undefined): string | null {
+  if (!file) return 'Choose a PDF or Word (.docx) file.'
+  if (!/\.(pdf|docx)$/i.test(file.name)) return 'Only PDF and Word (.docx) files can be uploaded.'
+  if (file.size > MAX_UPLOAD_MB * 1024 * 1024) return `The file is bigger than ${MAX_UPLOAD_MB} MB.`
+  return null
+}
+
+function uploadForm(input: UploadInput): FormData {
+  const form = new FormData()
+  form.append('file', input.file, input.file.name)
+  if (input.title?.trim()) form.append('title', input.title.trim())
+  if (input.docDate) form.append('doc_date', input.docDate)
+  if (input.visibility) form.append('visibility', input.visibility)
+  return form
+}
+
+export function useUpload() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: UploadInput) => {
+      const form = uploadForm(input)
+      const serialize = { body: {} as never, bodySerializer: () => form }
+      return input.versionOf
+        ? unwrap(api.POST('/documents/{document_id}/versions', { params: { path: { document_id: input.versionOf } }, ...serialize }))
+        : unwrap(api.POST('/documents', serialize))
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: DOCS_KEY }),
+  })
+}
+
+type Action = 'publish' | 'unpublish' | 'confirm-personal-data' | 'reprocess'
+
+export function useDocAction(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (action: Action) => {
+      const params = { params: { path: { document_id: id } } }
+      switch (action) {
+        case 'publish':
+          return unwrap(api.POST('/documents/{document_id}/publish', params))
+        case 'unpublish':
+          return unwrap(api.POST('/documents/{document_id}/unpublish', params))
+        case 'confirm-personal-data':
+          return unwrap(api.POST('/documents/{document_id}/confirm-personal-data', params))
+        case 'reprocess':
+          return unwrap(api.POST('/documents/{document_id}/reprocess', params))
+      }
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: DOCS_KEY }),
+  })
+}
+
+export function useUpdateDoc(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (body: { title?: string; doc_date?: string | null; visibility?: 'everyone' | 'staff' }) =>
+      unwrap(api.PATCH('/documents/{document_id}', { params: { path: { document_id: id } }, body })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: DOCS_KEY }),
+  })
+}
+
+export function useDeleteDoc(id: string) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => unwrap(api.DELETE('/documents/{document_id}', { params: { path: { document_id: id } } })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: DOCS_KEY }),
+  })
+}
+
+export function formatSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
