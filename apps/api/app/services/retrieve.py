@@ -17,9 +17,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.core.logging import get_logger
 from app.providers.base import Embedder, EmbeddingError
+from app.services.dates import days_pattern, resolve_dates
 from app.services.glossary import expand, load_terms, unused_terms
 from app.services.permissions import Viewer
-from app.services.search import SearchResult, hybrid_search, merge_results
+from app.services.search import SearchResult, date_search, hybrid_search, merge_results
 from app.services.vocabulary import correct_typos
 
 log = get_logger("app.services.retrieve")
@@ -32,6 +33,7 @@ class Retrieval:
     queries: list[str] = field(default_factory=list)  # the texts that were searched
     corrections: dict[str, str] = field(default_factory=dict)  # D7: wrong -> right
     glossary: list[tuple[str, str]] = field(default_factory=list)  # D8: (term, meaning) used
+    date_notes: list[str] = field(default_factory=list)  # D10: '"tomorrow" = Tuesday 3 ...'
 
 
 async def embed_one(embedder: Embedder, text: str) -> list[float] | None:
@@ -100,6 +102,9 @@ async def retrieve(
         glossary = found.used  # the LLM is told every meaning (SPEC D8)
         if expansion.used:
             queries.append(expansion.text)
+    hints = resolve_dates(question, today) if settings.RELATIVE_DATES and today else None
+    if hints is not None and hints.found:
+        queries.append(hints.text)  # D10: "tomorrow (Tuesday 3 November 2026)"
     if vector is None:
         vectors = await embed_many(embedder, queries)
     else:
@@ -108,6 +113,17 @@ async def retrieve(
         await hybrid_search(session, viewer, q, v, settings=settings, preview_drafts=preview_drafts)
         for q, v in zip(queries, vectors, strict=True)
     ]
+    pattern = days_pattern(hints.days) if hints is not None else None
+    if pattern:  # D10: chunks that mention the exact day(s)
+        dated = await date_search(
+            session,
+            viewer,
+            pattern,
+            limit=settings.SEARCH_KEYWORD_TOP_K,
+            preview_drafts=preview_drafts,
+        )
+        if dated.candidates:
+            results.append(dated)
     merged = merge_results(results, k=settings.SEARCH_RRF_K, top_n=settings.SEARCH_TOP_N)
     if corrections:
         log.info("typos_corrected", count=len(corrections))
@@ -117,4 +133,5 @@ async def retrieve(
         queries=queries,
         corrections=corrections,
         glossary=glossary,
+        date_notes=hints.notes if hints is not None else [],
     )

@@ -269,3 +269,33 @@ def merge_results(results: list[SearchResult], *, k: int, top_n: int) -> SearchR
         best_similarity=max(sims) if sims else None,
         keyword_mode="all" if "all" in modes else ("any" if "any" in modes else None),
     )
+
+
+async def date_search(
+    session: AsyncSession,
+    viewer: Viewer,
+    pattern: str,
+    *,
+    limit: int,
+    preview_drafts: bool = False,
+) -> SearchResult:
+    """Chunks that mention one of the given days (SPEC D10), newest documents first, through
+    the permission filter. Counted like a partial keyword match ("any"): it opens the
+    weak-search gate only together with a fair vector match."""
+    rows = await session.execute(
+        visible_chunks(viewer, preview_drafts=preview_drafts)
+        .add_columns(Document)
+        .where(Chunk.content.op("~*")(pattern))
+        .order_by(Document.doc_date.desc().nulls_last(), Chunk.chunk_index, Chunk.id)
+        .limit(limit)
+    )
+    found = [(c, d) for c, d in rows.all()]
+    fused = rrf_merge([], found, k=60, top_n=None)
+    return SearchResult(
+        hits=fused,
+        candidates=fused,
+        vector_count=0,
+        keyword_count=len(found),
+        best_similarity=None,
+        keyword_mode="any" if found else None,
+    )

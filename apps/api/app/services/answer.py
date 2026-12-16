@@ -41,10 +41,10 @@ from app.providers.chain import (
 from app.providers.openai_compat import estimate_tokens
 from app.services.citations import NotFoundGate, check_citations, new_valid_citations
 from app.services.context import build_context
-from app.services.grounding import ground_answer
+from app.services.grounding import ground_answer, numbers_in
 from app.services.permissions import Viewer
-from app.services.prompts import answer_messages, today_in_kolkata
-from app.services.retrieve import retrieve
+from app.services.prompts import answer_messages, format_today, today_in_kolkata
+from app.services.retrieve import Retrieval, retrieve
 from app.services.rewrite import Turn, rewrite_question
 from app.services.search import SearchHit
 from app.services.verified import find_verified_answer
@@ -132,6 +132,13 @@ def tried_sources(hits: list[SearchHit]) -> list[dict]:
         }
         for h in hits
     ]
+
+
+def question_notes(found: Retrieval) -> list[str]:
+    """What AskDesk worked out about the question, for the answer prompt (answer-v3+)."""
+    notes = [f"{n} (resolved from today's date)" for n in found.date_notes]  # SPEC D10
+    notes += [f'"{term}" means "{meaning}" (college glossary)' for term, meaning in found.glossary]
+    return notes
 
 
 def _ms(ctx: AskContext) -> int:
@@ -338,6 +345,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         sources_text=context.text,
         today=today,
         version=s.ANSWER_PROMPT_VERSION,
+        notes=question_notes(found),
     )
     sources = context.by_number()
     allowed = set(sources)
@@ -414,7 +422,9 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     # Grounding check: move a citation to the source the sentence's wording comes from, drop
     # uncited sentences and sentences with numbers their cited sources don't contain;
     # nothing left -> not found.
-    grounded = ground_answer(check.text, sources)
+    # SPEC D10: today's date and the resolved dates come from AskDesk, not from a source
+    trusted = numbers_in(format_today(today) + " " + " ".join(found.date_notes))
+    grounded = ground_answer(check.text, sources, trusted_numbers=trusted)
     checks = {
         "dropped_uncited": grounded.dropped_uncited,
         "dropped_ungrounded": grounded.dropped_ungrounded,

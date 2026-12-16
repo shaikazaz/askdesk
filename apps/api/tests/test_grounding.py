@@ -355,3 +355,16 @@ def test_a_full_quote_still_moves():
     text = "Students are required to submit the ODs latest by one week post the event. [S1]"
     result = ground_answer(text, OD)
     assert result.moved_citations == 1 and result.text.endswith("[S2].")
+
+
+def test_dates_askdesk_resolved_need_no_source():
+    """SPEC D10: answer-v3 is told 'today = Monday 7 December 2026' and says it in the
+    answer; that number came from AskDesk, not from the model's imagination."""
+    sources = {1: src(1, "All end semester exams are postponed to 04 January 2027.")}
+    answer = "No: today is 7 December 2026, and your exams start on 04 January 2027 [S1]."
+    assert ground_answer(answer, sources).kept == 0  # without the trusted numbers
+    trusted = numbers_in("2026-12-07 (Monday)")
+    assert ground_answer(answer, sources, trusted_numbers=trusted).kept == 1
+    # a number that is neither in the source nor trusted is still dropped
+    wrong = "Your exams start on 21 January 2027 [S1]."
+    assert ground_answer(wrong, sources, trusted_numbers=trusted).kept == 0

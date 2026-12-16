@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 from app.providers.base import ChatMessage
 
 PROMPTS_DIR = Path(__file__).resolve().parents[1] / "prompts"
-ANSWER_PROMPT_VERSION = "answer-v2"  # the default; Settings.ANSWER_PROMPT_VERSION picks one
+ANSWER_PROMPT_VERSION = "answer-v3"  # the default; Settings.ANSWER_PROMPT_VERSION picks one
 REWRITE_PROMPT_VERSION = "rewrite-v1"
 NOT_FOUND = "NOT_FOUND"
 KOLKATA = ZoneInfo("Asia/Kolkata")
@@ -76,13 +76,21 @@ def answer_messages(
     sources_text: str,
     today: dt.date,
     version: str = ANSWER_PROMPT_VERSION,
+    notes: list[str] | None = None,
 ) -> list[ChatMessage]:
+    """notes: lines for answer-v3+ ("tomorrow" = ..., "OD" means ...); older prompt versions
+    have no $notes placeholder and ignore them."""
     return load_prompt(version).messages(
         workspace=workspace_name,
         today=format_today(today),
+        notes=format_notes(notes or []),
         sources=sources_text,
         question=question,
     )
+
+
+def format_notes(notes: list[str]) -> str:
+    return "\n".join(f"- {n}" for n in notes) if notes else "- none"
 
 
 def rewrite_messages(

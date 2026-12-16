@@ -133,8 +133,10 @@ def _supported(n: int, allowed: set[int]) -> bool:
     return False
 
 
-def _missing_numbers(unit: str, cited: list[int], sources: Mapping[int, Source]) -> list[int]:
-    allowed: set[int] = set()
+def _missing_numbers(
+    unit: str, cited: list[int], sources: Mapping[int, Source], trusted: set[int] = frozenset()
+) -> list[int]:
+    allowed: set[int] = set(trusted)
     for n in cited:
         allowed |= numbers_in(sources[n].label) | numbers_in(sources[n].content)
     return sorted(n for n in _claimed_numbers(unit) if not _supported(n, allowed))
@@ -188,7 +190,11 @@ def repoint(unit: str, sources: Mapping[int, Source]) -> tuple[str, bool]:
     return unit.replace(f"[S{n}]", f"[S{better}]"), True
 
 
-def ground_answer(text: str, sources: Mapping[int, Source]) -> Grounded:
+def ground_answer(
+    text: str, sources: Mapping[int, Source], *, trusted_numbers: set[int] = frozenset()
+) -> Grounded:
+    """trusted_numbers: numbers AskDesk itself gave the model (today's date and the dates it
+    resolved from "tomorrow" or "next week", SPEC D10). They need no source."""
     text = move_markers_before_stop(text)
     kept_paragraphs: list[tuple[str, list[str]]] = []
     kept = uncited = ungrounded = moved = 0
@@ -202,7 +208,8 @@ def ground_answer(text: str, sources: Mapping[int, Source]) -> Grounded:
     covers: dict[int, list[int]] = {}
     for _, units, paragraph in lines:
         cover = _cited(units[-1], sources)  # later lines of the paragraph overwrite this
-        covers[paragraph] = [] if _missing_numbers(units[-1], cover, sources) else cover
+        missing_last = _missing_numbers(units[-1], cover, sources, trusted_numbers)
+        covers[paragraph] = [] if missing_last else cover
     for kind, units, paragraph in lines:
         cover = covers[paragraph]
         kept_units = []
@@ -211,7 +218,7 @@ def ground_answer(text: str, sources: Mapping[int, Source]) -> Grounded:
             if not cited:
                 uncited += 1
                 continue
-            missing = _missing_numbers(unit, cited, sources)
+            missing = _missing_numbers(unit, cited, sources, trusted_numbers)
             if missing:
                 ungrounded += 1
                 unsupported.extend(missing)

@@ -89,6 +89,7 @@ class Settings(BaseSettings):
     # similarity for 2-edit corrections of 7+ letter words; 1 edit is always allowed).
     TYPO_CORRECTION: bool = True
     TYPO_MIN_SIMILARITY: float = Field(default=0.45, ge=0, le=1)
+    RELATIVE_DATES: bool = True  # SPEC D10: resolve today/tomorrow/next week before search
     GLOSSARY_EXPANSION: bool = True  # SPEC D8: also search with the meanings of abbreviations
     HNSW_EF_SEARCH: int = 100
     CONTEXT_TOKEN_BUDGET: int = 6000
@@ -97,7 +98,7 @@ class Settings(BaseSettings):
     # out short circulars. The freed places go to the next documents in the ranking.
     CONTEXT_MAX_CHUNKS_PER_DOC: int = Field(default=2, ge=1)
     # Which app/prompts/answer_v<N>.txt answers use (SPEC E2); saved with every answer.
-    ANSWER_PROMPT_VERSION: str = Field(default="answer-v2", pattern=r"^answer-v\d+$")
+    ANSWER_PROMPT_VERSION: str = Field(default="answer-v3", pattern=r"^answer-v\d+$")
     REWRITE_HISTORY_MESSAGES: int = 6  # earlier messages shown to the follow-up rewrite
 
     # Question limits (SPEC E5). Days are counted in Asia/Kolkata.
@@ -157,6 +158,7 @@ class Settings(BaseSettings):
     CHUNK_TOKENS: int = 400
     CHUNK_OVERLAP_TOKENS: int = 60
     CHUNK_MIN_WORDS: int = 12  # smaller chunks are merged; pages with fewer are skipped
+    TABLE_ROW_CHUNKS: bool = True  # SPEC D9: each table row also as its own chunk
     EMBED_BATCH_SIZE: int = 16  # small batches keep Ollama's memory use low on 8 GB RAM
     EMBED_TIMEOUT_SECONDS: float = 120
     INGEST_SOFT_TIME_LIMIT_SECONDS: int = 300
