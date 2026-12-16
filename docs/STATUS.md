@@ -1,13 +1,17 @@
 # AskDesk Status
 
 ## Current
-Prompt 7 (escalations and verified answers, SPEC F1-F4 + K1 screens): in progress.
+Prompt 7 (escalations and verified answers, SPEC F1-F4 + K1 screens): built; waiting for the owner's manual loop.
 - [x] 7.1 F1: escalations (ask a coordinator with the question + sources tried, staff queue open/in progress/answered oldest first, take, answer, email through Celery, response time; students see only their own); messages.sources_tried; migration 0003
 - [x] 7.2 F2: verified answers (propose with published sources or a knowledge gap, approval by a different staff member: self-approval 403 in code + DB, reject, archive, edit = new revision that needs approval again, audit for each); migration 0004
 - [x] 7.3 F3: verified answer before normal search for a near-identical question ("Verified answer to: '…'"), "Not my question" → normal search, flag verified_matching per workspace (default on, admin endpoints); threshold 0.965 + same-numbers guard tuned on 20 real bge-m3 pairs (12 near-miss incl. DBMS exam / DBMS lab exam): 0 wrong (DECISIONS D11)
 - [x] 7.4 F4: replace / unpublish / delete → needs_review, not served until another staff member re-approves (sources move to the published version, or pick new ones; DECISIONS D12); knowledge-gap list (`?kind=gap&status=proposed`)
 - [x] 7.5 K1 screens: Ask a coordinator (not-found answer + header), Not my question, My escalations, Escalation queue + detail/answer (+ propose / mark gap), Approvals (who proposed, no self-approve), Verified answers (needs-review filter, edit, archive, admin matching switch), Knowledge gaps; Escalations and Approvals menu items enabled (Insights still soon)
 - [x] 7.6 E2E: trust loop (escalate → answer → reply + Mailpit email; A proposes → A can't approve → B approves → student gets the verified answer → new version published → needs review → not served) in Chromium/WebKit at phone/desktop size: 40 passed
+- [x] Dev database migrated to 0004 (escalations, verified-answer revisions); api and worker restarted
+- [x] Tests: 1288 API (Docker), 90 web unit (web container, exit 0), 40 Playwright (e2e profile)
+- [x] CI green (run 49839032933): API, Web and E2E jobs passed
+- [ ] HUMAN: second staff account (college email, verified in Mailpit, promoted by the admin) + the full loop by hand with the real documents
 
 ## Prompt 6
 Prompt 6 (web app on phone and PC, SPEC K1, K2): done. Laptop checks passed (2026-12-16); phone checks deferred to Prompt 10 (HTTPS domain).
@@ -129,14 +133,17 @@ Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Gro
 - Ollama's OpenAI endpoint silently cuts prompts longer than its context window (2,050 tokens used by default here). Set the Windows environment variable OLLAMA_CONTEXT_LENGTH=8192 and restart Ollama. The API logs `llm_prompt_truncated` when it happens.
 - Keyword search uses websearch_to_tsquery as the spec says: every word must match, so natural questions rarely get keyword hits (4 of 18 in the live check). Vector search carries most questions.
 - If the browser disconnects in the middle of an answer, the question is saved but the answer is not.
-- Verified answers are only served when the LLM can't be used (daily cap, outage). Matching before every answer, the feature flag and the near-miss rule come with SPEC F3 (Prompt 6).
+- Verified-answer matching (F3) is tuned on 20 pairs (bge-m3, threshold 0.965 + same numbers). Re-check it with the eval set's near_miss rows (SPEC H1, Prompt 8).
+- The e2e escalates through the header button, not a not-found answer (with the fake embedder a "not found" depends on hash collisions). The not-found path is covered by API and web unit tests.
+- Escalation emails contain the coordinator's answer text (the student's own question and reply). Gmail SMTP will carry it in production (J3).
+- No real revised version of a pilot document is on disk, so the manual needs_review check uses "unpublish"; "replace" is covered by Playwright and API tests.
 - The weak-search threshold (0.50) was tuned on 18 questions; re-check it with the eval set (SPEC H).
 - OCR read superscript ordinals as junk (`02"4 December`); fixed for new uploads (5.11). Other stored scans had no such misreads.
 - qwen2.5:3b fails the Q4 version test (cites Circular 13 or last year's calendar for "02 December 2026"); the grounding check turns it into "not found". The 2-per-document cap and 4 prompt variants did not change that. Groq gpt-oss-20b passes. Local Ollama is for development; the server answers through Groq (SPEC J2).
 - An uncited list followed by a blank line and a separately cited sentence is dropped (the cover works only inside a paragraph). Seen once on Groq (Q7), not in the final run.
 - The citation move needs a near-quote (4+ words in a row, 60% of the sentence); a paraphrase citing the wrong page is not corrected.
 - The running api container must be recreated to see .env changes (`docker compose up -d api`).
-- Feedback buttons (G1) and "Ask a coordinator" (F1) are hidden on the chat page until their APIs exist (Prompts 7–8).
+- Feedback buttons (G1) are hidden on the chat page until their API exists (Prompt 8).
 - The Academic Calendar AY 2025-26 (last year) is still published and competes with this year's circulars.
 - Memory: qwen2.5:3b (8k context) + bge-m3 + Docker + VS Code briefly used up the 8 GB RAM during the run; it recovered when Ollama unloaded the idle models.
 
