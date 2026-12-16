@@ -16,7 +16,10 @@ import datetime as dt
 import re
 from dataclasses import dataclass
 
+from app.core.logging import get_logger
 from app.ingest.parsing import Block
+
+log = get_logger("app.ingest.chunking")
 
 _TOKEN = re.compile(r"\w+|[^\w\s]")
 # End of a sentence: . ! or ? (plus closing quotes/brackets) followed by whitespace.
@@ -33,6 +36,8 @@ _ABBREVIATIONS = {
     "a.m", "p.m", "etc", "govt", "univ", "ref", "max", "min", "est",
 }  # fmt: skip
 HEADER_SEPARATOR = " · "
+_REAL_WORD = re.compile(r"[A-Za-z][A-Za-z'-]{2,}")  # 3+ letters, any case
+_WORD_PUNCTUATION = ".,;:!?()[]\"'\u201c\u201d\u2018\u2019"
 
 
 def count_tokens(text: str) -> int:
@@ -166,7 +171,11 @@ def _pack(units: list[_Unit], max_tokens: int, overlap_tokens: int) -> list[list
 
 
 def chunk_blocks(
-    blocks: list[Block], *, max_tokens: int = 400, overlap_tokens: int = 60
+    blocks: list[Block],
+    *,
+    max_tokens: int = 400,
+    overlap_tokens: int = 60,
+    min_words: int = 12,
 ) -> list[ChunkDraft]:
     # Runs of consecutive blocks with the same page, section and OCR flag.
     runs: list[list[Block]] = []
@@ -190,7 +199,66 @@ def chunk_blocks(
                     is_ocr=run[0].is_ocr,
                 )
             )
-    return drafts
+    return merge_small_chunks(drafts, min_words=min_words)
+
+
+def count_real_words(text: str) -> int:
+    """Words of 3+ letters (any case) and numbers. Logo and stamp junk like "Ww", "a"", "|"
+    does not count."""
+    count = 0
+    for token in text.split():
+        word = token.strip(_WORD_PUNCTUATION)
+        if any(ch.isdigit() for ch in word) or _REAL_WORD.fullmatch(word):
+            count += 1
+    return count
+
+
+def _merged(first: ChunkDraft, second: ChunkDraft, section: str | None) -> ChunkDraft:
+    content = f"{first.content}\n{second.content}"
+    return ChunkDraft(
+        content=content,
+        page=first.page,
+        section=section,
+        token_count=count_tokens(content),
+        is_ocr=first.is_ocr or second.is_ocr,
+    )
+
+
+def merge_small_chunks(drafts: list[ChunkDraft], *, min_words: int = 12) -> list[ChunkDraft]:
+    """No chunk with fewer than `min_words` real words (a letterhead line, a logo, a lone
+    title): it joins the next chunk on the same page, or the previous one if it is the
+    page's last. A PDF page with fewer than `min_words` real words in total is skipped and
+    logged. The bigger chunk keeps its section. Word files have no pages: never skipped."""
+    pages: list[list[ChunkDraft]] = []
+    for draft in drafts:
+        if pages and pages[-1][0].page == draft.page:
+            pages[-1].append(draft)
+        else:
+            pages.append([draft])
+
+    result: list[ChunkDraft] = []
+    for page in pages:
+        number = page[0].page
+        if number is not None and sum(count_real_words(c.content) for c in page) < min_words:
+            log.info("page_skipped_too_little_text", page=number, min_words=min_words)
+            continue
+        kept: list[ChunkDraft] = []
+        carry: ChunkDraft | None = None
+        for draft in page:
+            if carry is not None:  # a small chunk joins the next one (which keeps its section)
+                draft = _merged(carry, draft, draft.section)
+                carry = None
+            if count_real_words(draft.content) < min_words:
+                carry = draft
+            else:
+                kept.append(draft)
+        if carry is not None:
+            if kept:  # the page's last chunk was small: it joins the previous one
+                kept[-1] = _merged(kept[-1], carry, kept[-1].section)
+            else:  # only possible for a Word file (no page total check)
+                kept.append(carry)
+        result.extend(kept)
+    return result
 
 
 def build_header(title: str, doc_date: dt.date | None, section: str | None) -> str:

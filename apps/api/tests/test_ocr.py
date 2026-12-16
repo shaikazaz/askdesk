@@ -306,3 +306,48 @@ def test_tiny_stamp_or_signature_blocks_are_dropped_but_short_facts_stay():
     texts[2] = "Holiday on 19 Oct 2026.\n"
     blocks = parse_scanned(texts).blocks
     assert [b.text for b in blocks] == ["Republic Day on 26 January.", "Holiday on 19 Oct 2026."]
+
+
+# --- short scans: the 12-real-word rule ----------------------------------------------------
+
+BODY = (
+    "In view of heavy rainfall and water on the roads, the University will close at 3 PM today. "
+    "All classes after 3 PM are cancelled and students should leave the campus safely."
+)
+
+
+def test_one_page_scan_with_a_letterhead_line_has_no_letterhead_only_chunk():
+    from app.ingest.chunking import chunk_blocks, count_real_words
+
+    text = f"Andivea Prodesh\n\nCIRCULAR\n{BODY}\n\nRegistrar\n"
+    chunks = chunk_blocks(parse_scanned({1: text}).blocks)
+    assert len(chunks) == 1
+    assert all(count_real_words(c.content) >= 12 for c in chunks)
+    assert chunks[0].section == "CIRCULAR" and "rainfall" in chunks[0].content
+
+
+def test_page_with_only_a_logo_is_skipped():
+    from app.ingest.chunking import chunk_blocks
+
+    texts = {1: f"CIRCULAR\n{BODY}\n", 2: 'SRM\na" UNIVERSITY AP\nAndhra Pradesh\n'}
+    chunks = chunk_blocks(parse_scanned(texts).blocks)
+    assert [c.page for c in chunks] == [1]
+
+
+def test_real_scan_with_letterhead_and_body():
+    from app.ingest.chunking import chunk_blocks, count_real_words
+
+    scan = build_scanned_pdf(
+        [
+            [
+                "Andhra Pradesh",
+                "",
+                "CIRCULAR",
+                "The college is closed on 19 October",
+                "because of the cyclone. Classes move to 31 October, a Saturday.",
+            ]
+        ]
+    )
+    chunks = chunk_blocks(parse_pdf(scan, ocr=TesseractOcr()).blocks)
+    assert chunks and all(count_real_words(c.content) >= 12 for c in chunks)
+    assert "cyclone" in " ".join(c.content for c in chunks)

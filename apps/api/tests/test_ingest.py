@@ -174,7 +174,12 @@ async def test_personal_data_is_recorded_masked(staff_client, db_session, storag
     ws.settings = {"roll_number_pattern": r"AP\d{11}"}
     await db_session.commit()
     pdf = build_pdf(
-        [[Para("Contact Ravi on 98765 43210 or ravi@college.edu. Roll AP21110010001.")]]
+        [
+            [
+                Para("The hostel warden list for the new semester is below. Call in an emergency."),
+                Para("Contact Ravi on 98765 43210 or ravi@college.edu. Roll AP21110010001."),
+            ]
+        ]
     )
     doc_id = await uploaded(staff_client, name="list.pdf", data=pdf)
     await ingest(db_session, storage, settings, doc_id)
@@ -379,3 +384,23 @@ async def test_calendar_table_rows_are_found_by_keyword_search(
         )
     )
     assert "Date: 22 Sep 2025, Day: Monday, Event: Mid-semester exams begin" in rows.scalar_one()
+
+
+async def test_document_that_is_only_a_logo_fails_with_a_clear_reason(
+    staff_client, db_session, storage, settings
+):
+    class LogoOcr:
+        def __call__(self, page) -> str:
+            return 'SRM\na" UNIVERSITY AP\nAndhra Pradesh\n'
+
+    doc_id = await uploaded(staff_client, name="logo.pdf", data=build_pdf([[]]))
+    outcome = await ingest_service.ingest_document(
+        db_session,
+        document_id=uuid.UUID(doc_id),
+        storage=storage,
+        embedder=FakeEmbedder(),
+        settings=settings,
+        ocr=LogoOcr(),
+    )
+    assert outcome == "failed"
+    assert (await get_doc(db_session, doc_id)).failure_reason == ingest_service.TOO_LITTLE_TEXT

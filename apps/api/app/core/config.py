@@ -92,6 +92,7 @@ class Settings(BaseSettings):
     UPLOAD_MAX_PAGES: int = 300
     CHUNK_TOKENS: int = 400
     CHUNK_OVERLAP_TOKENS: int = 60
+    CHUNK_MIN_WORDS: int = 12  # smaller chunks are merged; pages with fewer are skipped
     EMBED_BATCH_SIZE: int = 16  # small batches keep Ollama's memory use low on 8 GB RAM
     EMBED_TIMEOUT_SECONDS: float = 120
     INGEST_SOFT_TIME_LIMIT_SECONDS: int = 300

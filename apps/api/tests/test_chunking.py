@@ -82,7 +82,7 @@ def test_page_and_section_changes_start_a_new_chunk():
         Block("Page one, section B.", 1, "B"),
         Block("Page two, section B.", 2, "B"),
     ]
-    chunks = chunk_blocks(blocks)
+    chunks = chunk_blocks(blocks, min_words=0)  # boundaries only: no merging of short chunks
     assert [(c.page, c.section, c.content) for c in chunks] == [
         (1, "A", "Page one, section A."),
         (1, "B", "Page one, section B."),
@@ -126,3 +126,77 @@ def test_header_format():
 def test_embed_text_is_header_then_content():
     text = build_embed_text("Exam Rules", dt.date(2025, 7, 1), "Fees", "The fee is Rs. 500.")
     assert text == "Exam Rules · 2025-07-01 · Fees\nThe fee is Rs. 500."
+
+
+# --- no tiny chunks (human check: letterhead-only chunks in short scans) -------------------
+
+
+def draft(content: str, page: int | None = 1, section: str | None = "S"):
+    from app.ingest.chunking import ChunkDraft
+
+    return ChunkDraft(content, page, section, count_tokens(content))
+
+
+LONG = "Students must collect their hall tickets from the department office before the exam."
+
+
+def test_real_words_ignore_logo_junk_but_count_numbers():
+    from app.ingest.chunking import count_real_words
+
+    assert count_real_words('a" UNIVERSITY AP Ww |') == 1
+    assert count_real_words("Holiday on 19 Oct 2026.") == 4
+    assert count_real_words(LONG) == 13
+
+
+def test_small_chunk_joins_the_next_one_which_keeps_its_section():
+    from app.ingest.chunking import merge_small_chunks
+
+    merged = merge_small_chunks(
+        [draft("Andhra Pradesh", section="UNIVERSITY AP"), draft(LONG, section="CIRCULAR")]
+    )
+    assert [(c.content, c.section) for c in merged] == [(f"Andhra Pradesh\n{LONG}", "CIRCULAR")]
+
+
+def test_small_last_chunk_joins_the_previous_one():
+    from app.ingest.chunking import merge_small_chunks
+
+    merged = merge_small_chunks(
+        [draft(LONG, section="Rules"), draft("Registrar", section="Signed")]
+    )
+    assert [(c.content, c.section) for c in merged] == [(f"{LONG}\nRegistrar", "Rules")]
+
+
+def test_small_chunks_never_cross_pages():
+    from app.ingest.chunking import merge_small_chunks
+
+    merged = merge_small_chunks([draft(LONG, page=1), draft("Andhra Pradesh " + LONG, page=2)])
+    assert [c.page for c in merged] == [1, 2]
+
+
+def test_a_page_with_too_few_real_words_is_skipped():
+    from app.ingest.chunking import merge_small_chunks
+
+    merged = merge_small_chunks(
+        [draft(LONG, page=1), draft("SRM UNIVERSITY AP", page=2), draft("Ww", page=2)]
+    )
+    assert [c.page for c in merged] == [1]
+
+
+def test_word_files_are_never_skipped():
+    from app.ingest.chunking import merge_small_chunks
+
+    assert len(merge_small_chunks([draft("Short note.", page=None)])) == 1
+
+
+def test_no_chunk_under_12_real_words_from_chunk_blocks():
+    from app.ingest.chunking import count_real_words
+
+    blocks = [
+        Block("Andhra Pradesh", 1, "UNIVERSITY AP"),
+        Block(LONG + " " + LONG, 1, "CIRCULAR"),
+        Block("Registrar", 1, "Signature"),
+        Block("Only a logo", 2, None),
+    ]
+    chunks = chunk_blocks(blocks)
+    assert len(chunks) == 1 and chunks[0].page == 1
+    assert all(count_real_words(c.content) >= 12 for c in chunks)

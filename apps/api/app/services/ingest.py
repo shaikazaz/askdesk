@@ -23,7 +23,7 @@ from app.core.config import Settings
 from app.core.logging import get_logger
 from app.ingest.chunking import ChunkDraft, build_embed_text, chunk_blocks
 from app.ingest.ocr import make_ocr
-from app.ingest.parsing import NO_TEXT, OcrEngine, ParseError, parse_document
+from app.ingest.parsing import OcrEngine, ParseError, parse_document
 from app.ingest.pii import compile_roll_pattern, find_personal_data
 from app.models import Chunk, Document, Workspace
 from app.providers.base import Embedder, EmbeddingError, EmbeddingUnavailable
@@ -35,6 +35,9 @@ log = get_logger("app.services.ingest")
 TIMEOUT_REASON = "Processing took longer than 5 minutes. Try a smaller file, then Reprocess."
 FILE_MISSING_REASON = "The stored file is missing. Delete this document and upload it again."
 INTERNAL_REASON = "Something went wrong while processing. Press Reprocess to try again."
+TOO_LITTLE_TEXT = (
+    "Too little text was found: every page has fewer than 12 real words (a logo or a blank scan)."
+)
 DEFAULT_OCR = object()  # "use the OCR engine from settings"
 
 
@@ -77,9 +80,10 @@ def prepare(
         parsed.blocks,
         max_tokens=settings.CHUNK_TOKENS,
         overlap_tokens=settings.CHUNK_OVERLAP_TOKENS,
+        min_words=settings.CHUNK_MIN_WORDS,
     )
-    if not chunks:
-        raise ParseError(NO_TEXT)
+    if not chunks:  # every page had fewer than CHUNK_MIN_WORDS real words
+        raise ParseError(TOO_LITTLE_TEXT)
     texts = [build_embed_text(title, doc_date, c.section, c.content) for c in chunks]
     return Prepared(
         chunks, texts, parsed.page_count, pii, parsed.pages_without_text, parsed.ocr_pages
