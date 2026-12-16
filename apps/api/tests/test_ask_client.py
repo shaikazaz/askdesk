@@ -216,3 +216,24 @@ def test_email_or_guest_is_required(monkeypatch, capsys):
 def test_unreachable_api_is_reported(capsys):
     assert main(["--api", "http://127.0.0.1:9", "--guest", "ask", "q"]) == 1
     assert "cannot reach the API" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        # Q6 and Q8 of the owner's run: "B.Sc." and "B. Tech" are not sentence ends.
+        (
+            "The new B.Tech in Mathematics and Computing Program starts in AY 2027-28 [S1]. "
+            "The B.Sc. Mathematics Programme is discontinued from AY 2027-2028 [S2].",
+            (2, 2),
+        ),
+        (
+            "The B. Tech 7th Semester Regular examinations were not postponed in December 2026. "
+            "They will proceed as originally scheduled (07th December 2026 onwards). [S1]",
+            (1, 2),
+        ),
+        ("Contact Dr. Rao in room 4 [S1]. Fees are due [S2].", (2, 2)),
+    ],
+)
+def test_abbreviations_do_not_end_sentences(content, expected):
+    assert sentence_coverage(content) == expected

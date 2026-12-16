@@ -1,7 +1,7 @@
 # AskDesk Status
 
 ## Current
-Prompt 5 (search and AI answers, SPEC D1–D4, E1–E6): built and tested; waiting for the owner's 10 questions (HUMAN STOP).
+Prompt 5 (search and AI answers, SPEC D1–D4, E1–E6): done; real-model run shown; Q4 fix waits for the owner's choice.
 - [x] 5.1 E1: OpenAI-compatible client (Ollama, Groq, Gemini), provider chain with retries and fallback; Gemini only for the public demo workspace (enforced twice in code, 9 privacy tests)
 - [x] 5.2 D2: hybrid search (vector 40 + keyword 40, RRF k=60, top 8); D1 canary tests (draft, staff-only, replaced): 0 leaks for member and guest
 - [x] 5.3 D4 + E2: context builder ([S#] labels, 6000-token budget, OCR note), versioned prompt files
@@ -11,8 +11,11 @@ Prompt 5 (search and AI answers, SPEC D1–D4, E1–E6): built and tested; waiti
 - [x] 5.7 E5 + E6: limits (members 10/min, 100/day; guests per IP 5/min, 30/day; 500 characters), daily workspace cap → verified answers only; outage → verified answer or a friendly message
 - [x] 5.8 CLI `scripts/ask_client.py` (ask, chat, search, batch table)
 - [x] Live check: right document on top for 10/10 test questions; weak-search threshold tuned to 0.50; Ollama prompt truncation found (needs OLLAMA_CONTEXT_LENGTH=8192)
-- [ ] HUMAN: 10 real questions; publish drafts (ask first for the 2 with personal-data flags)
-- [ ] Real-model run of the 10 questions on qwen2.5:3b, table, CI green
+- [x] HUMAN: OLLAMA_CONTEXT_LENGTH=8192 (model loads with 8,192 context); 10 questions given; 9 drafts published and 2 personal-data flags confirmed by the owner's admin account
+- [x] 5.9 docs_client: confirm-personal-data and publish take several ids (one login)
+- [x] Real-model run (qwen2.5:3b, member view): 8 answered + 2 not found (no LLM call); 7 fully cited, 1 partly; correct page 8/10; 7–16 s. Results in private/p5_results.md
+- [x] 5.10 Fix: the table scorer treated "B.Sc." / "B. Tech" as sentence ends
+- [ ] Q4 (version test) FAILED: OCR misread "02nd December" in Circular 10, so the model cited the AY 2025-26 calendar. Fix proposed, waiting for the owner
 
 ## Prompt 4 (documents and ingestion, SPEC B1–B7, C1–C6): done. Human checks passed (2026-12-16); C6 added.
 - [x] 4.1 Disk storage + upload checks: magic bytes, 20 MB, 300 pages, SHA-256 duplicates, random key (B1)
@@ -87,6 +90,10 @@ Prompt 5 (search and AI answers, SPEC D1–D4, E1–E6): built and tested; waiti
 - If the browser disconnects in the middle of an answer, the question is saved but the answer is not.
 - Verified answers are only served when the LLM can't be used (daily cap, outage). Matching before every answer, the feature flag and the near-miss rule come with SPEC F3 (Prompt 6).
 - The weak-search threshold (0.50) was tuned on 18 questions; re-check it with the eval set (SPEC H).
+- OCR reads superscript ordinals as junk: "02nd December" became `02"4` / `0254 December` in Circular 10 (caused the Q4 failure). Published documents can't be reprocessed, so a fix needs delete + upload again.
+- The Academic Calendar AY 2025-26 (last year) is still published and competes with this year's circulars.
+- qwen2.5:3b sometimes cites the wrong one of two similar sources (Q2: page 2 instead of page 4).
+- Memory: qwen2.5:3b (8k context) + bge-m3 + Docker + VS Code briefly used up the 8 GB RAM during the run; it recovered when Ollama unloaded the idle models.
 
 ## Next
 - Finish Prompt 5 (owner's 10-question run), then Prompt 6.

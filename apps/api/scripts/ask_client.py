@@ -38,6 +38,8 @@ except ImportError:  # imported by the tests as scripts.ask_client
 SESSION_COOKIES = ("access_token", "csrf_token")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(\"'])")
 _MARKER = re.compile(r"\[S\d+\]")
+# "B.", "B.Sc.", "Dr." at the end of a piece: an abbreviation, not the end of a sentence.
+_ABBREVIATION_END = re.compile(r"(?:\b[A-Z](?:\.[A-Za-z]{1,3})*|\b(?:Dr|Mr|Mrs|Ms|Prof|No|St))\.$")
 
 
 class RateLimitedError(ApiError):
@@ -165,7 +167,13 @@ def print_result(result: Result, streamed: bool) -> None:
 
 def sentence_coverage(content: str) -> tuple[int, int]:
     """(sentences with a [S#] marker at their end or inside, all sentences)."""
-    sentences = [s for s in _SENTENCE.split(content.strip()) if _MARKER.sub("", s).strip(" .")]
+    pieces: list[str] = []
+    for piece in _SENTENCE.split(content.strip()):
+        if pieces and _ABBREVIATION_END.search(pieces[-1]):
+            pieces[-1] += " " + piece
+        else:
+            pieces.append(piece)
+    sentences = [s for s in pieces if _MARKER.sub("", s).strip(" .")]
     cited = sum(1 for s in sentences if _MARKER.search(s))
     return cited, len(sentences)
 
