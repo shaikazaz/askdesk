@@ -5,7 +5,7 @@ import json
 import httpx
 import pytest
 
-from scripts.docs_client import ApiError, DocsClient, files_in, main
+from scripts.docs_client import ApiError, DocsClient, files_in, main, row
 
 COOKIES = [
     ("set-cookie", "access_token=AAA; HttpOnly; Secure; Path=/; SameSite=lax"),
@@ -67,6 +67,15 @@ def test_api_errors_are_readable():
     c = client([])
     with pytest.raises(ApiError, match="401 unauthorized"):
         c.login("cse", "x@college.edu", "wrong")
+
+
+def test_personal_data_label_shows_found_then_confirmed():
+    found = {**DOC, "personal_data": {"counts": {"phone": 1}}, "personal_data_confirmed_at": None}
+    assert "[personal data found]" in row(found)
+    confirmed = {**found, "personal_data_confirmed_at": "2026-12-16T10:00:00Z"}
+    assert "[personal data confirmed]" in row(confirmed)
+    assert "found]" not in row(confirmed)
+    assert "personal data" not in row(DOC)
 
 
 def test_folders_expand_to_pdf_and_docx_only(tmp_path):

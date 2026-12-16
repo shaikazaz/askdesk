@@ -91,7 +91,10 @@ class DocsClient:
 
 def row(doc: dict) -> str:
     reason = f"  ({doc['failure_reason']})" if doc.get("failure_reason") else ""
-    pii = "  [personal data found]" if doc.get("personal_data") else ""
+    pii = ""
+    if doc.get("personal_data"):
+        confirmed = doc.get("personal_data_confirmed_at")
+        pii = "  [personal data confirmed]" if confirmed else "  [personal data found]"
     return (
         f"{doc['id']}  v{doc['version']}  {doc['status']:<11} {doc['doc_date'] or '----------'}  "
         f"{doc['title']}{pii}{reason}"
