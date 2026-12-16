@@ -333,3 +333,12 @@
 **Still open:** 1–2 page scans have nothing to compare with, so ~10 tiny letterhead-only chunks remain there ("Andhra Pradesh", "Andivea Prodesh").
 **Tests:** 22 new in `test_ocr.py` (letterhead variants mid-page, sections from body headings, no chunk only letterhead, body lines on a few pages kept, long lines never letterhead, cleaning, headings, stamp/signature blocks).
 **Interview Q:** *Why compare letters with a similarity score instead of exact text?* OCR makes different small mistakes on each page, so the same letterhead never matches exactly; letters-only keys plus a ratio absorb those mistakes while long body lines (over 40 letters) are never compared at all.
+
+## P4.12 No chunk under 12 real words (SPEC C3, owner's rule)
+**Problem:** 1–2 page scans still gave tiny letterhead-only chunks ("Andhra Pradesh", "Andivea Prodesh"): the repeated-line rule needs 3+ pages to learn a letterhead.
+**Decision (owner):** no hidden, order-dependent state (letterhead lines are NOT saved in workspace settings). Instead a simple local rule.
+**How it works:** after packing, `merge_small_chunks` looks at each page's chunks. A "real word" is a word of 3+ letters (any case) or a token with a digit, so "Ww", `a"`, "|" don't count. A chunk with fewer than 12 real words joins the next chunk on the same page (the next one keeps its section), or the previous one if it is the page's last. A PDF page with fewer than 12 real words in total is skipped and logged (`page_skipped_too_little_text`). If every page is skipped, the document fails: "Too little text was found…". Word files have no pages: short chunks are merged, never skipped. Merged chunks can be slightly over 400 tokens (by fewer than 12 words).
+**Result:** after refreshing all 21 drafts: 174 chunks, 0 under 12 real words.
+**Files:** `app/ingest/chunking.py` (`merge_small_chunks`, `count_real_words`), `app/services/ingest.py` (`TOO_LITTLE_TEXT`), setting `CHUNK_MIN_WORDS`.
+**Tests:** 7 in `test_chunking.py`, 3 in `test_ocr.py` (1-page scan with a letterhead line, page with only a logo, real Tesseract scan), 1 in `test_ingest.py` (a document that is only a logo fails clearly).
+**Interview Q:** *Why merge small chunks instead of deleting them?* A short chunk might be real ("Holiday on 19 Oct 2026."). Merging keeps every word searchable but stops a 2-word chunk from winning a search on its own; only a whole page with almost no words is dropped.

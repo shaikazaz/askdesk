@@ -21,7 +21,9 @@ Prompt 4 (documents and ingestion, SPEC B1–B7, C1–C6): done. Human checks pa
 - [x] 641 API tests pass in Docker
 - [x] 4.11 OCR letterhead noise removed, sections from body headings (Code of Conduct: 0 "UNIVERSITY AP" sections, was 51 of 72)
 - [x] Refreshed all 21 drafts with the table, phone and letterhead rules: 21/21 draft; phone flags left only on the Academic Calendar 2025-26 v1 (replaced) and v2 (published), which can't be reprocessed
-- [x] 664 API tests pass in Docker
+- [x] 4.12 No chunk under 12 real words (merged into the next or previous chunk on the same page); pages with fewer are skipped and logged (C3, owner's rule)
+- [x] Refreshed all 21 drafts again: 21/21 draft, 174 chunks, 0 under 12 real words
+- [x] 675 API tests pass in Docker
 
 ## Prompt 3 (accounts and access, SPEC A1–A9): done. Human checks passed (2026-12-16).
 - [x] 3.1 Seed command (`python -m app.seed`): pilot workspace + admin + public demo workspace (A1)
@@ -62,9 +64,9 @@ Prompt 4 (documents and ingestion, SPEC B1–B7, C1–C6): done. Human checks pa
 - The roll-number pattern (B7) is read from `workspaces.settings.roll_number_pattern`, but there is no admin endpoint to set it yet (only SQL).
 - Token counts are an estimate (words + punctuation), not bge-m3's tokenizer. PDF heading detection is a heuristic (bigger or short bold lines).
 - `scripts/docs_client.py` logs in once per command, so more than 5 commands a minute hit the login rate limit (A6); wait a minute.
-
-- The 11 text drafts and the published Academic Calendar v2 were processed before the table and phone fixes: no "Header: value" rows yet, and old false phone findings stay. Drafts can be refreshed with `python -m app.reprocess --workspace cse --status draft`; a published document can't be reprocessed (only a new version, and the same file is a duplicate).
-- About 10 tiny letterhead-only OCR chunks remain in 1-2 page scans: the repeated-line rule needs 3+ pages.
+- Published documents can't be reprocessed; flags from the old rule stay until a new version. (Academic Calendar 2025-26 v1 and v2 keep 7 old false phone flags each, already confirmed; v2 also keeps 1 chunk under 12 real words and has no "Header: value" table rows.)
+- OCR: numbered penalty items (for example "17. Leaving the hostel ...") are read as section headings, which gives some short sections in the Code of Conduct.
+- OCR: superscripts are lost ("6th" becomes "6").
 - OCR text can have small errors; `chunks.is_ocr` marks it, but nothing uses the flag yet (the answer step, Prompt 5/6, should).
 
 ## Next
