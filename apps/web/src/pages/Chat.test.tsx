@@ -1,0 +1,236 @@
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { resetHttpStateForTests } from '../api/http'
+import type { Citation } from '../chat/ask'
+import { json, makeMe, mockApi, renderAt } from '../test/render'
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  resetHttpStateForTests()
+})
+
+const CITE: Citation = {
+  n: 1,
+  marker: 'S1',
+  chunk_id: 'chunk-1',
+  document_id: 'doc-1',
+  title: 'Exam rules',
+  doc_date: '2025-07-16',
+  page: 3,
+  section: 'Exams',
+  is_ocr: true,
+}
+
+const enc = new TextEncoder()
+const sse = (event: string, data: unknown) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
+const META = { conversation_id: 'conv-1', user_message_id: 'u1', standalone_question: 'q', prompt_version: 'answer-v2', mode: 'normal' }
+
+// A stream the test feeds piece by piece.
+function liveStream() {
+  let ctl!: ReadableStreamDefaultController<Uint8Array>
+  const stream = new ReadableStream<Uint8Array>({ start: (c) => void (ctl = c) })
+  return {
+    response: () => new Response(stream, { headers: { 'content-type': 'text/event-stream' } }),
+    send: (event: string, data: unknown) => ctl.enqueue(enc.encode(sse(event, data))),
+    close: () => ctl.close(),
+  }
+}
+
+function streamResponse(...events: [string, unknown][]) {
+  return () => new Response(events.map(([e, d]) => sse(e, d)).join(''), { headers: { 'content-type': 'text/event-stream' } })
+}
+
+function done(content: string, extra: Record<string, unknown> = {}) {
+  return {
+    message_id: 'm1',
+    conversation_id: 'conv-1',
+    answer_type: 'answer',
+    content,
+    citations: [CITE],
+    ...extra,
+  }
+}
+
+async function typeAndAsk(question: string) {
+  const user = userEvent.setup()
+  await user.type(await screen.findByLabelText('Your question'), question)
+  await user.click(screen.getByRole('button', { name: 'Ask' }))
+  return user
+}
+
+describe('chat page', () => {
+  it('streams tokens, then shows the checked final text from "done"', async () => {
+    const live = liveStream()
+    mockApi({ 'GET /me': json(makeMe()), 'POST /ask': () => live.response() })
+    renderAt('/chat')
+    await typeAndAsk('When do exams start?')
+    live.send('meta', META)
+    live.send('token', { text: 'Exams start on 5 January [S1]. ' })
+    live.send('citation', CITE)
+    live.send('token', { text: 'Bring a pen.' })
+    expect(await screen.findByText(/Bring a pen\./)).toBeInTheDocument()
+    // The grounding check dropped the uncited sentence after streaming it.
+    live.send('done', done('Exams start on 5 January [S1].'))
+    live.close()
+    await waitFor(() => expect(screen.queryByText(/Bring a pen\./)).toBeNull())
+    const answer = screen.getByRole('article', { name: 'Answer' })
+    expect(within(answer).getByText(/Exams start on 5 January/)).toBeInTheDocument()
+    expect(within(answer).getByText('Scanned text, may contain small errors')).toBeInTheDocument()
+    expect(within(answer).getByText('Sources')).toBeInTheDocument()
+  })
+
+  it('a citation chip opens the source viewer with the chunk text', async () => {
+    const api = mockApi({
+      'GET /me': json(makeMe()),
+      'POST /ask': streamResponse(['meta', META], ['done', done('Exams start on 5 January [S1].')]),
+      'GET /sources/chunk-1': json({
+        chunk_id: 'chunk-1',
+        document_id: 'doc-1',
+        title: 'Exam rules',
+        doc_date: '2025-07-16',
+        status: 'published',
+        page: 3,
+        section: 'Exams',
+        is_ocr: true,
+        content: 'End-semester exams start on 5 January 2026.',
+      }),
+    })
+    renderAt('/chat')
+    const user = await typeAndAsk('When do exams start?')
+    await user.click(await screen.findByRole('button', { name: 'Source 1: Exam rules, page 3' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Source S1' })
+    expect(await within(dialog).findByText('End-semester exams start on 5 January 2026.')).toBeInTheDocument()
+    expect(within(dialog).getByText(/16 Jul 2025 · Page 3 · Exams/)).toBeInTheDocument()
+    expect(within(dialog).getByText('Scanned text, may contain small errors')).toBeInTheDocument()
+    const sourceCall = api.calls.find((r) => r.url.includes('/sources/'))!
+    expect(new URL(sourceCall.url).searchParams.get('preview_drafts')).toBe('false')
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('the source viewer shows the server error for a hidden source', async () => {
+    mockApi({
+      'GET /me': json(makeMe()),
+      'POST /ask': streamResponse(['done', done('X [S1].')]),
+      'GET /sources/chunk-1': json({ error: { code: 'not_found', message: 'Source not found.' } }, 404),
+    })
+    renderAt('/chat')
+    const user = await typeAndAsk('q?')
+    await user.click(await screen.findByRole('button', { name: /Source 1/ }))
+    expect(await within(await screen.findByRole('dialog')).findByRole('alert')).toHaveTextContent('Source not found.')
+  })
+
+  it('shows the "Not found" badge', async () => {
+    mockApi({
+      'GET /me': json(makeMe()),
+      'POST /ask': streamResponse(['meta', META], [
+        'done',
+        done("I couldn't find this in the published documents.", { answer_type: 'not_found', citations: [] }),
+      ]),
+    })
+    renderAt('/chat')
+    await typeAndAsk('Who won the cricket match?')
+    expect(await screen.findByText('Not found')).toBeInTheDocument()
+    expect(screen.queryByText('Sources')).toBeNull()
+  })
+
+  it('shows the "Verified answer" badge and the matched question', async () => {
+    mockApi({
+      'GET /me': json(makeMe()),
+      'POST /ask': streamResponse(['meta', { ...META, mode: 'verified_only' }], [
+        'done',
+        done('The DBMS exam is on Monday.', {
+          answer_type: 'verified',
+          citations: [],
+          verified: { id: 'v1', question: 'When is the DBMS exam?' },
+        }),
+      ]),
+    })
+    renderAt('/chat')
+    await typeAndAsk('dbms exam date')
+    expect(await screen.findByText('Verified answer')).toBeInTheDocument()
+    expect(screen.getByText(/Verified answer to: .When is the DBMS exam\?./)).toBeInTheDocument()
+    expect(screen.getByText('Today: verified answers only')).toBeInTheDocument()
+  })
+
+  it('an error event and a rate limit show friendly messages', async () => {
+    let call = 0
+    mockApi({
+      'GET /me': json(makeMe()),
+      'POST /ask': () => {
+        call += 1
+        if (call === 1) {
+          return streamResponse(['meta', META], [
+            'error',
+            { code: 'llm_unavailable', message: 'The AI helper is not available right now.' },
+          ])()
+        }
+        return Response.json(
+          { error: { code: 'rate_limited', message: 'Too many questions. Please wait a minute.' } },
+          { status: 429 },
+        )
+      },
+    })
+    renderAt('/chat')
+    const user = await typeAndAsk('first?')
+    expect(await screen.findByText('The AI helper is not available right now.')).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Your question'), 'second?')
+    await user.click(screen.getByRole('button', { name: 'Ask' }))
+    expect(await screen.findByText('Too many questions. Please wait a minute.')).toBeInTheDocument()
+  })
+
+  it('a stream that ends without "done" says the answer stopped', async () => {
+    mockApi({ 'GET /me': json(makeMe()), 'POST /ask': streamResponse(['meta', META], ['token', { text: 'Half' }]) })
+    renderAt('/chat')
+    await typeAndAsk('q?')
+    expect(await screen.findByText('The answer stopped halfway. Please ask again.')).toBeInTheDocument()
+  })
+
+  it('example questions come from the workspace and send at a tap; follow-ups keep the conversation', async () => {
+    const api = mockApi({
+      'GET /me': json(makeMe({ workspace: { slug: 'demo', name: 'Demo', is_demo: true, example_questions: ['What are the library hours?'] } })),
+      'POST /ask': streamResponse(['meta', META], ['done', done('9 to 5 [S1].')]),
+    })
+    renderAt('/chat')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'What are the library hours?' }))
+    await screen.findByText(/9 to 5/)
+    await user.type(screen.getByLabelText('Your question'), 'And on Sunday?')
+    await user.click(screen.getByRole('button', { name: 'Ask' }))
+    await waitFor(() => expect(api.calls.filter((r) => r.url.endsWith('/ask'))).toHaveLength(2))
+    const [first, second] = await Promise.all(api.calls.filter((r) => r.url.endsWith('/ask')).map((r) => r.json()))
+    expect(first).toEqual({ question: 'What are the library hours?', conversation_id: null, preview_drafts: false })
+    expect(second.conversation_id).toBe('conv-1')
+  })
+
+  it('members get default examples and no draft toggle; staff can preview drafts', async () => {
+    mockApi({ 'GET /me': json(makeMe({ role: 'member' })) })
+    const first = renderAt('/chat')
+    expect(await screen.findByRole('button', { name: 'What is the minimum attendance required?' })).toBeInTheDocument()
+    expect(screen.queryByLabelText(/Include drafts/)).toBeNull()
+    first.unmount()
+
+    vi.unstubAllGlobals()
+    const api = mockApi({ 'GET /me': json(makeMe({ role: 'staff' })), 'POST /ask': streamResponse(['done', done('x [S1].')]) })
+    renderAt('/chat')
+    const user = userEvent.setup()
+    await user.click(await screen.findByLabelText('Include drafts (staff preview)'))
+    await typeAndAsk('draft question?')
+    await screen.findByText(/^x/)
+    const body = await api.calls.find((r) => r.url.endsWith('/ask'))!.json()
+    expect(body.preview_drafts).toBe(true)
+  })
+
+  it('refuses questions over 500 characters before sending', async () => {
+    const api = mockApi({ 'GET /me': json(makeMe()) })
+    renderAt('/chat')
+    const box = await screen.findByLabelText('Your question')
+    const user = userEvent.setup()
+    await user.click(box)
+    await user.paste('a'.repeat(501))
+    expect(screen.getByRole('button', { name: 'Ask' })).toBeDisabled()
+    expect(screen.getByText('501/500')).toBeInTheDocument()
+    expect(api.calls.filter((r) => r.url.endsWith('/ask'))).toHaveLength(0)
+  })
+})

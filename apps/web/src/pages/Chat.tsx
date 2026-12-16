@@ -1,4 +1,301 @@
-// Built in the next Prompt 6 task.
+// Chat (SPEC K1): streaming answers with [S#] chips, a source viewer, badges and example
+// questions. The text streamed as tokens is only a preview: when `done` arrives, its
+// `content` replaces it, because the server's grounding check may drop sentences after
+// streaming them (Prompt 5). Feedback and "ask a coordinator" buttons come with their APIs
+// in Prompts 7-8, so nothing is shown for them yet.
+import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react'
+import { ApiError } from '../api/client'
+import { isStaff, useMe } from '../auth/session'
+import { AnswerMarkdown } from '../chat/AnswerMarkdown'
+import { type AnswerType, type Citation, askStream } from '../chat/ask'
+import { OCR_NOTE, SourceViewer, formatDate, placeLabel } from '../chat/SourceViewer'
+import { Alert, Badge, Button, Spinner } from '../components/ui'
+
+export const MAX_QUESTION = 500
+export const DEFAULT_EXAMPLES = [
+  'When do the end-semester exams start?',
+  'What is the minimum attendance required?',
+  'How do I apply for on-duty leave?',
+]
+const STOPPED = 'The answer stopped halfway. Please ask again.'
+
+type UserMessage = { id: string; role: 'user'; text: string }
+type AssistantMessage = {
+  id: string
+  role: 'assistant'
+  text: string
+  streaming: boolean
+  citations: Citation[]
+  answerType?: AnswerType
+  verifiedQuestion?: string | null
+  verifiedOnly?: boolean
+}
+type Message = UserMessage | AssistantMessage
+
+let nextId = 0
+const newId = () => `m${++nextId}`
+
+function AnswerBadges({ message }: { message: AssistantMessage }) {
+  const ocr = message.citations.some((c) => c.is_ocr)
+  return (
+    <div className="flex flex-wrap gap-1">
+      {message.answerType === 'verified' && <Badge tone="green">Verified answer</Badge>}
+      {message.answerType === 'not_found' && <Badge tone="amber">Not found</Badge>}
+      {ocr && <Badge tone="amber">{OCR_NOTE}</Badge>}
+      {message.verifiedOnly && <Badge tone="slate">Today: verified answers only</Badge>}
+    </div>
+  )
+}
+
+function SourcesList({ citations, onOpen }: { citations: Citation[]; onOpen: (c: Citation) => void }) {
+  if (!citations.length) return null
+  return (
+    <div className="mt-2 border-t border-slate-200 pt-2">
+      <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Sources</p>
+      <ul className="flex flex-col gap-1">
+        {citations.map((c) => (
+          <li key={c.n}>
+            <button
+              type="button"
+              onClick={() => onOpen(c)}
+              className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-sm hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-700"
+            >
+              <span className="shrink-0 rounded-full border border-blue-300 bg-blue-50 px-2 text-xs font-semibold text-blue-900">
+                S{c.n}
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate font-medium text-slate-800">{c.title}</span>
+                <span className="block text-xs text-slate-500">
+                  {formatDate(c.doc_date)}
+                  {placeLabel(c) && ` · ${placeLabel(c)}`}
+                </span>
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 export function ChatPage() {
-  return <p className="p-4 text-slate-600">Coming next.</p>
+  const { data: me } = useMe()
+  const [messages, setMessages] = useState<Message[]>([])
+  const [question, setQuestion] = useState('')
+  const [conversationId, setConversationId] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [status, setStatus] = useState('')
+  const [previewDrafts, setPreviewDrafts] = useState(false)
+  const [open, setOpen] = useState<Citation | null>(null)
+  const abort = useRef<AbortController | null>(null)
+  const bottom = useRef<HTMLDivElement>(null)
+  const staff = isStaff(me)
+  const workspaceExamples = me?.workspace.example_questions ?? []
+  const examples = workspaceExamples.length ? workspaceExamples : DEFAULT_EXAMPLES
+
+  useEffect(() => () => abort.current?.abort(), [])
+  useEffect(() => {
+    bottom.current?.scrollIntoView?.({ block: 'end' })
+  }, [messages])
+
+  const update = (id: string, change: (m: AssistantMessage) => AssistantMessage) =>
+    setMessages((all) => all.map((m) => (m.id === id && m.role === 'assistant' ? change(m) : m)))
+
+  async function ask(text: string) {
+    const clean = text.trim()
+    if (!clean || busy) return
+    if (clean.length > MAX_QUESTION) return
+    const answerId = newId()
+    setMessages((all) => [
+      ...all,
+      { id: newId(), role: 'user', text: clean },
+      { id: answerId, role: 'assistant', text: '', streaming: true, citations: [] },
+    ])
+    setQuestion('')
+    setBusy(true)
+    setStatus('Answering…')
+    const controller = new AbortController()
+    abort.current = controller
+    let finished = false
+    try {
+      const body = { question: clean, conversation_id: conversationId, preview_drafts: staff && previewDrafts }
+      for await (const event of askStream(body, controller.signal)) {
+        if (event.type === 'meta') {
+          setConversationId(event.data.conversation_id)
+          update(answerId, (m) => ({ ...m, verifiedOnly: event.data.mode === 'verified_only' }))
+        } else if (event.type === 'token') {
+          update(answerId, (m) => ({ ...m, text: m.text + event.data.text }))
+        } else if (event.type === 'citation') {
+          const cite = event.data
+          update(answerId, (m) =>
+            m.citations.some((c) => c.n === cite.n) ? m : { ...m, citations: [...m.citations, cite] },
+          )
+        } else if (event.type === 'done') {
+          finished = true
+          const done = event.data
+          update(answerId, (m) => ({
+            ...m,
+            text: done.content, // the checked final text replaces the streamed preview
+            citations: done.citations,
+            answerType: done.answer_type,
+            verifiedQuestion: done.verified?.question ?? null,
+            streaming: false,
+          }))
+        } else if (event.type === 'error') {
+          finished = true
+          const err = event.data
+          update(answerId, (m) => ({
+            ...m,
+            text: err.message,
+            citations: err.citations ?? [],
+            answerType: 'error',
+            streaming: false,
+          }))
+        }
+      }
+      if (!finished) update(answerId, (m) => ({ ...m, text: STOPPED, answerType: 'error', streaming: false }))
+      setStatus('Answer ready.')
+    } catch (error) {
+      if (controller.signal.aborted) return
+      const message = error instanceof ApiError ? error.message : STOPPED
+      update(answerId, (m) => ({ ...m, text: message, answerType: 'error', citations: [], streaming: false }))
+      setStatus('')
+    } finally {
+      if (abort.current === controller) abort.current = null
+      setBusy(false)
+    }
+  }
+
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    void ask(question)
+  }
+  const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault()
+      void ask(question)
+    }
+  }
+  const newChat = () => {
+    setMessages([])
+    setConversationId(null)
+    setStatus('')
+  }
+  const tooLong = question.trim().length > MAX_QUESTION
+
+  return (
+    <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col">
+      <div className="flex items-center justify-between gap-2 px-4 pt-4">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Ask</h1>
+        {messages.length > 0 && (
+          <Button variant="secondary" onClick={newChat} disabled={busy}>
+            New chat
+          </Button>
+        )}
+      </div>
+      <p className="sr-only" role="status">
+        {status}
+      </p>
+
+      <section aria-label="Conversation" className="flex flex-1 flex-col gap-4 px-4 py-4">
+        {messages.length === 0 && (
+          <div className="flex flex-col gap-3">
+            <p className="text-slate-600">
+              Ask about rules, dates and notices. Every answer shows the documents it comes from.
+            </p>
+            <p className="text-sm font-semibold text-slate-700">Try one of these:</p>
+            <ul className="flex flex-col gap-2">
+              {examples.map((example) => (
+                <li key={example}>
+                  <button
+                    type="button"
+                    onClick={() => void ask(example)}
+                    disabled={busy}
+                    className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-4 py-2 text-left text-base text-slate-800 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-700"
+                  >
+                    {example}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {messages.map((m) =>
+          m.role === 'user' ? (
+            <div key={m.id} className="ml-8 self-end rounded-2xl rounded-br-sm bg-blue-800 px-4 py-2 text-white sm:ml-24">
+              <span className="sr-only">You asked: </span>
+              <p className="whitespace-pre-wrap break-words">{m.text}</p>
+            </div>
+          ) : (
+            <article
+              key={m.id}
+              aria-busy={m.streaming}
+              aria-label="Answer"
+              className="mr-2 flex flex-col gap-2 rounded-2xl rounded-bl-sm border border-slate-200 bg-white px-4 py-3 shadow-sm sm:mr-16"
+            >
+              <AnswerBadges message={m} />
+              {m.answerType === 'verified' && m.verifiedQuestion && (
+                <p className="text-sm text-green-800">Verified answer to: &ldquo;{m.verifiedQuestion}&rdquo;</p>
+              )}
+              {m.answerType === 'error' ? (
+                <Alert>{m.text}</Alert>
+              ) : m.text ? (
+                <AnswerMarkdown text={m.text} citations={m.citations} onOpen={setOpen} />
+              ) : (
+                <p className="flex items-center gap-2 text-slate-500">
+                  <Spinner /> Searching the documents…
+                </p>
+              )}
+              {!m.streaming && <SourcesList citations={m.citations} onOpen={setOpen} />}
+            </article>
+          ),
+        )}
+        <div ref={bottom} />
+      </section>
+
+      <form
+        onSubmit={submit}
+        className="sticky bottom-0 flex flex-col gap-2 border-t border-slate-200 bg-slate-50/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur"
+      >
+        <label htmlFor="question" className="sr-only">
+          Your question
+        </label>
+        <div className="flex items-end gap-2">
+          <textarea
+            id="question"
+            rows={2}
+            value={question}
+            onChange={(e) => setQuestion(e.target.value)}
+            onKeyDown={onKeyDown}
+            placeholder="Type your question…"
+            aria-describedby="question-help"
+            className="min-h-11 flex-1 resize-none rounded-xl border border-slate-300 bg-white px-3 py-2 text-base focus:border-blue-700 focus:outline-2 focus:outline-blue-200"
+          />
+          <Button type="submit" busy={busy} disabled={!question.trim() || tooLong}>
+            Ask
+          </Button>
+        </div>
+        <div id="question-help" className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+          <span>Please don&apos;t type personal information (phone numbers, roll numbers).</span>
+          <span className={tooLong ? 'font-semibold text-red-700' : undefined}>
+            {question.trim().length}/{MAX_QUESTION}
+          </span>
+        </div>
+        {staff && (
+          <label className="flex min-h-11 items-center gap-2 text-sm text-slate-700">
+            <input
+              type="checkbox"
+              className="size-5"
+              checked={previewDrafts}
+              onChange={(e) => setPreviewDrafts(e.target.checked)}
+            />
+            Include drafts (staff preview)
+          </label>
+        )}
+      </form>
+
+      {open && <SourceViewer citation={open} previewDrafts={staff && previewDrafts} onClose={() => setOpen(null)} />}
+    </div>
+  )
 }

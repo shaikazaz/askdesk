@@ -1,0 +1,66 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import { AnswerMarkdown, linkMarkers } from './AnswerMarkdown'
+import type { Citation } from './ask'
+
+const CITE: Citation = {
+  n: 1,
+  marker: 'S1',
+  chunk_id: 'c1',
+  document_id: 'd1',
+  title: 'Exam rules',
+  doc_date: '2025-07-16',
+  page: 3,
+  section: null,
+  is_ocr: false,
+}
+
+describe('AnswerMarkdown', () => {
+  it('turns known [S#] markers into chips that open the source', async () => {
+    const onOpen = vi.fn()
+    render(<AnswerMarkdown text="Exams start on 5 January [S1]." citations={[CITE]} onOpen={onOpen} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Source 1: Exam rules, page 3' }))
+    expect(onOpen).toHaveBeenCalledWith(CITE)
+  })
+
+  it('leaves unknown markers as plain text', () => {
+    expect(linkMarkers('A [S1] B [S7]', new Set([1]))).toBe('A [S1](#cite-1) B [S7]')
+    render(<AnswerMarkdown text="Something [S7]." citations={[CITE]} onOpen={() => undefined} />)
+    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.getByText('Something [S7].')).toBeInTheDocument()
+  })
+
+  it('never renders raw HTML (XSS) or images', () => {
+    const evil =
+      'Hi <img src=x onerror="alert(1)"> <script>alert(2)</script> <b>bold</b>\n\n![tracker](https://evil.example/x.png)'
+    const { container } = render(<AnswerMarkdown text={evil} citations={[]} onOpen={() => undefined} />)
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.querySelector('script')).toBeNull()
+    expect(container.querySelector('b')).toBeNull()
+    expect(container.innerHTML).not.toContain('onerror')
+  })
+
+  it('drops javascript: links and opens web links safely', () => {
+    const { container } = render(
+      <AnswerMarkdown
+        text="[click](javascript:alert(1)) and [site](https://example.edu/notice)"
+        citations={[]}
+        onOpen={() => undefined}
+      />,
+    )
+    const links = container.querySelectorAll('a')
+    expect(links).toHaveLength(1)
+    expect(links[0]).toHaveAttribute('href', 'https://example.edu/notice')
+    expect(links[0]).toHaveAttribute('rel', 'noopener noreferrer nofollow')
+    expect(container.innerHTML).not.toContain('javascript:')
+  })
+
+  it('renders lists and bold from Markdown', () => {
+    const { container } = render(
+      <AnswerMarkdown text={'**Dates:**\n\n- 5 Jan [S1]\n- 9 Jan [S1]'} citations={[CITE]} onOpen={() => undefined} />,
+    )
+    expect(container.querySelector('strong')).toHaveTextContent('Dates:')
+    expect(container.querySelectorAll('li')).toHaveLength(2)
+  })
+})

@@ -1,0 +1,66 @@
+// POST /ask as a typed stream of events (SPEC E4: meta, token, citation, done, error).
+import { ApiError, type Schemas, api, toApiError } from '../api/client'
+import { readSse } from './sse'
+
+// What the server sends for one [S#] (no chunk text: the source viewer loads it).
+export type Citation = {
+  n: number
+  marker: string
+  chunk_id: string
+  document_id: string
+  title: string
+  doc_date: string | null
+  page: number | null
+  section: string | null
+  is_ocr: boolean
+}
+
+export type AnswerType = 'answer' | 'not_found' | 'verified' | 'error'
+
+export type MetaData = {
+  conversation_id: string
+  user_message_id: string
+  standalone_question: string
+  prompt_version: string
+  mode: 'normal' | 'verified_only'
+}
+
+export type DoneData = {
+  message_id: string
+  conversation_id: string
+  answer_type: AnswerType
+  content: string
+  citations: Citation[]
+  verified?: { id: string; question: string | null }
+}
+
+export type ErrorData = Partial<DoneData> & { code: string; message: string }
+
+export type AskEvent =
+  | { type: 'meta'; data: MetaData }
+  | { type: 'token'; data: { text: string } }
+  | { type: 'citation'; data: Citation }
+  | { type: 'done'; data: DoneData }
+  | { type: 'error'; data: ErrorData }
+
+const KNOWN = new Set(['meta', 'token', 'citation', 'done', 'error'])
+
+export async function* askStream(body: Schemas['AskIn'], signal?: AbortSignal): AsyncGenerator<AskEvent> {
+  let result
+  try {
+    result = await api.POST('/ask', { body, parseAs: 'stream', signal })
+  } catch (error) {
+    if (signal?.aborted) throw error
+    throw new ApiError(0, 'network', 'Cannot reach AskDesk. Check your connection and try again.')
+  }
+  const { data, error, response } = result
+  if (!response.ok || !data) throw toApiError(response.status, error)
+  for await (const event of readSse(data as ReadableStream<Uint8Array>)) {
+    if (!KNOWN.has(event.event)) continue
+    try {
+      yield { type: event.event, data: JSON.parse(event.data) } as AskEvent
+    } catch {
+      // A broken event is skipped; the stream still ends with done or error.
+    }
+  }
+}

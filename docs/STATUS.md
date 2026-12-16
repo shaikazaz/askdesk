@@ -5,6 +5,7 @@ Prompt 6 (web app on phone and PC, SPEC K1, K2): in progress.
 - [x] 6.1 API for the web: GET /sources/{chunk_id} through the permission filter (role matrix, canaries), /me example questions, Cache-Control: no-store on every API response
 - [x] 6.2 Typed API client (openapi-typescript + openapi-fetch), CSRF header, single-flight refresh (5 parallel 401s → 1 refresh; fixes the "two refreshes log you out" issue); CI checks the generated types
 - [x] 6.3 Auth pages (start, login, sign-up, forgot password, /verify-email#token, /reset-password#token: token read from the fragment, removed from the URL, never logged), app shell with role menu (Escalations/Approvals/Insights disabled), route guards
+- [x] 6.4 Chat: streaming, [S#] chips + Sources list → source viewer, badges (verified, not found, OCR, verified-only mode), example questions, staff draft preview; done.content replaces the streamed text; react-markdown without HTML or images
 
 ## Prompt 5 (search and AI answers): done.
 Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Groq gpt-oss-20b 10/10.
@@ -103,7 +104,6 @@ Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Gro
 - OCR text can have small errors; `chunks.is_ocr` marks it, and the answer prompt labels such sources "(scanned text, may contain small errors)" (Prompt 5).
 - Ollama's OpenAI endpoint silently cuts prompts longer than its context window (2,050 tokens used by default here). Set the Windows environment variable OLLAMA_CONTEXT_LENGTH=8192 and restart Ollama. The API logs `llm_prompt_truncated` when it happens.
 - Keyword search uses websearch_to_tsquery as the spec says: every word must match, so natural questions rarely get keyword hits (4 of 18 in the live check). Vector search carries most questions.
-- When an answer has zero valid citations, its tokens were already streamed; the `done` event carries the not-found message and the web page must replace the shown text (Prompt 7 chat page).
 - If the browser disconnects in the middle of an answer, the question is saved but the answer is not.
 - Verified answers are only served when the LLM can't be used (daily cap, outage). Matching before every answer, the feature flag and the near-miss rule come with SPEC F3 (Prompt 6).
 - The weak-search threshold (0.50) was tuned on 18 questions; re-check it with the eval set (SPEC H).
@@ -112,7 +112,7 @@ Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Gro
 - An uncited list followed by a blank line and a separately cited sentence is dropped (the cover works only inside a paragraph). Seen once on Groq (Q7), not in the final run.
 - The citation move needs a near-quote (4+ words in a row, 60% of the sentence); a paraphrase citing the wrong page is not corrected.
 - The owner's .env still names the retired Groq model: change GROQ_MODEL to openai/gpt-oss-20b. The running api container must be recreated to see .env changes (`docker compose up -d api`).
-- The web chat page (Prompt 7) must show `done.content`, not the streamed tokens: the server can drop sentences after streaming.
+- Feedback buttons (G1) and "Ask a coordinator" (F1) are hidden on the chat page until their APIs exist (Prompts 7–8).
 - The Academic Calendar AY 2025-26 (last year) is still published and competes with this year's circulars.
 - Memory: qwen2.5:3b (8k context) + bge-m3 + Docker + VS Code briefly used up the 8 GB RAM during the run; it recovered when Ollama unloaded the idle models.
 
