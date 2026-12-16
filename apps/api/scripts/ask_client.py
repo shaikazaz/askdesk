@@ -40,8 +40,8 @@ _SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(\"'])")
 _MARKER = re.compile(r"\[S\d+\]")
 # list marks at the start of a line ("- ", "1. ", "a) "): not the end of a sentence
 _LIST_MARK = re.compile(r"(?m)^\s*(?:[-*\u2022]|\d{1,2}[.)]|[a-z][.)])\s+")
-# what is left when only markers, full stops or spaces moved ("75%. [S1]" -> "75% [S1].")
-_LAYOUT = re.compile(r"\[S\d+\]|[\s.]")
+# what is left when only a marker moved before the full stop ("75%. [S1]" -> "75% [S1].")
+_LAYOUT = re.compile(r"[\s.]")
 # "B.", "B.Sc.", "Dr." at the end of a piece: an abbreviation, not the end of a sentence.
 _ABBREVIATION_END = re.compile(r"(?:\b[A-Z](?:\.[A-Za-z]{1,3})*|\b(?:Dr|Mr|Mrs|Ms|Prof|No|St))\.$")
 
@@ -167,7 +167,7 @@ def print_result(result: Result, streamed: str) -> None:
         print("\n(replaced by the final answer:)")
         print(result.content)
     elif _LAYOUT.sub("", result.content) != _LAYOUT.sub("", streamed):
-        print("\n(the server removed unsupported sentences; final answer:)")
+        print("\n(the server's checks changed the answer; final answer:)")
         print(result.content)
     else:
         print()
@@ -191,21 +191,11 @@ def dropped(result: Result) -> str:
 
 
 def _paragraphs(content: str) -> list[str]:
-    """One string per line, except that a line ending in ":" takes the next lines up to the
-    first one with a [S#] (a list), like the server's grounding check."""
-    blocks: list[str] = []
-    open_list = False
-    for line in _LIST_MARK.sub("", content).splitlines():
-        if not line.strip():
-            open_list = False
-            continue
-        if open_list:
-            blocks[-1] += " " + line.strip()
-            open_list = not _MARKER.search(line)
-            continue
-        blocks.append(line.strip())
-        open_list = line.rstrip().endswith(":")
-    return blocks
+    """Paragraphs end at a blank line (Markdown), like the server's grounding check; the lines
+    of one paragraph (a list, or a "  \\n" hard break) are joined."""
+    text = _LIST_MARK.sub("", content)
+    blocks = (" ".join(line.strip() for line in b.splitlines()) for b in re.split(r"\n\s*\n", text))
+    return [b.strip() for b in blocks if b.strip()]
 
 
 def sentence_coverage(content: str) -> tuple[int, int]:

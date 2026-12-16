@@ -150,9 +150,10 @@ def test_daily_limit_is_not_waited_for(monkeypatch):
         ("On Monday [S1]. In hall B [S1].", (2, 2)),
         ("On Monday [S1]. In hall B.", (1, 2)),
         ("On Monday. In hall B.", (0, 2)),
-        ("- Rule one [S1]\n- Rule two [S2]", (2, 2)),
+        ("- Rule one [S1]\n- Rule two [S2]", (1, 1)),
         ("On Monday. In hall B [S1].", (2, 2)),  # the closing [S1] covers the paragraph
-        ("On Monday.\nIn hall B [S1].", (1, 2)),  # but not the line before it
+        ("On Monday.  \nIn hall B [S1].", (2, 2)),  # a line break stays in the paragraph
+        ("On Monday.\n\nIn hall B [S1].", (1, 2)),  # a blank line ends it
     ],
 )
 def test_sentence_coverage(content, expected):
@@ -265,7 +266,7 @@ def test_a_shortened_final_answer_is_printed(capsys):
     result = Result("q", "answer", "They proceed as planned [S1].")
     print_result(result, streamed=streamed)
     out = capsys.readouterr().out
-    assert "(the server removed unsupported sentences; final answer:)" in out
+    assert "(the server's checks changed the answer; final answer:)" in out
     assert "-- answer" in out  # footer still printed
     assert "They proceed as planned [S1]." in out
 
@@ -284,3 +285,12 @@ def test_a_moved_marker_is_not_reported_as_a_change(capsys):
 
     print_result(Result("q", "answer", "It is 75% [S1]."), streamed="It is 75%. [S1]")
     assert "final answer" not in capsys.readouterr().out
+
+
+def test_a_moved_citation_is_printed(capsys):
+    """Q2 after the wording check: streamed "[S1]", final "[S2]"."""
+    from scripts.ask_client import print_result
+
+    print_result(Result("q", "answer", "One week [S2]."), streamed="One week. [S1]")
+    out = capsys.readouterr().out
+    assert "final answer" in out and "One week [S2]." in out

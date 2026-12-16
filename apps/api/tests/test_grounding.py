@@ -107,8 +107,22 @@ def test_no_cover_when_the_closing_sentence_is_dropped():
     assert result.text == ""
 
 
+def test_a_line_break_inside_a_paragraph_keeps_the_cover():
+    """Groq gpt-oss on Q4: the answer, a Markdown hard break ("  \\n"), then the cited line."""
+    text = (
+        "The last teaching day of the odd semester in 2026 is **02 December 2026**.  \n"
+        "It was changed by Circular 10 dated 18 November 2026 [S2]."
+    )
+    result = ground_answer(text, SOURCES)
+    assert (result.kept, result.dropped_uncited) == (2, 0)
+    assert result.text == (
+        "The last teaching day of the odd semester in 2026 is **02 December 2026**.\n"
+        "It was changed by Circular 10 dated 18 November 2026 [S2]."
+    )
+
+
 def test_the_cover_does_not_cross_paragraphs():
-    text = "Exams are not postponed.\nThe 7th semester continues [S1]."
+    text = "Exams are not postponed.\n\nThe 7th semester continues [S1]."
     result = ground_answer(text, {1: Q8_SOURCE})
     assert (result.kept, result.dropped_uncited) == (1, 1)
     assert result.text == "The 7th semester continues [S1]."
@@ -316,3 +330,10 @@ def test_a_moved_citation_still_has_its_numbers_checked():
     """The words come from page 4, but "7 days" is in neither source: dropped after the move."""
     result = ground_answer("Submit the ODs latest by one week post the event, 7 days [S1].", OD)
     assert (result.moved_citations, result.kept, result.dropped_ungrounded) == (1, 0, 1)
+
+
+def test_a_list_ends_the_paragraph_before_it():
+    """The list's own [S1] does not cover the uncited line before its intro."""
+    text = "Exams are not postponed.\nIt can be used for:\n- Sensors [S1]"
+    result = ground_answer(text, {1: src(1, "Sensors")})
+    assert (result.kept, result.dropped_uncited) == (1, 1)

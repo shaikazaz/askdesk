@@ -74,14 +74,18 @@ def split_sentences(line: str) -> list[str]:
     return [p for p in pieces if p.strip()]
 
 
-def _paragraphs(text: str) -> list[tuple[str, list[str]]]:
-    """[("list", [unit]) | ("text", [sentence, ...])] in order."""
-    out: list[tuple[str, list[str]]] = []
+def _paragraphs(text: str) -> list[tuple[str, list[str], int]]:
+    """[("list", [unit], paragraph) | ("text", [sentence, ...], paragraph)], one per line or
+    list. As in Markdown, a paragraph ends at a blank line (a single line break, like the
+    "  \n" hard break gpt-oss writes, stays inside it); a list is a paragraph of its own."""
+    out: list[tuple[str, list[str], int]] = []
     lines = text.splitlines()
+    paragraph = 0
     i = 0
     while i < len(lines):
         line = lines[i].rstrip()
         if not line.strip():
+            paragraph += 1
             i += 1
             continue
         has_next = i + 1 < len(lines) and lines[i + 1].strip()
@@ -97,9 +101,11 @@ def _paragraphs(text: str) -> list[tuple[str, list[str]]]:
                     break
                 block.append(lines[i].rstrip())
                 i += 1
-            out.append(("list", ["\n".join(block)]))
+            paragraph += 1
+            out.append(("list", ["\n".join(block)], paragraph))
+            paragraph += 1
             continue
-        out.append(("text", split_sentences(line)))
+        out.append(("text", split_sentences(line), paragraph))
         i += 1
     return out
 
@@ -182,14 +188,18 @@ def ground_answer(text: str, sources: Mapping[int, Source]) -> Grounded:
     kept_paragraphs: list[tuple[str, list[str]]] = []
     kept = uncited = ungrounded = moved = 0
     unsupported: list[int] = []
-    for kind, units in _paragraphs(text):
+    lines = []
+    for kind, units, paragraph in _paragraphs(text):
         repointed = [repoint(unit, sources) for unit in units]
         moved += sum(1 for _, changed in repointed if changed)
-        units = [unit for unit, _ in repointed]
-        # the paragraph's closing citation, if its last sentence survives the check
-        cover = _cited(units[-1], sources)
-        if cover and _missing_numbers(units[-1], cover, sources):
-            cover = []
+        lines.append((kind, [unit for unit, _ in repointed], paragraph))
+    # each paragraph's closing citation, if its last sentence survives the check
+    covers: dict[int, list[int]] = {}
+    for _, units, paragraph in lines:
+        cover = _cited(units[-1], sources)  # later lines of the paragraph overwrite this
+        covers[paragraph] = [] if _missing_numbers(units[-1], cover, sources) else cover
+    for kind, units, paragraph in lines:
+        cover = covers[paragraph]
         kept_units = []
         for unit in units:
             cited = _cited(unit, sources) or cover
