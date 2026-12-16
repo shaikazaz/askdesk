@@ -129,3 +129,29 @@ def test_confirm_personal_data_takes_several_ids():
 
     args = build_parser().parse_args(["confirm-personal-data", "a", "b"])
     assert args.ids == ["a", "b"]
+
+
+def test_delete_shows_the_document_then_deletes_it(monkeypatch, capsys):
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.path == "/w/cse/auth/login":
+            return httpx.Response(200, headers=COOKIES, json={})
+        if request.method == "DELETE":
+            return httpx.Response(204)
+        return httpx.Response(200, json={**DOC, "status": "published"})
+
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        "scripts.docs_client.httpx.Client",
+        lambda **kw: real_client(**kw, transport=httpx.MockTransport(handler)),
+    )
+    monkeypatch.setenv("ASKDESK_PASSWORD", "right")
+    assert main(["--email", "a@college.edu", "delete", "d1"]) == 0
+    assert [(r.method, r.url.path) for r in seen[1:]] == [
+        ("GET", "/documents/d1"),
+        ("DELETE", "/documents/d1"),
+    ]
+    assert seen[-1].headers["X-CSRF-Token"] == "CCC"
+    assert capsys.readouterr().out.startswith("deleted   d1")

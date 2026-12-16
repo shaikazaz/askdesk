@@ -10,7 +10,7 @@ Run it inside Docker while `docker compose up` is running, e.g.:
 
 Commands: list | upload PATH... | wait ID | show ID | chunks ID | set-date ID DATE |
           confirm-personal-data ID... | publish ID... | replace ID FILE | unpublish ID |
-          reprocess ID      (ID... = one or more ids, done with one login)
+          reprocess ID | delete ID      (ID... = one or more ids, done with one login)
 """
 
 import argparse
@@ -86,6 +86,9 @@ class DocsClient:
     def patch(self, doc_id: str, body: dict) -> dict:
         return self._call("PATCH", f"/documents/{doc_id}", json=body).json()
 
+    def delete(self, doc_id: str) -> None:
+        self._call("DELETE", f"/documents/{doc_id}")
+
     def action(self, doc_id: str, name: str) -> dict:
         return self._call("POST", f"/documents/{doc_id}/{name}").json()
 
@@ -136,6 +139,7 @@ def build_parser() -> argparse.ArgumentParser:
     up.add_argument("--title", help="only when uploading one file")
     for name in ("show", "wait", "unpublish", "reprocess"):
         sub.add_parser(name).add_argument("id")
+    sub.add_parser("delete", help="delete a document and its file (audited)").add_argument("id")
     for name in ("confirm-personal-data", "publish"):
         sub.add_parser(name).add_argument("ids", nargs="+", metavar="ID")
     ch = sub.add_parser("chunks")
@@ -195,6 +199,10 @@ def run(args: argparse.Namespace, client: DocsClient) -> None:
             )
             print(f"  [{header}]")
             print(c["content"][:400])
+    elif cmd == "delete":
+        doc = client.show(args.id)
+        client.delete(args.id)
+        print("deleted   " + row(doc))
     elif cmd == "set-date":
         print(row(client.patch(args.id, {"doc_date": args.date})))
     elif cmd in ("confirm-personal-data", "publish"):

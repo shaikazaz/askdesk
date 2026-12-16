@@ -209,11 +209,41 @@ def _outside(boxes: list[tuple]) -> Callable[[dict], bool]:
     return keep
 
 
+_MONTH = (
+    r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?"
+    r"|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\b"
+)
+# A day with its superscript ordinal ("02nd") as OCR reads it, right before a month name:
+#   02nd / 28th      -> the normal suffix
+#   02"4 / 03"d      -> a quote plus 1-2 characters (the raised "nd" read as '"4')
+#   04t: / 01s;      -> 1-2 letters plus a colon or semicolon
+#   0274 / 034 / 0254 -> a zero-padded day plus 1-2 digits (only after a leading 0, so a
+#                       year like "2026 December" is never touched)
+_OCR_ORDINAL_DATE = re.compile(
+    r"\b(?:(?P<padded>0[1-9])\d{1,2}"
+    r"|(?P<day>0?[1-9]|[12]\d|3[01])"
+    r"(?:st|nd|rd|th|[\"\u201c\u201d'\u2018\u2019`]\s?[0-9A-Za-z]{1,2}|[A-Za-z]{1,2}[:;]))"
+    r"(?P<space>[ \t]+)(?P<month>" + _MONTH + ")",
+    re.IGNORECASE,
+)
+
+
+def fix_ocr_ordinal_dates(line: str) -> str:
+    """'02"4 December 2026', '0254 December', '04t: November', '02nd December' -> '02 December'.
+
+    OCR reads the small raised "nd/st/rd/th" after a day as junk, which hides the real
+    date from search and from the answer model (owner's Q4: Circular 10)."""
+    return _OCR_ORDINAL_DATE.sub(
+        lambda m: f"{m['padded'] or m['day']}{m['space']}{m['month']}", line
+    )
+
+
 def _clean_ocr_line(raw: str) -> str:
     """One OCR line without its ruling marks, or "" if it is noise:
     - runs of dashes, underscores or bars at either end are rulings ("--_--Andhra Pradesh");
     - fewer than 2 letters/digits, or mostly symbols: specks and rulings;
-    - a lone number such as "13.21": the clause-number column, read apart from its text."""
+    - a lone number such as "13.21": the clause-number column, read apart from its text.
+    Ordinal dates misread by OCR are repaired ("02"4 December" -> "02 December")."""
     line = " ".join(raw.split()).strip(_EDGE_JUNK + " ")
     alnum = len(_ALNUM.findall(line))
     visible = len(line.replace(" ", ""))
@@ -221,7 +251,7 @@ def _clean_ocr_line(raw: str) -> str:
         return ""
     if not any(ch.isalpha() for ch in line) and len(line) <= 10:
         return ""
-    return line
+    return fix_ocr_ordinal_dates(line)
 
 
 def _ocr_lines(text: str) -> list[_Line]:

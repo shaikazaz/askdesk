@@ -14,6 +14,8 @@ from app.ingest.parsing import (
     NO_TEXT,
     NO_TEXT_AFTER_OCR,
     ParseError,
+    _clean_ocr_line,
+    fix_ocr_ordinal_dates,
     parse_document,
     parse_pdf,
 )
@@ -275,8 +277,6 @@ def test_long_lines_are_never_treated_as_letterhead():
     ],
 )
 def test_ocr_line_cleaning(raw, clean):
-    from app.ingest.parsing import _clean_ocr_line
-
     assert _clean_ocr_line(raw) == clean
 
 
@@ -351,3 +351,59 @@ def test_real_scan_with_letterhead_and_body():
     chunks = chunk_blocks(parse_pdf(scan, ocr=TesseractOcr()).blocks)
     assert chunks and all(count_real_words(c.content) >= 12 for c in chunks)
     assert "cyclone" in " ".join(c.content for c in chunks)
+
+
+# --- ordinal dates misread by OCR (owner's Q4: Circular 10) --------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "fixed"),
+    [
+        # the exact misreads from Circular 10
+        (
+            'the last teaching day will now be 02"4 December 2026',
+            "the last teaching day will now be 02 December 2026",
+        ),
+        ("Compensatory Teaching Day on 0274 December", "Compensatory Teaching Day on 02 December"),
+        (
+            "It is hereby informed that 0254 December 2026 (Wednesday)",
+            "It is hereby informed that 02 December 2026 (Wednesday)",
+        ),
+        ("dated: 034 November 2026", "dated: 03 November 2026"),
+        (
+            '03"4 November 2026 (Tuesday) and 04t: November 2026',
+            "03 November 2026 (Tuesday) and 04 November 2026",
+        ),
+        # normal ordinals
+        ("instead of 01st December 2026 (Tuesday)", "instead of 01 December 2026 (Tuesday)"),
+        ("on 02nd December", "on 02 December"),
+        ("27th October 2026", "27 October 2026"),
+        ("from 3rd Nov", "from 3 Nov"),
+        ("on 21st september", "on 21 september"),
+    ],
+)
+def test_ocr_ordinal_dates_are_repaired(raw, fixed):
+    assert fix_ocr_ordinal_dates(raw) == fixed
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "2026 December",  # a year before a month
+        "Circular 10/2026-27 18 November 2026",  # already clean
+        "the 4th semester starts",  # an ordinal not before a month
+        "Room 0274 is closed",  # digits not before a month
+        "1874 December",  # not zero-padded: could be a year
+        "45th December",  # not a day
+        "Mayank and June",  # month words inside other words are not months
+        "12 May 2026",
+    ],
+)
+def test_other_numbers_are_left_alone(text):
+    assert fix_ocr_ordinal_dates(text) == text
+
+
+def test_ocr_lines_get_the_date_repair():
+    assert _clean_ocr_line('last teaching day will now be 02"4 December 2026') == (
+        "last teaching day will now be 02 December 2026"
+    )
