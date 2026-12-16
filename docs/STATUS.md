@@ -19,6 +19,9 @@ Prompt 4 (documents and ingestion, SPEC B1–B7, C1–C6): done. Human checks pa
 - [x] 4.10 OCR with Tesseract for pages with no text, chunks.is_ocr (migration 0002); `python -m app.reprocess` (C6, C1)
 - [x] Reprocessed the 10 scans: 10/10 reached draft (41-page Code of Conduct: 81 s; worker ~220 MB)
 - [x] 641 API tests pass in Docker
+- [x] 4.11 OCR letterhead noise removed, sections from body headings (Code of Conduct: 0 "UNIVERSITY AP" sections, was 51 of 72)
+- [x] Refreshed all 21 drafts with the table, phone and letterhead rules: 21/21 draft; phone flags left only on the Academic Calendar 2025-26 v1 (replaced) and v2 (published), which can't be reprocessed
+- [x] 664 API tests pass in Docker
 
 ## Prompt 3 (accounts and access, SPEC A1–A9): done. Human checks passed (2026-12-16).
 - [x] 3.1 Seed command (`python -m app.seed`): pilot workspace + admin + public demo workspace (A1)
@@ -61,6 +64,7 @@ Prompt 4 (documents and ingestion, SPEC B1–B7, C1–C6): done. Human checks pa
 - `scripts/docs_client.py` logs in once per command, so more than 5 commands a minute hit the login rate limit (A6); wait a minute.
 
 - The 11 text drafts and the published Academic Calendar v2 were processed before the table and phone fixes: no "Header: value" rows yet, and old false phone findings stay. Drafts can be refreshed with `python -m app.reprocess --workspace cse --status draft`; a published document can't be reprocessed (only a new version, and the same file is a duplicate).
+- About 10 tiny letterhead-only OCR chunks remain in 1-2 page scans: the repeated-line rule needs 3+ pages.
 - OCR text can have small errors; `chunks.is_ocr` marks it, but nothing uses the flag yet (the answer step, Prompt 5/6, should).
 
 ## Next

@@ -324,3 +324,12 @@
 **Interview Qs:**
 1. *Why OCR only pages with no text instead of every page?* OCR is slow and makes small mistakes. Real text from the PDF is exact and free, so OCR is only the fallback.
 2. *Why store an `is_ocr` flag per chunk?* Answers built from OCR text can then warn the student, and staff can find and check OCR text before publishing.
+
+## P4.11 OCR letterhead noise and section names (SPEC C6, human check)
+**Problem:** on the 41-page Code of Conduct scan, letterhead fragments became tiny chunks ('a" UNIVERSITY AP', '——_————andhra Pradesh') and 51 of 72 chunks had the section "UNIVERSITY AP" (the logo text, read as an ALL-CAPS heading on every page).
+**Root cause:** (1) repeated-line removal compared exact text of the first and last line only; OCR misreads the letterhead differently on each page ("Andhrm Pendesh", "aAndhr Pradesh") and puts it after the clause-number column, not first. (2) any short ALL-CAPS OCR line counted as a heading.
+**Fix:** `_RepeatedLines` groups short OCR lines (3–40 letters) by letter similarity (difflib ratio ≥ 0.75) on any position of the page; a group on at least half the pages (3+) is removed. Ruling marks are stripped from line ends; mostly-symbol lines and lone clause numbers ("13.21") are dropped. OCR headings must be numbered ("12. Ragging", ≤ 7 words) or ALL CAPS, made of real words ("VV VV" is not). An OCR block under 20 words with fewer than 2 real words or numbers (letterhead words don't count) is dropped.
+**Result:** Code of Conduct: 83 chunks, 44 different sections, 0 with "UNIVERSITY AP"; the first chunks are "1. Purpose", "2. Scope and Applicability".
+**Still open:** 1–2 page scans have nothing to compare with, so ~10 tiny letterhead-only chunks remain there ("Andhra Pradesh", "Andivea Prodesh").
+**Tests:** 22 new in `test_ocr.py` (letterhead variants mid-page, sections from body headings, no chunk only letterhead, body lines on a few pages kept, long lines never letterhead, cleaning, headings, stamp/signature blocks).
+**Interview Q:** *Why compare letters with a similarity score instead of exact text?* OCR makes different small mistakes on each page, so the same letterhead never matches exactly; letters-only keys plus a ratio absorb those mistakes while long body lines (over 40 letters) are never compared at all.
