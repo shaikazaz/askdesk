@@ -1,6 +1,5 @@
 // Logged-in layout. Phone: a top bar with a Menu button that opens the menu below it.
-// Desktop (md and up): the menu is a fixed sidebar. Insights comes in Prompt 8: it is shown,
-// disabled, so staff know it is coming.
+// Desktop (md and up): the menu is a fixed sidebar. An item marked `soon` is shown disabled.
 import { useState } from 'react'
 import { NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import type { Me } from '../api/client'
@@ -16,7 +15,7 @@ export const MENU: Item[] = [
   { label: 'Escalations', to: '/escalations', show: isStaff },
   { label: 'Approvals', to: '/approvals', show: isStaff },
   { label: 'Glossary', to: '/glossary', show: isStaff },
-  { label: 'Insights', show: isStaff, soon: true },
+  { label: 'Insights', to: '/insights', show: isStaff },
   { label: 'Users', to: '/admin/users', show: isAdmin },
 ]
 

@@ -76,3 +76,16 @@ def find_personal_data(
     if not any(counts.values()):
         return None
     return {"counts": counts, "samples": samples}
+
+
+def mask_personal_data(text: str, roll_pattern: re.Pattern[str] | None = None) -> str:
+    """The text with every email, phone number and roll number masked like the logs and the
+    B7 warning ("a***@srmap.edu.in", "98******10"). Used for exported files (SPEC G3)."""
+    patterns: list[tuple[str, re.Pattern[str]]] = [("email", EMAIL), ("phone", PHONE)]
+    if roll_pattern is not None:
+        patterns.append(("roll_number", roll_pattern))
+    for kind, pattern in patterns:
+        text = pattern.sub(
+            lambda m, kind=kind: mask(kind, m.group()) if m.group() else m.group(), text
+        )
+    return text

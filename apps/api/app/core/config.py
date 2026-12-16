@@ -134,6 +134,7 @@ class Settings(BaseSettings):
     VERIFIED_MATCH_MIN_SIMILARITY: float = Field(default=0.965, ge=0, le=1)
     # "Ask a coordinator" per user per day (SPEC F1): staff time is the scarce resource.
     ESCALATIONS_PER_DAY: int = 10
+    FEEDBACK_PER_DAY: int = 300  # SPEC G1: thumbs per user and day (changes count too)
 
     # Email
     SMTP_HOST: str = "localhost"
@@ -180,6 +181,8 @@ class Settings(BaseSettings):
     CHUNK_MIN_WORDS: int = 12  # smaller chunks are merged; pages with fewer are skipped
     TABLE_ROW_CHUNKS: bool = True  # SPEC D9: each table row also as its own chunk
     TABLE_ROW_PARENTS: bool = True  # SPEC D9: the answer gets the chunk around the row
+    # DECISIONS D14: a note when a cited source prints a date with the wrong weekday
+    DATE_CHECK: bool = True
     EMBED_BATCH_SIZE: int = 16  # small batches keep Ollama's memory use low on 8 GB RAM
     EMBED_TIMEOUT_SECONDS: float = 120
     INGEST_SOFT_TIME_LIMIT_SECONDS: int = 300

@@ -2,7 +2,7 @@
 
 from app.db.base import Base
 from app.models.audit import AuditLog
-from app.models.chat import Conversation, Escalation, Feedback, Message
+from app.models.chat import Conversation, Escalation, Feedback, Message, ReviewBatch
 from app.models.document import Chunk, Document
 from app.models.search import GlossaryTerm, SearchTerm
 from app.models.user import EmailToken, RefreshToken, User
@@ -22,6 +22,7 @@ __all__ = [
     "GlossaryTerm",
     "Message",
     "RefreshToken",
+    "ReviewBatch",
     "SearchTerm",
     "User",
     "VerifiedAnswer",

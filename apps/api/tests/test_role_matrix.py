@@ -15,10 +15,16 @@ from typing import Any
 
 import pytest
 
-from app.models import Escalation, GlossaryTerm, VerifiedAnswer, VerifiedAnswerSource
+from app.models import (
+    Escalation,
+    GlossaryTerm,
+    ReviewBatch,
+    VerifiedAnswer,
+    VerifiedAnswerSource,
+)
 from tests.auth_helpers import PASSWORD, csrf, log_in, make_active_user, make_guest
 from tests.doc_helpers import fixture_bytes
-from tests.factories import make_document, make_workspace
+from tests.factories import make_answer, make_document, make_workspace
 from tests.search_helpers import add_chunk
 
 DAY = dt.date(2025, 7, 1)
@@ -141,6 +147,15 @@ MATRIX: dict[tuple[str, str], Row] = {
     ("POST", "/glossary"): Row(staff_only(201), lambda w: {"term": "CGPA", "expansion": "grade"}),
     ("PATCH", "/glossary/{term_id}"): Row(staff_only(200), lambda w: {"expansion": "on duty"}),
     ("DELETE", "/glossary/{term_id}"): Row(staff_only(204)),
+    # SPEC G1: feedback on your OWN answers; {message_id} is each role's own answer (the
+    # guest's is in the demo workspace). Someone else's answer is 404 (test_feedback.py).
+    ("PUT", "/messages/{message_id}/feedback"): Row(LOGGED_IN, lambda w: {"rating": "up"}),
+    # SPEC G2, G3: staff insights and the weekly review; the key is for admins only.
+    ("GET", "/insights"): Row(staff_only(200)),
+    ("POST", "/reviews"): Row(staff_only(201)),
+    ("GET", "/reviews"): Row(staff_only(200)),
+    ("GET", "/reviews/{review_id}/answers.csv"): Row(staff_only(200)),
+    ("GET", "/reviews/{review_id}/key.csv"): Row(ADMIN_ONLY),
 }
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
@@ -205,7 +220,7 @@ async def world(db_session, settings):
         )
     )
     await db_session.flush()
-    return {
+    w = {
         "ws": ws,
         "demo": demo,
         "member": member,
@@ -226,6 +241,25 @@ async def world(db_session, settings):
         "failed": await make_document(db_session, ws, status="failed"),
         "term": await _glossary_term(db_session, ws),
     }
+    return w | await _answers_and_review(db_session, w)
+
+
+async def _answers_and_review(session, w: dict) -> dict:
+    """An answer of each role's own (feedback) and a review batch (SPEC G1, G3)."""
+    out = {}
+    for role in ("member", "staff", "admin"):
+        out[f"answer_{role}"] = await make_answer(session, w["ws"], w[role])
+    out["answer_guest"] = await make_answer(session, w["demo"], w["guest"])
+    ws = w["ws"]
+    review = ReviewBatch(
+        workspace_id=ws.id,
+        days=7,
+        items=[{"row": "R01", "message_id": str(out["answer_member"].id)}],
+    )
+    session.add(review)
+    await session.flush()
+    out["review"] = review
+    return out
 
 
 async def _glossary_term(session, ws) -> GlossaryTerm:
@@ -255,6 +289,8 @@ async def test_role_gets_expected_status(
         answer_id=world["proposal"].id,
         key="verified_matching",
         term_id=world["term"].id,
+        message_id=world[f"answer_{role}" if role != "anonymous" else "answer_member"].id,
+        review_id=world["review"].id,
     )
     response = await db_client.request(
         method,

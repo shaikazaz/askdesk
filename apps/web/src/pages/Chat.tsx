@@ -4,14 +4,15 @@
 // streaming them (Prompt 5).
 // SPEC F1: "Ask a coordinator" under a not-found answer (the server attaches the question
 // and the documents tried) and in the header. SPEC F3: a verified answer says which
-// question it answers; "Not my question" asks again with normal search. Feedback buttons
-// come with their API in Prompt 8.
+// question it answers; "Not my question" asks again with normal search. SPEC G1: thumbs
+// up / down under every answer; a thumbs-down asks why and offers "Ask a coordinator".
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api/client'
 import { isStaff, useMe } from '../auth/session'
 import { AnswerMarkdown } from '../chat/AnswerMarkdown'
 import { type AnswerType, type Citation, type Suggestion, type VerifiedSource, askStream } from '../chat/ask'
 import { EscalateDialog } from '../chat/EscalateDialog'
+import { FeedbackBar } from '../chat/Feedback'
 import { OCR_NOTE, SourceViewer, formatDate, placeLabel } from '../chat/SourceViewer'
 import { Alert, Badge, Button, Spinner } from '../components/ui'
 
@@ -351,6 +352,13 @@ export function ChatPage() {
                     </Button>
                   </div>
                 </div>
+              )}
+              {!m.streaming && m.messageId && m.answerType && m.answerType !== 'error' && (
+                <FeedbackBar
+                  messageId={m.messageId}
+                  canEscalate={canEscalate}
+                  onEscalate={() => setEscalating({ messageId: m.messageId, question: m.asked })}
+                />
               )}
             </article>
           ),

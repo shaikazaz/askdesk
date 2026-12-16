@@ -205,7 +205,7 @@ describe('start page and route guards', () => {
 })
 
 describe('menu', () => {
-  it('staff see Documents, Escalations and Approvals; Insights is still "coming soon"', async () => {
+  it('staff see Documents, Escalations, Approvals, Glossary and Insights (SPEC G2)', async () => {
     mockApi({ 'GET /me': json(makeMe({ role: 'staff' })), 'GET /documents': json([]) })
     renderAt('/documents')
     const nav = (await screen.findAllByRole('navigation', { name: 'Main' }))[0]
@@ -213,9 +213,7 @@ describe('menu', () => {
     expect(within(nav).getByRole('link', { name: 'Escalations' })).toHaveAttribute('href', '/escalations')
     expect(within(nav).getByRole('link', { name: 'Approvals' })).toHaveAttribute('href', '/approvals')
     expect(within(nav).getByRole('link', { name: 'Glossary' })).toHaveAttribute('href', '/glossary')
-    const insights = within(nav).getByText('Insights').closest('[aria-disabled]')
-    expect(insights).toHaveAttribute('aria-disabled', 'true')
-    expect(within(nav).queryByRole('link', { name: /Insights/ })).toBeNull()
+    expect(within(nav).getByRole('link', { name: 'Insights' })).toHaveAttribute('href', '/insights')
     expect(within(nav).queryByRole('link', { name: 'Users' })).toBeNull()
   })
 

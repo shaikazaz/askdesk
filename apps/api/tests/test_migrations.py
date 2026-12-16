@@ -26,6 +26,7 @@ EXPECTED_TABLES = {
     "chunks",
     "search_terms",
     "glossary_terms",
+    "review_batches",
     "conversations",
     "messages",
     "feedback",

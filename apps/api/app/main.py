@@ -12,8 +12,10 @@ from app.api import (
     auth,
     documents,
     escalations,
+    feedback,
     glossary,
     health,
+    insights,
     sources,
     verified_answers,
 )
@@ -91,6 +93,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(ask.router)
     app.include_router(sources.router)
     app.include_router(escalations.router)
+    app.include_router(feedback.router)
+    app.include_router(insights.router)
     app.include_router(verified_answers.router)
     app.include_router(glossary.router)
     return app

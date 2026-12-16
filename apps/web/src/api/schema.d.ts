@@ -666,6 +666,107 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/messages/{message_id}/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put Feedback
+         * @description Thumbs up or down on one of your answers. Sending again changes your vote.
+         */
+        put: operations["put_feedback_messages__message_id__feedback_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/insights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Insights
+         * @description Questions, helpful rate, escalations and knowledge gaps of the last `days` days.
+         */
+        get: operations["get_insights_insights_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Reviews */
+        get: operations["list_reviews_reviews_get"];
+        put?: never;
+        /**
+         * Create Review
+         * @description Pick up to 20 random answers of the last 7 days for a blind review (SPEC G3).
+         */
+        post: operations["create_review_reviews_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reviews/{review_id}/answers.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Review Csv
+         * @description The blind review sheet: no model name or prompt version; personal data masked.
+         */
+        get: operations["review_csv_reviews__review_id__answers_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/reviews/{review_id}/key.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Review Key
+         * @description Admins only: which provider, model and prompt version wrote each review row.
+         */
+        get: operations["review_key_reviews__review_id__key_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/verified-answers": {
         parameters: {
             query?: never;
@@ -1094,6 +1195,51 @@ export interface components {
             /** Answered At */
             answered_at: string | null;
         };
+        /** FeedbackIn */
+        FeedbackIn: {
+            /**
+             * Rating
+             * @enum {string}
+             */
+            rating: "up" | "down";
+            /**
+             * Reason
+             * @description Required with a thumbs-down; not allowed with a thumbs-up.
+             */
+            reason?: ("wrong" | "outdated" | "not_my_question" | "incomplete" | "other") | null;
+            /**
+             * Comment
+             * @description Optional words (thumbs-down).
+             */
+            comment?: string | null;
+        };
+        /** FeedbackOut */
+        FeedbackOut: {
+            /**
+             * Message Id
+             * Format: uuid
+             */
+            message_id: string;
+            /**
+             * Rating
+             * @enum {string}
+             */
+            rating: "up" | "down";
+            /** Reason */
+            reason: ("wrong" | "outdated" | "not_my_question" | "incomplete" | "other") | null;
+            /** Comment */
+            comment: string | null;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Offer Escalation
+             * @description True after a thumbs-down that "Ask a coordinator" can follow (SPEC G1).
+             */
+            offer_escalation: boolean;
+        };
         /** FlagIn */
         FlagIn: {
             /** Enabled */
@@ -1109,6 +1255,19 @@ export interface components {
             default: boolean;
             /** Description */
             description: string;
+        };
+        /** GapOut */
+        GapOut: {
+            /** Question */
+            question: string;
+            /** Count */
+            count: number;
+            /** Not Found */
+            not_found: number;
+            /** Thumbs Down */
+            thumbs_down: number;
+            /** Examples */
+            examples: string[];
         };
         /** GlossaryIn */
         GlossaryIn: {
@@ -1159,6 +1318,42 @@ export interface components {
              * @constant
              */
             status: "ok";
+        };
+        /** InsightsOut */
+        InsightsOut: {
+            /** Days */
+            days: number;
+            /**
+             * Since
+             * Format: date-time
+             */
+            since: string;
+            /** Questions */
+            questions: number;
+            /** Answers */
+            answers: number;
+            /** Not Found */
+            not_found: number;
+            /** Thumbs Up */
+            thumbs_up: number;
+            /** Thumbs Down */
+            thumbs_down: number;
+            /** Helpful Rate */
+            helpful_rate: number | null;
+            /** Escalations */
+            escalations: number;
+            /** Escalation Rate */
+            escalation_rate: number | null;
+            /** Median Response Seconds */
+            median_response_seconds: number | null;
+            /** Escalations Answered */
+            escalations_answered: number;
+            /** Median Answer Ms */
+            median_answer_ms: number | null;
+            /** Knowledge Gaps */
+            knowledge_gaps: components["schemas"]["GapOut"][];
+            /** Thumbs Down List */
+            thumbs_down_list: components["schemas"]["ThumbsDownOut"][];
         };
         /** LoginIn */
         LoginIn: {
@@ -1220,6 +1415,23 @@ export interface components {
         ResetRequestIn: {
             /** Email */
             email: string;
+        };
+        /** ReviewOut */
+        ReviewOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Days */
+            days: number;
+            /** Count */
+            count: number;
         };
         /** RevisionOut */
         RevisionOut: {
@@ -1360,6 +1572,13 @@ export interface components {
             /** Content */
             content: string;
         };
+        /** SourceRef */
+        SourceRef: {
+            /** Title */
+            title: string;
+            /** Page */
+            page: number | null;
+        };
         /** StaffEscalationOut */
         StaffEscalationOut: {
             /**
@@ -1404,6 +1623,33 @@ export interface components {
             response_seconds: number | null;
             /** Email Sent At */
             email_sent_at: string | null;
+        };
+        /** ThumbsDownOut */
+        ThumbsDownOut: {
+            /**
+             * Message Id
+             * Format: uuid
+             */
+            message_id: string;
+            /** Question */
+            question: string;
+            /** Answer */
+            answer: string;
+            /** Answer Type */
+            answer_type: string | null;
+            /** Sources */
+            sources: components["schemas"]["SourceRef"][];
+            /** Reason */
+            reason: string | null;
+            /** Comment */
+            comment: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Escalated */
+            escalated: boolean;
         };
         /** TokenIn */
         TokenIn: {
@@ -2697,6 +2943,174 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StaffEscalationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_feedback_messages__message_id__feedback_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_insights_insights_get: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsightsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_reviews_reviews_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewOut"][];
+                };
+            };
+        };
+    };
+    create_review_reviews_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewOut"];
+                };
+            };
+        };
+    };
+    review_csv_reviews__review_id__answers_csv_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_key_reviews__review_id__key_csv_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                review_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/csv": string;
                 };
             };
             /** @description Validation Error */

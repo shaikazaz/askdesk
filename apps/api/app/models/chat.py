@@ -10,6 +10,8 @@ from app.db.base import Base, CreatedAt, Timestamps, UUIDPk, WorkspaceScoped, ch
 MESSAGE_ROLES = ("user", "assistant")
 ANSWER_TYPES = ("answer", "not_found", "verified", "error", "clarify")  # clarify: SPEC D12
 RATINGS = ("up", "down")
+# SPEC G1: why an answer got a thumbs-down
+FEEDBACK_REASONS = ("wrong", "outdated", "not_my_question", "incomplete", "other")
 # SPEC F1: the staff queue shows open -> in_progress (a staff member took it) -> answered.
 ESCALATION_STATUSES = ("open", "in_progress", "answered")
 
@@ -59,17 +61,26 @@ class Message(UUIDPk, WorkspaceScoped, CreatedAt, Base):
     )
 
 
-class Feedback(UUIDPk, WorkspaceScoped, CreatedAt, Base):
+class Feedback(UUIDPk, WorkspaceScoped, Timestamps, Base):
+    """SPEC G1: one thumbs up/down per user and answer; changing it updates the row."""
+
     __tablename__ = "feedback"
     __table_args__ = (
         UniqueConstraint("message_id", "user_id"),
         CheckConstraint(check_in("rating", RATINGS), name="rating"),
+        CheckConstraint("reason IS NULL OR " + check_in("reason", FEEDBACK_REASONS), name="reason"),
+        # a reason (and its note) belongs to a thumbs-down only
+        CheckConstraint(
+            "rating = 'down' OR (reason IS NULL AND comment IS NULL)", name="reason_only_down"
+        ),
+        Index("ix_feedback_workspace_id_updated_at", "workspace_id", "updated_at"),
     )
 
     message_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("messages.id", ondelete="CASCADE"))
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     rating: Mapped[str] = mapped_column(String(4))
-    reason: Mapped[str | None] = mapped_column(Text)
+    reason: Mapped[str | None] = mapped_column(String(20))
+    comment: Mapped[str | None] = mapped_column(Text)  # optional words with a thumbs-down
 
 
 class Escalation(UUIDPk, WorkspaceScoped, Timestamps, Base):
@@ -105,3 +116,19 @@ class Escalation(UUIDPk, WorkspaceScoped, Timestamps, Base):
     )
     answered_at: Mapped[dt.datetime | None]  # response time = answered_at - created_at
     email_sent_at: Mapped[dt.datetime | None]
+
+
+class ReviewBatch(UUIDPk, WorkspaceScoped, CreatedAt, Base):
+    """SPEC G3: a weekly blind review. `items` maps the CSV's row ids (R01, R02, ...) to the
+    answers. Staff download the CSV without model names; only admins get the key."""
+
+    __tablename__ = "review_batches"
+    __table_args__ = (
+        Index("ix_review_batches_workspace_id_created_at", "workspace_id", "created_at"),
+    )
+
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    days: Mapped[int]
+    items: Mapped[list[Any]] = mapped_column(server_default=text("'[]'::jsonb"))

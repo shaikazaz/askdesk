@@ -1703,6 +1703,239 @@
         }
       }
     },
+    "/messages/{message_id}/feedback": {
+      "put": {
+        "tags": [
+          "feedback"
+        ],
+        "summary": "Put Feedback",
+        "description": "Thumbs up or down on one of your answers. Sending again changes your vote.",
+        "operationId": "put_feedback_messages__message_id__feedback_put",
+        "parameters": [
+          {
+            "name": "message_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Message Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/insights": {
+      "get": {
+        "tags": [
+          "insights"
+        ],
+        "summary": "Get Insights",
+        "description": "Questions, helpful rate, escalations and knowledge gaps of the last `days` days.",
+        "operationId": "get_insights_insights_get",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 90,
+              "minimum": 1,
+              "default": 7,
+              "title": "Days"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InsightsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/reviews": {
+      "get": {
+        "tags": [
+          "insights"
+        ],
+        "summary": "List Reviews",
+        "operationId": "list_reviews_reviews_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReviewOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Reviews Reviews Get"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "insights"
+        ],
+        "summary": "Create Review",
+        "description": "Pick up to 20 random answers of the last 7 days for a blind review (SPEC G3).",
+        "operationId": "create_review_reviews_post",
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/reviews/{review_id}/answers.csv": {
+      "get": {
+        "tags": [
+          "insights"
+        ],
+        "summary": "Review Csv",
+        "description": "The blind review sheet: no model name or prompt version; personal data masked.",
+        "operationId": "review_csv_reviews__review_id__answers_csv_get",
+        "parameters": [
+          {
+            "name": "review_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Review Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/reviews/{review_id}/key.csv": {
+      "get": {
+        "tags": [
+          "insights"
+        ],
+        "summary": "Review Key",
+        "description": "Admins only: which provider, model and prompt version wrote each review row.",
+        "operationId": "review_key_reviews__review_id__key_csv_get",
+        "parameters": [
+          {
+            "name": "review_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Review Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/verified-answers": {
       "get": {
         "tags": [
@@ -2948,6 +3181,121 @@
         "title": "EscalationOut",
         "description": "What the student sees: no staff names or emails."
       },
+      "FeedbackIn": {
+        "properties": {
+          "rating": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down"
+            ],
+            "title": "Rating"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "wrong",
+                  "outdated",
+                  "not_my_question",
+                  "incomplete",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason",
+            "description": "Required with a thumbs-down; not allowed with a thumbs-up."
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment",
+            "description": "Optional words (thumbs-down)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "rating"
+        ],
+        "title": "FeedbackIn"
+      },
+      "FeedbackOut": {
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Message Id"
+          },
+          "rating": {
+            "type": "string",
+            "enum": [
+              "up",
+              "down"
+            ],
+            "title": "Rating"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "wrong",
+                  "outdated",
+                  "not_my_question",
+                  "incomplete",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "offer_escalation": {
+            "type": "boolean",
+            "title": "Offer Escalation",
+            "description": "True after a thumbs-down that \"Ask a coordinator\" can follow (SPEC G1)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "message_id",
+          "rating",
+          "reason",
+          "comment",
+          "updated_at",
+          "offer_escalation"
+        ],
+        "title": "FeedbackOut"
+      },
       "FlagIn": {
         "properties": {
           "enabled": {
@@ -2988,6 +3336,42 @@
           "description"
         ],
         "title": "FlagOut"
+      },
+      "GapOut": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "title": "Question"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          },
+          "not_found": {
+            "type": "integer",
+            "title": "Not Found"
+          },
+          "thumbs_down": {
+            "type": "integer",
+            "title": "Thumbs Down"
+          },
+          "examples": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Examples"
+          }
+        },
+        "type": "object",
+        "required": [
+          "question",
+          "count",
+          "not_found",
+          "thumbs_down",
+          "examples"
+        ],
+        "title": "GapOut"
       },
       "GlossaryIn": {
         "properties": {
@@ -3101,6 +3485,124 @@
           "status"
         ],
         "title": "HealthOut"
+      },
+      "InsightsOut": {
+        "properties": {
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Since"
+          },
+          "questions": {
+            "type": "integer",
+            "title": "Questions"
+          },
+          "answers": {
+            "type": "integer",
+            "title": "Answers"
+          },
+          "not_found": {
+            "type": "integer",
+            "title": "Not Found"
+          },
+          "thumbs_up": {
+            "type": "integer",
+            "title": "Thumbs Up"
+          },
+          "thumbs_down": {
+            "type": "integer",
+            "title": "Thumbs Down"
+          },
+          "helpful_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Helpful Rate"
+          },
+          "escalations": {
+            "type": "integer",
+            "title": "Escalations"
+          },
+          "escalation_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Escalation Rate"
+          },
+          "median_response_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Response Seconds"
+          },
+          "escalations_answered": {
+            "type": "integer",
+            "title": "Escalations Answered"
+          },
+          "median_answer_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Answer Ms"
+          },
+          "knowledge_gaps": {
+            "items": {
+              "$ref": "#/components/schemas/GapOut"
+            },
+            "type": "array",
+            "title": "Knowledge Gaps"
+          },
+          "thumbs_down_list": {
+            "items": {
+              "$ref": "#/components/schemas/ThumbsDownOut"
+            },
+            "type": "array",
+            "title": "Thumbs Down List"
+          }
+        },
+        "type": "object",
+        "required": [
+          "days",
+          "since",
+          "questions",
+          "answers",
+          "not_found",
+          "thumbs_up",
+          "thumbs_down",
+          "helpful_rate",
+          "escalations",
+          "escalation_rate",
+          "median_response_seconds",
+          "escalations_answered",
+          "median_answer_ms",
+          "knowledge_gaps",
+          "thumbs_down_list"
+        ],
+        "title": "InsightsOut"
       },
       "LoginIn": {
         "properties": {
@@ -3277,6 +3779,36 @@
           "email"
         ],
         "title": "ResetRequestIn"
+      },
+      "ReviewOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "days": {
+            "type": "integer",
+            "title": "Days"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "created_at",
+          "days",
+          "count"
+        ],
+        "title": "ReviewOut"
       },
       "RevisionOut": {
         "properties": {
@@ -3673,6 +4205,31 @@
         ],
         "title": "SourceOut"
       },
+      "SourceRef": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "page"
+        ],
+        "title": "SourceRef"
+      },
       "StaffEscalationOut": {
         "properties": {
           "id": {
@@ -3833,6 +4390,85 @@
           "email_sent_at"
         ],
         "title": "StaffEscalationOut"
+      },
+      "ThumbsDownOut": {
+        "properties": {
+          "message_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Message Id"
+          },
+          "question": {
+            "type": "string",
+            "title": "Question"
+          },
+          "answer": {
+            "type": "string",
+            "title": "Answer"
+          },
+          "answer_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Type"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceRef"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "escalated": {
+            "type": "boolean",
+            "title": "Escalated"
+          }
+        },
+        "type": "object",
+        "required": [
+          "message_id",
+          "question",
+          "answer",
+          "answer_type",
+          "sources",
+          "reason",
+          "comment",
+          "created_at",
+          "escalated"
+        ],
+        "title": "ThumbsDownOut"
       },
       "TokenIn": {
         "properties": {
