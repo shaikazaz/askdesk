@@ -1,19 +1,20 @@
 // Logged-in layout. Phone: a top bar with a Menu button that opens the menu below it.
-// Desktop (md and up): the menu is a fixed sidebar. Escalations, approvals and insights
-// come in Prompts 7 and 8: they are shown, disabled, so staff know they are coming.
+// Desktop (md and up): the menu is a fixed sidebar. Insights comes in Prompt 8: it is shown,
+// disabled, so staff know it is coming.
 import { useState } from 'react'
 import { NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import type { Me } from '../api/client'
-import { isAdmin, isStaff, useLogout, useMe } from '../auth/session'
+import { hasAccount, isAdmin, isStaff, useLogout, useMe } from '../auth/session'
 import { Button, Spinner } from './ui'
 
 type Item = { label: string; to?: string; show: (me: Me) => boolean; soon?: boolean }
 
 export const MENU: Item[] = [
   { label: 'Ask', to: '/chat', show: () => true },
+  { label: 'My escalations', to: '/my-escalations', show: hasAccount },
   { label: 'Documents', to: '/documents', show: isStaff },
-  { label: 'Escalations', show: isStaff, soon: true },
-  { label: 'Approvals', show: isStaff, soon: true },
+  { label: 'Escalations', to: '/escalations', show: isStaff },
+  { label: 'Approvals', to: '/approvals', show: isStaff },
   { label: 'Insights', show: isStaff, soon: true },
   { label: 'Users', to: '/admin/users', show: isAdmin },
 ]

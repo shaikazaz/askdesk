@@ -200,7 +200,12 @@ describe('chat page', () => {
     await user.click(screen.getByRole('button', { name: 'Ask' }))
     await waitFor(() => expect(api.calls.filter((r) => r.url.endsWith('/ask'))).toHaveLength(2))
     const [first, second] = await Promise.all(api.calls.filter((r) => r.url.endsWith('/ask')).map((r) => r.json()))
-    expect(first).toEqual({ question: 'What are the library hours?', conversation_id: null, preview_drafts: false })
+    expect(first).toEqual({
+      question: 'What are the library hours?',
+      conversation_id: null,
+      preview_drafts: false,
+      skip_verified: false,
+    })
     expect(second.conversation_id).toBe('conv-1')
   })
 

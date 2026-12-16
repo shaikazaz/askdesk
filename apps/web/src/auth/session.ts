@@ -74,6 +74,8 @@ export function isValidSlug(slug: string): boolean {
 export const isStaff = (me: Me | null | undefined) =>
   !!me && !me.is_guest && (me.role === 'staff' || me.role === 'admin')
 export const isAdmin = (me: Me | null | undefined) => !!me && !me.is_guest && me.role === 'admin'
+// A real account (not a demo guest): may ask a coordinator (SPEC F1, A8).
+export const hasAccount = (me: Me | null | undefined) => !!me && !me.is_guest
 
 // Read `#token=...` from the URL once, then remove it from the address bar and history,
 // so the single-use token is not left in history, screenshots or a Referer header.

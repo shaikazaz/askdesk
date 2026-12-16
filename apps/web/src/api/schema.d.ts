@@ -1361,8 +1361,8 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
-        /** VerifiedDetailOut */
-        VerifiedDetailOut: {
+        /** VerifiedAnswerDetailOut */
+        VerifiedAnswerDetailOut: {
             /**
              * Id
              * Format: uuid
@@ -1417,31 +1417,8 @@ export interface components {
             /** Revisions */
             revisions: components["schemas"]["RevisionOut"][];
         };
-        /** WorkspaceOut */
-        WorkspaceOut: {
-            /** Slug */
-            slug: string;
-            /** Name */
-            name: string;
-            /** Is Demo */
-            is_demo: boolean;
-            /**
-             * Example Questions
-             * @description Shown as tappable examples on the chat page (K1).
-             */
-            example_questions?: string[];
-        };
-        /** VerifiedOut */
-        app__api__auth__VerifiedOut: {
-            /**
-             * Status
-             * @default verified
-             * @constant
-             */
-            status: "verified";
-        };
-        /** VerifiedOut */
-        app__api__verified_answers__VerifiedOut: {
+        /** VerifiedAnswerOut */
+        VerifiedAnswerOut: {
             /**
              * Id
              * Format: uuid
@@ -1493,6 +1470,29 @@ export interface components {
              * @description False for your own proposals (SPEC F2).
              */
             can_approve: boolean;
+        };
+        /** VerifiedOut */
+        VerifiedOut: {
+            /**
+             * Status
+             * @default verified
+             * @constant
+             */
+            status: "verified";
+        };
+        /** WorkspaceOut */
+        WorkspaceOut: {
+            /** Slug */
+            slug: string;
+            /** Name */
+            name: string;
+            /** Is Demo */
+            is_demo: boolean;
+            /**
+             * Example Questions
+             * @description Shown as tappable examples on the chat page (K1).
+             */
+            example_questions?: string[];
         };
     };
     responses: never;
@@ -1577,7 +1577,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["app__api__auth__VerifiedOut"];
+                    "application/json": components["schemas"]["VerifiedOut"];
                 };
             };
             /** @description Validation Error */
@@ -2592,7 +2592,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["app__api__verified_answers__VerifiedOut"][];
+                    "application/json": components["schemas"]["VerifiedAnswerOut"][];
                 };
             };
             /** @description Validation Error */
@@ -2625,7 +2625,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VerifiedDetailOut"];
+                    "application/json": components["schemas"]["VerifiedAnswerDetailOut"];
                 };
             };
             /** @description Validation Error */
@@ -2656,7 +2656,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VerifiedDetailOut"];
+                    "application/json": components["schemas"]["VerifiedAnswerDetailOut"];
                 };
             };
             /** @description Validation Error */
@@ -2691,7 +2691,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VerifiedDetailOut"];
+                    "application/json": components["schemas"]["VerifiedAnswerDetailOut"];
                 };
             };
             /** @description Validation Error */
@@ -2726,7 +2726,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VerifiedDetailOut"];
+                    "application/json": components["schemas"]["VerifiedAnswerDetailOut"];
                 };
             };
             /** @description Validation Error */
@@ -2761,7 +2761,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VerifiedDetailOut"];
+                    "application/json": components["schemas"]["VerifiedAnswerDetailOut"];
                 };
             };
             /** @description Validation Error */
@@ -2792,7 +2792,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VerifiedDetailOut"];
+                    "application/json": components["schemas"]["VerifiedAnswerDetailOut"];
                 };
             };
             /** @description Validation Error */

@@ -1,9 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Route, Routes } from 'react-router'
-import { isAdmin, isStaff, useSessionEndedHandler } from './auth/session'
+import { hasAccount, isAdmin, isStaff, useSessionEndedHandler } from './auth/session'
 import { RequireAuth } from './components/AppShell'
 import { AdminUsersPage } from './pages/AdminUsers'
+import { ApprovalsPage } from './pages/Approvals'
 import {
   ForgotPasswordPage,
   LoginPage,
@@ -16,6 +17,11 @@ import {
 import { ChatPage } from './pages/Chat'
 import { DocumentDetailPage } from './pages/DocumentDetail'
 import { DocumentsPage } from './pages/Documents'
+import { EscalationDetailPage } from './pages/EscalationDetail'
+import { EscalationQueuePage } from './pages/EscalationQueue'
+import { KnowledgeGapsPage } from './pages/KnowledgeGaps'
+import { MyEscalationsPage } from './pages/MyEscalations'
+import { VerifiedAnswersPage } from './pages/VerifiedAnswers'
 
 export function makeQueryClient(): QueryClient {
   return new QueryClient({
@@ -40,9 +46,17 @@ export function AppRoutes() {
       <Route element={<RequireAuth />}>
         <Route path="/chat" element={<ChatPage />} />
       </Route>
+      <Route element={<RequireAuth allow={hasAccount} />}>
+        <Route path="/my-escalations" element={<MyEscalationsPage />} />
+      </Route>
       <Route element={<RequireAuth allow={isStaff} />}>
         <Route path="/documents" element={<DocumentsPage />} />
         <Route path="/documents/:documentId" element={<DocumentDetailPage />} />
+        <Route path="/escalations" element={<EscalationQueuePage />} />
+        <Route path="/escalations/:escalationId" element={<EscalationDetailPage />} />
+        <Route path="/approvals" element={<ApprovalsPage />} />
+        <Route path="/verified-answers" element={<VerifiedAnswersPage />} />
+        <Route path="/knowledge-gaps" element={<KnowledgeGapsPage />} />
       </Route>
       <Route element={<RequireAuth allow={isAdmin} />}>
         <Route path="/admin/users" element={<AdminUsersPage />} />

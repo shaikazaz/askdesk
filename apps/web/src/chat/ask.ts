@@ -15,6 +15,8 @@ export type Citation = {
   is_ocr: boolean
 }
 
+export type VerifiedSource = { document_id: string; title: string; doc_date: string | null }
+
 export type AnswerType = 'answer' | 'not_found' | 'verified' | 'error'
 
 export type MetaData = {
@@ -31,7 +33,8 @@ export type DoneData = {
   answer_type: AnswerType
   content: string
   citations: Citation[]
-  verified?: { id: string; question: string | null }
+  // A staff-approved answer served before search (SPEC F3)
+  verified?: { id: string; question: string | null; sources?: VerifiedSource[] }
 }
 
 export type ErrorData = Partial<DoneData> & { code: string; message: string }

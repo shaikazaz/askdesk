@@ -1,13 +1,17 @@
 // Chat (SPEC K1): streaming answers with [S#] chips, a source viewer, badges and example
 // questions. The text streamed as tokens is only a preview: when `done` arrives, its
 // `content` replaces it, because the server's grounding check may drop sentences after
-// streaming them (Prompt 5). Feedback and "ask a coordinator" buttons come with their APIs
-// in Prompts 7-8, so nothing is shown for them yet.
+// streaming them (Prompt 5).
+// SPEC F1: "Ask a coordinator" under a not-found answer (the server attaches the question
+// and the documents tried) and in the header. SPEC F3: a verified answer says which
+// question it answers; "Not my question" asks again with normal search. Feedback buttons
+// come with their API in Prompt 8.
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react'
 import { ApiError } from '../api/client'
 import { isStaff, useMe } from '../auth/session'
 import { AnswerMarkdown } from '../chat/AnswerMarkdown'
-import { type AnswerType, type Citation, askStream } from '../chat/ask'
+import { type AnswerType, type Citation, type VerifiedSource, askStream } from '../chat/ask'
+import { EscalateDialog } from '../chat/EscalateDialog'
 import { OCR_NOTE, SourceViewer, formatDate, placeLabel } from '../chat/SourceViewer'
 import { Alert, Badge, Button, Spinner } from '../components/ui'
 
@@ -23,11 +27,15 @@ type UserMessage = { id: string; role: 'user'; text: string }
 type AssistantMessage = {
   id: string
   role: 'assistant'
+  asked: string // the question this answers
+  messageId?: string // the server's id, for "Ask a coordinator"
   text: string
   streaming: boolean
   citations: Citation[]
   answerType?: AnswerType
   verifiedQuestion?: string | null
+  verifiedSources?: VerifiedSource[]
+  notMine?: boolean // "Not my question" was pressed
   verifiedOnly?: boolean
 }
 type Message = UserMessage | AssistantMessage
@@ -78,6 +86,22 @@ function SourcesList({ citations, onOpen }: { citations: Citation[]; onOpen: (c:
   )
 }
 
+function VerifiedSources({ sources }: { sources: VerifiedSource[] }) {
+  if (!sources.length) return null
+  return (
+    <div className="border-t border-slate-200 pt-2">
+      <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Checked against</p>
+      <ul className="text-sm text-slate-700">
+        {sources.map((s) => (
+          <li key={s.document_id}>
+            {s.title} · {formatDate(s.doc_date)}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 export function ChatPage() {
   const { data: me } = useMe()
   const [messages, setMessages] = useState<Message[]>([])
@@ -87,9 +111,11 @@ export function ChatPage() {
   const [status, setStatus] = useState('')
   const [previewDrafts, setPreviewDrafts] = useState(false)
   const [open, setOpen] = useState<Citation | null>(null)
+  const [escalating, setEscalating] = useState<{ messageId?: string; question?: string } | null>(null)
   const abort = useRef<AbortController | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
   const staff = isStaff(me)
+  const canEscalate = !!me && !me.is_guest // guests have no email to answer to
   const workspaceExamples = me?.workspace.example_questions ?? []
   const examples = workspaceExamples.length ? workspaceExamples : DEFAULT_EXAMPLES
 
@@ -101,24 +127,27 @@ export function ChatPage() {
   const update = (id: string, change: (m: AssistantMessage) => AssistantMessage) =>
     setMessages((all) => all.map((m) => (m.id === id && m.role === 'assistant' ? change(m) : m)))
 
-  async function ask(text: string) {
+  async function ask(text: string, { skipVerified = false } = {}) {
     const clean = text.trim()
     if (!clean || busy) return
     if (clean.length > MAX_QUESTION) return
     const answerId = newId()
-    setMessages((all) => [
-      ...all,
-      { id: newId(), role: 'user', text: clean },
-      { id: answerId, role: 'assistant', text: '', streaming: true, citations: [] },
-    ])
-    setQuestion('')
+    const answer: AssistantMessage = { id: answerId, role: 'assistant', asked: clean, text: '', streaming: true, citations: [] }
+    // "Not my question" answers the same question again: no second question bubble.
+    setMessages((all) => [...all, ...(skipVerified ? [] : [{ id: newId(), role: 'user' as const, text: clean }]), answer])
+    if (!skipVerified) setQuestion('')
     setBusy(true)
     setStatus('Answering…')
     const controller = new AbortController()
     abort.current = controller
     let finished = false
     try {
-      const body = { question: clean, conversation_id: conversationId, preview_drafts: staff && previewDrafts }
+      const body = {
+        question: clean,
+        conversation_id: conversationId,
+        preview_drafts: staff && previewDrafts,
+        skip_verified: skipVerified,
+      }
       for await (const event of askStream(body, controller.signal)) {
         if (event.type === 'meta') {
           setConversationId(event.data.conversation_id)
@@ -136,9 +165,11 @@ export function ChatPage() {
           update(answerId, (m) => ({
             ...m,
             text: done.content, // the checked final text replaces the streamed preview
+            messageId: done.message_id,
             citations: done.citations,
             answerType: done.answer_type,
             verifiedQuestion: done.verified?.question ?? null,
+            verifiedSources: done.verified?.sources ?? [],
             streaming: false,
           }))
         } else if (event.type === 'error') {
@@ -147,6 +178,7 @@ export function ChatPage() {
           update(answerId, (m) => ({
             ...m,
             text: err.message,
+            messageId: err.message_id,
             citations: err.citations ?? [],
             answerType: 'error',
             streaming: false,
@@ -182,16 +214,27 @@ export function ChatPage() {
     setStatus('')
   }
   const tooLong = question.trim().length > MAX_QUESTION
+  const notMine = (m: AssistantMessage) => {
+    update(m.id, (x) => ({ ...x, notMine: true }))
+    void ask(m.asked, { skipVerified: true })
+  }
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col">
       <div className="flex items-center justify-between gap-2 px-4 pt-4">
         <h1 className="text-2xl font-bold tracking-tight text-slate-900">Ask</h1>
-        {messages.length > 0 && (
-          <Button variant="secondary" onClick={newChat} disabled={busy}>
-            New chat
-          </Button>
-        )}
+        <div className="flex flex-wrap justify-end gap-2">
+          {canEscalate && (
+            <Button variant="ghost" onClick={() => setEscalating({})}>
+              Ask a coordinator
+            </Button>
+          )}
+          {messages.length > 0 && (
+            <Button variant="secondary" onClick={newChat} disabled={busy}>
+              New chat
+            </Button>
+          )}
+        </div>
       </div>
       <p className="sr-only" role="status">
         {status}
@@ -248,6 +291,27 @@ export function ChatPage() {
                 </p>
               )}
               {!m.streaming && <SourcesList citations={m.citations} onOpen={setOpen} />}
+              {m.answerType === 'verified' && <VerifiedSources sources={m.verifiedSources ?? []} />}
+              {!m.streaming && m.answerType === 'verified' && !m.notMine && (
+                <div>
+                  <Button variant="secondary" onClick={() => notMine(m)} disabled={busy}>
+                    Not my question
+                  </Button>
+                </div>
+              )}
+              {!m.streaming && m.answerType === 'not_found' && canEscalate && m.messageId && (
+                <div className="flex flex-col gap-1 border-t border-slate-200 pt-2">
+                  <p className="text-sm text-slate-600">A coordinator can answer this for you.</p>
+                  <div>
+                    <Button
+                      variant="secondary"
+                      onClick={() => setEscalating({ messageId: m.messageId, question: m.asked })}
+                    >
+                      Ask a coordinator
+                    </Button>
+                  </div>
+                </div>
+              )}
             </article>
           ),
         )}
@@ -295,6 +359,13 @@ export function ChatPage() {
         )}
       </form>
 
+      {escalating && (
+        <EscalateDialog
+          messageId={escalating.messageId}
+          question={escalating.question}
+          onClose={() => setEscalating(null)}
+        />
+      )}
       {open && <SourceViewer citation={open} previewDrafts={staff && previewDrafts} onClose={() => setOpen(null)} />}
     </div>
   )

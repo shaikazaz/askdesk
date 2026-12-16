@@ -105,7 +105,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/app__api__auth__VerifiedOut"
+                  "$ref": "#/components/schemas/VerifiedOut"
                 }
               }
             }
@@ -1743,7 +1743,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/app__api__verified_answers__VerifiedOut"
+                    "$ref": "#/components/schemas/VerifiedAnswerOut"
                   },
                   "title": "Response List Verified Answers Verified Answers Get"
                 }
@@ -1785,7 +1785,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VerifiedDetailOut"
+                  "$ref": "#/components/schemas/VerifiedAnswerDetailOut"
                 }
               }
             }
@@ -1828,7 +1828,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VerifiedDetailOut"
+                  "$ref": "#/components/schemas/VerifiedAnswerDetailOut"
                 }
               }
             }
@@ -1882,7 +1882,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VerifiedDetailOut"
+                  "$ref": "#/components/schemas/VerifiedAnswerDetailOut"
                 }
               }
             }
@@ -1943,7 +1943,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VerifiedDetailOut"
+                  "$ref": "#/components/schemas/VerifiedAnswerDetailOut"
                 }
               }
             }
@@ -2004,7 +2004,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VerifiedDetailOut"
+                  "$ref": "#/components/schemas/VerifiedAnswerDetailOut"
                 }
               }
             }
@@ -2048,7 +2048,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VerifiedDetailOut"
+                  "$ref": "#/components/schemas/VerifiedAnswerDetailOut"
                 }
               }
             }
@@ -3718,7 +3718,7 @@
         ],
         "title": "ValidationError"
       },
-      "VerifiedDetailOut": {
+      "VerifiedAnswerDetailOut": {
         "properties": {
           "id": {
             "type": "string",
@@ -3895,52 +3895,9 @@
           "can_approve",
           "revisions"
         ],
-        "title": "VerifiedDetailOut"
+        "title": "VerifiedAnswerDetailOut"
       },
-      "WorkspaceOut": {
-        "properties": {
-          "slug": {
-            "type": "string",
-            "title": "Slug"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "is_demo": {
-            "type": "boolean",
-            "title": "Is Demo"
-          },
-          "example_questions": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Example Questions",
-            "description": "Shown as tappable examples on the chat page (K1)."
-          }
-        },
-        "type": "object",
-        "required": [
-          "slug",
-          "name",
-          "is_demo"
-        ],
-        "title": "WorkspaceOut"
-      },
-      "app__api__auth__VerifiedOut": {
-        "properties": {
-          "status": {
-            "type": "string",
-            "const": "verified",
-            "title": "Status",
-            "default": "verified"
-          }
-        },
-        "type": "object",
-        "title": "VerifiedOut"
-      },
-      "app__api__verified_answers__VerifiedOut": {
+      "VerifiedAnswerOut": {
         "properties": {
           "id": {
             "type": "string",
@@ -4109,7 +4066,50 @@
           "sources",
           "can_approve"
         ],
+        "title": "VerifiedAnswerOut"
+      },
+      "VerifiedOut": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "verified",
+            "title": "Status",
+            "default": "verified"
+          }
+        },
+        "type": "object",
         "title": "VerifiedOut"
+      },
+      "WorkspaceOut": {
+        "properties": {
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "is_demo": {
+            "type": "boolean",
+            "title": "Is Demo"
+          },
+          "example_questions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Example Questions",
+            "description": "Shown as tappable examples on the chat page (K1)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "slug",
+          "name",
+          "is_demo"
+        ],
+        "title": "WorkspaceOut"
       }
     }
   }

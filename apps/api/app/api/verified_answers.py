@@ -68,7 +68,7 @@ class SourceDocOut(BaseModel):
     )
 
 
-class VerifiedOut(BaseModel):
+class VerifiedAnswerOut(BaseModel):
     id: uuid.UUID
     group_id: uuid.UUID
     revision: int
@@ -98,7 +98,7 @@ class RevisionOut(BaseModel):
     created_at: dt.datetime
 
 
-class VerifiedDetailOut(VerifiedOut):
+class VerifiedAnswerDetailOut(VerifiedAnswerOut):
     revisions: list[RevisionOut]
 
 
@@ -294,7 +294,7 @@ def _can_approve(answer: VerifiedAnswer, current: CurrentUser) -> bool:
 
 async def _outs(
     session: AsyncSession, current: CurrentUser, answers: list[VerifiedAnswer]
-) -> list[VerifiedOut]:
+) -> list[VerifiedAnswerOut]:
     emails = await _emails(
         session,
         {a.proposed_by for a in answers}
@@ -303,7 +303,7 @@ async def _outs(
     )
     sources = await _sources(session, [a.id for a in answers])
     return [
-        VerifiedOut(
+        VerifiedAnswerOut(
             id=a.id,
             group_id=a.group_id,
             revision=a.revision,
@@ -329,7 +329,7 @@ async def _outs(
 
 async def _detail(
     session: AsyncSession, current: CurrentUser, answer: VerifiedAnswer
-) -> VerifiedDetailOut:
+) -> VerifiedAnswerDetailOut:
     await session.refresh(answer)
     (out,) = await _outs(session, current, [answer])
     rows = await session.execute(
@@ -342,7 +342,7 @@ async def _detail(
     )
     revisions = list(rows.scalars())
     emails = await _emails(session, {r.proposed_by for r in revisions})
-    return VerifiedDetailOut(
+    return VerifiedAnswerDetailOut(
         **out.model_dump(),
         revisions=[
             RevisionOut(
@@ -385,7 +385,7 @@ async def _commit(session: AsyncSession) -> None:
 # --- endpoints ----------------------------------------------------------------------------
 
 
-@router.get("", response_model=list[VerifiedOut])
+@router.get("", response_model=list[VerifiedAnswerOut])
 async def list_verified_answers(
     current: StaffDep,
     session: SessionDep,
@@ -393,7 +393,7 @@ async def list_verified_answers(
     kind: Literal["answer", "gap"] | None = None,
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
-) -> list[VerifiedOut]:
+) -> list[VerifiedAnswerOut]:
     """Oldest first. kind=gap is the knowledge-gap list; status=needs_review shows answers
     whose sources changed (SPEC F4)."""
     query = select(VerifiedAnswer).where(VerifiedAnswer.workspace_id == current.workspace_id)
@@ -407,10 +407,10 @@ async def list_verified_answers(
     return await _outs(session, current, list(rows.scalars()))
 
 
-@router.post("", status_code=status.HTTP_201_CREATED, response_model=VerifiedDetailOut)
+@router.post("", status_code=status.HTTP_201_CREATED, response_model=VerifiedAnswerDetailOut)
 async def propose(
     body: ProposeIn, current: StaffDep, session: SessionDep, embedder: EmbedderDep
-) -> VerifiedDetailOut:
+) -> VerifiedAnswerDetailOut:
     """Propose a verified answer (needs another staff member's approval), or record a
     knowledge gap."""
     question = _clean(body.question, QUESTION_MAX, "question")
@@ -458,15 +458,17 @@ async def propose(
     return await _detail(session, current, answer)
 
 
-@router.get("/{answer_id}", response_model=VerifiedDetailOut)
+@router.get("/{answer_id}", response_model=VerifiedAnswerDetailOut)
 async def get_verified_answer(
     answer_id: uuid.UUID, current: StaffDep, session: SessionDep
-) -> VerifiedDetailOut:
+) -> VerifiedAnswerDetailOut:
     return await _detail(session, current, await _get(session, current, answer_id))
 
 
 @router.post(
-    "/{answer_id}/revisions", status_code=status.HTTP_201_CREATED, response_model=VerifiedDetailOut
+    "/{answer_id}/revisions",
+    status_code=status.HTTP_201_CREATED,
+    response_model=VerifiedAnswerDetailOut,
 )
 async def edit(
     answer_id: uuid.UUID,
@@ -474,7 +476,7 @@ async def edit(
     current: StaffDep,
     session: SessionDep,
     embedder: EmbedderDep,
-) -> VerifiedDetailOut:
+) -> VerifiedAnswerDetailOut:
     """Edit = a new revision that needs approval again. Answering a knowledge gap is an
     edit of the gap. A pending proposal of the same answer is replaced by this one."""
     await _get(session, current, answer_id)  # 404 first, before any other check
@@ -562,14 +564,14 @@ async def _sources_for_approval(
     return chosen
 
 
-@router.post("/{answer_id}/approve", response_model=VerifiedDetailOut)
+@router.post("/{answer_id}/approve", response_model=VerifiedAnswerDetailOut)
 async def approve(
     answer_id: uuid.UUID,
     current: StaffDep,
     session: SessionDep,
     embedder: EmbedderDep,
     body: ApproveIn | None = None,
-) -> VerifiedDetailOut:
+) -> VerifiedAnswerDetailOut:
     """Approve (or re-approve after needs_review). Never your own proposal: 403."""
     body = body or ApproveIn()
     answer, group = await _get_locked(session, current, answer_id)
@@ -617,10 +619,10 @@ async def approve(
     return await _detail(session, current, answer)
 
 
-@router.post("/{answer_id}/reject", response_model=VerifiedDetailOut)
+@router.post("/{answer_id}/reject", response_model=VerifiedAnswerDetailOut)
 async def reject(
     answer_id: uuid.UUID, current: StaffDep, session: SessionDep, body: RejectIn | None = None
-) -> VerifiedDetailOut:
+) -> VerifiedAnswerDetailOut:
     """Reject a proposal (or a needs_review answer that should not come back)."""
     reason = _clean(body.reason if body else None, REASON_MAX, "reason", required=False)
     answer, _ = await _get_locked(session, current, answer_id)
@@ -637,10 +639,10 @@ async def reject(
     return await _detail(session, current, answer)
 
 
-@router.post("/{answer_id}/archive", response_model=VerifiedDetailOut)
+@router.post("/{answer_id}/archive", response_model=VerifiedAnswerDetailOut)
 async def archive(
     answer_id: uuid.UUID, current: StaffDep, session: SessionDep
-) -> VerifiedDetailOut:
+) -> VerifiedAnswerDetailOut:
     """Stop serving an answer, or close a knowledge gap."""
     answer, _ = await _get_locked(session, current, answer_id)
     if answer.status == "archived":
