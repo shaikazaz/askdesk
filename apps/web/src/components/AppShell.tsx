@@ -1,0 +1,139 @@
+// Logged-in layout. Phone: a top bar with a Menu button that opens the menu below it.
+// Desktop (md and up): the menu is a fixed sidebar. Escalations, approvals and insights
+// come in Prompts 7 and 8: they are shown, disabled, so staff know they are coming.
+import { useState } from 'react'
+import { NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router'
+import type { Me } from '../api/client'
+import { isAdmin, isStaff, useLogout, useMe } from '../auth/session'
+import { Button, Spinner } from './ui'
+
+type Item = { label: string; to?: string; show: (me: Me) => boolean; soon?: boolean }
+
+export const MENU: Item[] = [
+  { label: 'Ask', to: '/chat', show: () => true },
+  { label: 'Documents', to: '/documents', show: isStaff },
+  { label: 'Escalations', show: isStaff, soon: true },
+  { label: 'Approvals', show: isStaff, soon: true },
+  { label: 'Insights', show: isStaff, soon: true },
+  { label: 'Users', to: '/admin/users', show: isAdmin },
+]
+
+const LINK =
+  'flex min-h-11 items-center rounded-lg px-3 text-base font-medium focus-visible:outline-2 focus-visible:outline-blue-700'
+
+function Menu({ me, onNavigate }: { me: Me; onNavigate: () => void }) {
+  return (
+    <ul className="flex flex-col gap-1">
+      {MENU.filter((item) => item.show(me)).map((item) =>
+        item.soon ? (
+          <li key={item.label}>
+            <span
+              aria-disabled="true"
+              className={`${LINK} cursor-not-allowed justify-between text-slate-400`}
+              title="Coming soon"
+            >
+              {item.label}
+              <span className="text-xs font-normal">Soon</span>
+            </span>
+          </li>
+        ) : (
+          <li key={item.label}>
+            <NavLink
+              to={item.to!}
+              onClick={onNavigate}
+              className={({ isActive }) =>
+                `${LINK} ${isActive ? 'bg-blue-100 text-blue-900' : 'text-slate-700 hover:bg-slate-100'}`
+              }
+            >
+              {item.label}
+            </NavLink>
+          </li>
+        ),
+      )}
+    </ul>
+  )
+}
+
+function formatTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
+export function AppShell({ me }: { me: Me }) {
+  const [open, setOpen] = useState(false)
+  const logout = useLogout()
+  const navigate = useNavigate()
+  const signOut = () => logout.mutate(undefined, { onSettled: () => navigate('/') })
+
+  return (
+    <div className="min-h-dvh md:flex">
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white pt-[env(safe-area-inset-top)] md:hidden">
+        <div className="flex items-center justify-between gap-2 px-3 py-1">
+          <div className="min-w-0">
+            <p className="truncate text-lg font-bold text-blue-900">AskDesk</p>
+            <p className="truncate text-xs text-slate-500">{me.workspace.name}</p>
+          </div>
+          <Button
+            variant="secondary"
+            aria-expanded={open}
+            aria-controls="phone-menu"
+            onClick={() => setOpen((v) => !v)}
+          >
+            Menu
+          </Button>
+        </div>
+        {open && (
+          <nav id="phone-menu" aria-label="Main" className="border-t border-slate-200 px-3 py-2">
+            <Menu me={me} onNavigate={() => setOpen(false)} />
+            <div className="mt-2 border-t border-slate-200 pt-2">
+              <p className="truncate px-3 py-1 text-sm text-slate-500">{me.is_guest ? 'Demo guest' : me.email}</p>
+              <Button variant="ghost" className="w-full justify-start" busy={logout.isPending} onClick={signOut}>
+                {me.is_guest ? 'Leave the demo' : 'Log out'}
+              </Button>
+            </div>
+          </nav>
+        )}
+      </header>
+
+      <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white p-4 md:sticky md:top-0 md:flex md:h-dvh">
+        <p className="text-2xl font-bold text-blue-900">AskDesk</p>
+        <p className="mb-4 truncate text-sm text-slate-500">{me.workspace.name}</p>
+        <nav aria-label="Main" className="flex-1">
+          <Menu me={me} onNavigate={() => undefined} />
+        </nav>
+        <div className="border-t border-slate-200 pt-3">
+          <p className="truncate px-3 pb-1 text-sm text-slate-500">{me.is_guest ? 'Demo guest' : me.email}</p>
+          <Button variant="ghost" className="w-full justify-start" busy={logout.isPending} onClick={signOut}>
+            {me.is_guest ? 'Leave the demo' : 'Log out'}
+          </Button>
+        </div>
+      </aside>
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        {me.is_guest && me.guest_expires_at && (
+          <p className="bg-amber-50 px-4 py-2 text-sm text-amber-900">
+            Demo session: public sample documents only. It ends at {formatTime(me.guest_expires_at)}.
+          </p>
+        )}
+        <main className="flex min-w-0 flex-1 flex-col">
+          <Outlet />
+        </main>
+      </div>
+    </div>
+  )
+}
+
+// Route guard: not logged in -> the start page; wrong role -> the chat page.
+export function RequireAuth({ allow }: { allow?: (me: Me) => boolean }) {
+  const { data: me, isPending, isError } = useMe()
+  const location = useLocation()
+  if (isPending) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center text-slate-500">
+        <Spinner label="Loading" />
+      </div>
+    )
+  }
+  if (isError || !me) return <Navigate to="/" replace state={{ from: location.pathname }} />
+  if (allow && !allow(me)) return <Navigate to="/chat" replace />
+  return <AppShell me={me} />
+}
