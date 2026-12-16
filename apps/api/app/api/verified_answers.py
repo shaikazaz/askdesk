@@ -538,7 +538,9 @@ async def _sources_for_approval(
     current_docs = list(rows.scalars())
     if not current_docs:
         raise AppError(
-            409, "sources_required", "This answer has no source documents left. Pick new ones."
+            409,
+            "sources_required",
+            "This answer has no source documents left. Edit it to pick new ones.",
         )
     chosen: list[Document] = []
     for doc in current_docs:
@@ -556,7 +558,8 @@ async def _sources_for_approval(
                 raise AppError(
                     409,
                     "source_not_published",
-                    f'"{doc.title}" has no published version any more. Pick new sources.',
+                    f'"{doc.title}" has no published version any more. Edit the answer to '
+                    "pick new sources.",
                 )
             doc = newer
         if doc not in chosen:
