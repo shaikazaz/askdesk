@@ -356,3 +356,19 @@
 **Interview Qs:**
 1. *Why check the privacy rule twice?* The filter decides which providers are tried; the guard sits next to the actual call. If someone later changes the filter or adds a new code path, the guard still blocks the call, and a test proves it by bypassing the filter.
 2. *Why not retry a stream that failed halfway?* The student has already seen half an answer. Starting again with another model could give a different answer glued onto the first half, so we stop and show a clear error instead.
+
+## P5 D2: Hybrid search (SPEC D2) and D1 canaries (search level)
+**Why:** vectors find answers that use different words ("fee refund" vs "money back"); keywords find exact terms (course codes, names, dates) that embeddings blur. Together they miss less.
+**How it works:**
+- Vector list: top 40 chunks by cosine distance to the question's bge-m3 vector (pgvector HNSW). `SET LOCAL hnsw.iterative_scan = strict_order` and `hnsw.ef_search = 100`: an HNSW scan with a WHERE filter could otherwise stop before it finds 40 allowed chunks.
+- Keyword list: top 40 by `ts_rank_cd` where `tsv @@ websearch_to_tsquery('english', question)` (GIN index). Websearch syntax works ("quoted phrase", `or`, `-word`); words are joined with AND, so a keyword hit is a strong signal.
+- Reciprocal Rank Fusion: each chunk scores `1/(60 + rank)` per list it is in; the sum decides the top 8. Ties keep vector order.
+- Both lists are built on `permissions.visible_chunks()`, the one permission filter.
+- `SearchResult.is_weak(min_similarity)`: nothing found, or no keyword hit and the best cosine similarity under `SEARCH_MIN_SIMILARITY` → the answer step will not call the LLM (E3).
+- If the embedding service is down, the question vector is None and search runs on keywords only.
+**D1 canaries:** a draft, a staff-only document and a replaced version each hold a secret word, in a private workspace and in the demo workspace. Members and guests search for the words (exact, all at once, OR syntax, a close paraphrase; hybrid and keyword-only; draft preview on and off): 0 leaks. Control tests prove the search really runs (the public canary is found; staff find the staff-only one).
+**Files:** `app/services/search.py` (`hybrid_search`, `rrf_merge`, `SearchResult.is_weak`), `tests/search_helpers.py`.
+**Tests:** `test_search.py` (22: RRF math, top-N, tie order, weak rule, websearch syntax, odd input like `'; DROP TABLE`, limits from settings, keyword-only fallback, draft preview for staff only, other workspace), `test_canaries.py` (25).
+**Interview Qs:**
+1. *Why RRF instead of adding the two scores?* Cosine similarity and ts_rank are on different scales. RRF only uses ranks, so no tuning of weights is needed, and k=60 stops one list's top result from dominating.
+2. *What goes wrong with HNSW plus a WHERE filter?* The index returns its best `ef_search` candidates and the filter runs afterwards, so you can get fewer rows than the LIMIT. pgvector 0.8+ iterative scans keep searching until the LIMIT is filled.
