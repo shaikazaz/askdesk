@@ -43,6 +43,11 @@ def test_rrf_keeps_top_n_only():
     assert [h.chunk.id for h in hits] == list("abcdefgh")
 
 
+def test_rrf_without_top_n_keeps_everything():
+    hits = rrf_merge(vec(*"abcdefghij"), [], k=60, top_n=None)
+    assert [h.chunk.id for h in hits] == list("abcdefghij")
+
+
 def test_rrf_ties_prefer_the_vector_list():
     hits = rrf_merge(vec("v"), kw("k"), k=60, top_n=8)
     assert [h.chunk.id for h in hits] == ["v", "k"]
@@ -129,6 +134,8 @@ async def test_limits_come_from_settings(db_session, settings):
     )
     full = await search(db_session, settings, workspace, "DBMS exam rule")
     assert len(full.hits) == 8  # top 8
+    assert len(full.candidates) == 12  # every fused hit, for the per-document cap
+    assert full.hits == full.candidates[:8]
     small = settings.model_copy(update={"SEARCH_VECTOR_TOP_K": 3, "SEARCH_KEYWORD_TOP_K": 2})
     limited = await search(db_session, small, workspace, "DBMS exam rule")
     assert (limited.vector_count, limited.keyword_count) == (3, 2)

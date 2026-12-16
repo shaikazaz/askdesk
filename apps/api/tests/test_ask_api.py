@@ -418,3 +418,36 @@ async def test_answer_markers_after_the_full_stop_are_tidied(app, db_client, mem
     _, events = await ask(db_client, "When is the DBMS exam?")
     assert last(events)["content"] == "The DBMS exam is on 12 November 2025 [S1]."
     assert last(events)["checks"] == {"dropped_uncited": 0, "dropped_ungrounded": 0}
+
+
+# --- context: at most 2 chunks per document (owner, 2026-12-16) ----------------------------
+
+
+async def test_one_long_document_cannot_crowd_out_a_circular(
+    app, db_client, db_session, ws, member
+):
+    """Q4 of the owner's run: the AY 2025-26 calendar took 5 of 8 places."""
+    rows = [f"Last teaching day row {i}: DBMS exam calendar entry {i}." for i in range(1, 9)]
+    await make_doc_with_chunks(db_session, ws, rows, title="Academic Calendar AY 2025-26")
+    await make_doc_with_chunks(
+        db_session,
+        ws,
+        ["Circular 10: the last teaching day is now 02 December 2026."],
+        title="Circular 10",
+    )
+    llm = use_llm(app, "The last teaching day is 02 December 2026 [S1].")
+    await ask(db_client, "What is the last teaching day of the DBMS exam calendar?")
+    prompt = all_prompt_text(llm)
+    assert prompt.count("Academic Calendar AY 2025-26 ·") == 2
+    assert "Circular 10 ·" in prompt
+    sources = llm.calls[0][1]["content"]
+    assert 3 <= sum(line.startswith("[S") for line in sources.splitlines()) <= 8
+
+
+async def test_the_cap_comes_from_settings(app, db_client, db_session, ws, member):
+    rows = [f"Last teaching day row {i}: DBMS exam calendar entry {i}." for i in range(1, 9)]
+    await make_doc_with_chunks(db_session, ws, rows, title="Academic Calendar AY 2025-26")
+    app.state.settings = app.state.settings.model_copy(update={"CONTEXT_MAX_CHUNKS_PER_DOC": 4})
+    llm = use_llm(app, "Row 1 [S1].")
+    await ask(db_client, "What is the last teaching day of the DBMS exam calendar?")
+    assert all_prompt_text(llm).count("Academic Calendar AY 2025-26 ·") == 4

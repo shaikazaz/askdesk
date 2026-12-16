@@ -10,12 +10,19 @@ from app.services.search import SearchHit
 
 
 def hit(
-    content, *, title="Exam rules", day=dt.date(2025, 7, 16), page=1, section=None, is_ocr=False
+    content,
+    *,
+    title="Exam rules",
+    day=dt.date(2025, 7, 16),
+    page=1,
+    section=None,
+    is_ocr=False,
+    doc=None,
 ) -> SearchHit:
     chunk = SimpleNamespace(
         id=uuid.uuid4(), content=content, page=page, section=section, is_ocr=is_ocr
     )
-    doc = SimpleNamespace(id=uuid.uuid4(), title=title, doc_date=day)
+    doc = doc or SimpleNamespace(id=uuid.uuid4(), title=title, doc_date=day)
     return SearchHit(
         chunk=chunk, document=doc, score=1.0, vector_rank=1, keyword_rank=None, similarity=0.9
     )
@@ -101,3 +108,62 @@ def test_citation_is_json_safe_and_has_no_chunk_text():
     assert cite["doc_date"] == "2025-07-16" and cite["page"] == 1
     assert "content" not in cite
     assert all(isinstance(v, str | int | bool | type(None)) for v in cite.values())
+
+
+# --- at most N chunks per document (owner, 2026-12-16) -------------------------------------
+
+
+def doc(title):
+    return SimpleNamespace(id=uuid.uuid4(), title=title, doc_date=dt.date(2025, 10, 14))
+
+
+def test_one_document_keeps_only_its_best_chunks():
+    """Q4: the AY 2025-26 calendar had 5 of 8 sources; now it keeps its 2 best ones."""
+    calendar, circular = doc("Academic Calendar AY 2025-26"), doc("Circular 10")
+    hits = [hit(f"Calendar row {i}.", doc=calendar, page=i) for i in range(1, 6)]
+    hits.insert(2, hit("Last teaching day is 02 December 2026.", doc=circular))
+    ctx = build_context(hits, max_per_document=2)
+    assert [s.content for s in ctx.sources] == [
+        "Calendar row 1.",
+        "Calendar row 2.",
+        "Last teaching day is 02 December 2026.",
+    ]
+    assert [s.n for s in ctx.sources] == [1, 2, 3]  # numbers have no gaps
+
+
+def test_freed_places_go_to_the_next_documents():
+    long_doc = doc("Long policy")
+    hits = [hit(f"Policy part {i}.", doc=long_doc) for i in range(6)]
+    hits += [hit(f"Circular {i} fact.", doc=doc(f"Circular {i}")) for i in range(4)]
+    ctx = build_context(hits, max_sources=4, max_per_document=2)
+    assert [s.content for s in ctx.sources] == [
+        "Policy part 0.",
+        "Policy part 1.",
+        "Circular 0 fact.",
+        "Circular 1 fact.",
+    ]
+
+
+def test_skipped_duplicates_and_oversized_chunks_do_not_use_the_documents_places():
+    policy = doc("Policy")
+    big = "word " * 400
+    hits = [
+        hit("Rule one.", doc=policy),
+        hit("Rule one.", doc=policy),  # duplicate: skipped, not counted
+        hit(big, doc=policy),  # too big for the budget: skipped, not counted
+        hit("Rule two.", doc=policy),
+        hit("Rule three.", doc=policy),
+    ]
+    ctx = build_context(hits, budget=100, max_per_document=2)
+    assert [s.content for s in ctx.sources] == ["Rule one.", "Rule two."]
+
+
+def test_max_sources_stops_the_list():
+    hits = [hit(f"Fact {i}.") for i in range(10)]
+    assert len(build_context(hits, max_sources=8).sources) == 8
+
+
+def test_no_limits_by_default():
+    same = doc("Policy")
+    hits = [hit(f"Rule {i}.", doc=same) for i in range(5)]
+    assert len(build_context(hits).sources) == 5

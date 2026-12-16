@@ -72,6 +72,10 @@ class Settings(BaseSettings):
     SEARCH_MIN_SIMILARITY: float = Field(default=0.50, ge=0, le=1)
     HNSW_EF_SEARCH: int = 100
     CONTEXT_TOKEN_BUDGET: int = 6000
+    # At most this many chunks of one document in the answer context (owner, 2026-12-16):
+    # one long document (the AY 2025-26 calendar had 5 of 8 sources in Q4) must not crowd
+    # out short circulars. The freed places go to the next documents in the ranking.
+    CONTEXT_MAX_CHUNKS_PER_DOC: int = Field(default=2, ge=1)
     # Which app/prompts/answer_v<N>.txt answers use (SPEC E2); saved with every answer.
     ANSWER_PROMPT_VERSION: str = Field(default="answer-v2", pattern=r"^answer-v\d+$")
     REWRITE_HISTORY_MESSAGES: int = 6  # earlier messages shown to the follow-up rewrite

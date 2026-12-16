@@ -4,6 +4,9 @@
   sits inside an already chosen chunk is skipped.
 - Keeps to a token budget (6000 by default): label + text of every source must fit.
   A source that does not fit is skipped and smaller ones after it may still fit.
+- At most `max_per_document` chunks of one document (the best-ranked ones), and at most
+  `max_sources` sources: given the whole ranked candidate list, a long document can't
+  crowd out short circulars (owner, 2026-12-16).
 - Labels each source "[S1] Title · YYYY-MM-DD · page 3" (section when there is no page),
   with "(scanned text, may contain small errors)" for OCR text (chunks.is_ocr).
 - Source text is data: tags that could close the <sources> block and [S#]-like markers
@@ -88,14 +91,28 @@ def _key(text: str) -> str:
     return _NORMALIZE.sub(" ", text.lower()).strip()
 
 
-def build_context(hits: Sequence[SearchHit], *, budget: int = 6000) -> Context:
+def build_context(
+    hits: Sequence[SearchHit],
+    *,
+    budget: int = 6000,
+    max_sources: int | None = None,
+    max_per_document: int | None = None,
+) -> Context:
+    """hits: best first. None = no limit."""
     chosen: list[Source] = []
     keys: list[str] = []
+    per_document: dict = {}
     used = 0
     for hit in hits:
+        if max_sources is not None and len(chosen) >= max_sources:
+            break
         key = _key(hit.chunk.content)
         if not key or any(key == k or key in k for k in keys):
             continue  # duplicate (or part of a source we already have)
+        if max_per_document is not None and (
+            per_document.get(hit.document.id, 0) >= max_per_document
+        ):
+            continue  # this document already has its best chunks in the context
         n = len(chosen) + 1
         doc_date = hit.document.doc_date.isoformat() if hit.document.doc_date else None
         label = make_label(
@@ -112,6 +129,7 @@ def build_context(hits: Sequence[SearchHit], *, budget: int = 6000) -> Context:
             continue
         used += cost
         keys.append(key)
+        per_document[hit.document.id] = per_document.get(hit.document.id, 0) + 1
         chosen.append(
             Source(
                 n=n,

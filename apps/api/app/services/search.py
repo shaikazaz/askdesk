@@ -6,11 +6,13 @@
 - Keyword: Postgres full-text search, websearch_to_tsquery('english', question) on the
   generated chunks.tsv column (GIN index), ranked by ts_rank_cd.
 - Reciprocal Rank Fusion: score = sum of 1 / (k + rank) over the lists a chunk is in.
+  `hits` is the top 8; `candidates` is the whole fused list, so the context builder can
+  skip extra chunks of one document and still fill 8 places (CONTEXT_MAX_CHUNKS_PER_DOC).
 Both lists come from permissions.visible_chunks(): the one permission filter (SPEC D1).
 """
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from sqlalchemy import func, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,6 +38,7 @@ class SearchResult:
     vector_count: int
     keyword_count: int
     best_similarity: float | None
+    candidates: list[SearchHit] = field(default_factory=list)  # all fused hits, best first
 
     def is_weak(self, min_similarity: float) -> bool:
         """Weak = nothing found, or no keyword match and no close vector match (SPEC E3)."""
@@ -90,8 +93,9 @@ def rrf_merge(
     keyword: list[tuple[Chunk, Document]],
     *,
     k: int,
-    top_n: int,
+    top_n: int | None,
 ) -> list[SearchHit]:
+    """top_n=None: every fused hit."""
     found: dict = {}
     for rank, (chunk, doc, similarity) in enumerate(vector, start=1):
         found[chunk.id] = {
@@ -153,9 +157,10 @@ async def hybrid_search(
         limit=settings.SEARCH_KEYWORD_TOP_K,
         preview_drafts=preview_drafts,
     )
-    hits = rrf_merge(vector, keyword, k=settings.SEARCH_RRF_K, top_n=settings.SEARCH_TOP_N)
+    fused = rrf_merge(vector, keyword, k=settings.SEARCH_RRF_K, top_n=None)
     return SearchResult(
-        hits=hits,
+        hits=fused[: settings.SEARCH_TOP_N],
+        candidates=fused,
         vector_count=len(vector),
         keyword_count=len(keyword),
         best_similarity=max((s for _, _, s in vector), default=None),

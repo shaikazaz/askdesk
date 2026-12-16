@@ -251,7 +251,12 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     result = await hybrid_search(
         ctx.session, ctx.viewer, standalone, vector, settings=s, preview_drafts=ctx.preview_drafts
     )
-    context = build_context(result.hits, budget=s.CONTEXT_TOKEN_BUDGET)
+    context = build_context(
+        result.candidates,
+        budget=s.CONTEXT_TOKEN_BUDGET,
+        max_sources=s.SEARCH_TOP_N,
+        max_per_document=s.CONTEXT_MAX_CHUNKS_PER_DOC,
+    )
     if result.is_weak(s.SEARCH_MIN_SIMILARITY) or not context.sources:
         log.info(
             "weak_search",
