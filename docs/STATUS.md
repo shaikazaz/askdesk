@@ -4,7 +4,8 @@
 Prompt 8A (smart search, SPEC D5-D13): in progress.
 - [x] 8A.0 Eval sets written by Claude: evals/dev_questions.jsonl (68, demo) and private/eval/pilot_questions.jsonl (96, real documents; never committed), 12 categories incl. the owner's 3 university-name failures. Runner `python -m app.evals.run` (retrieval: hit@5, MRR, blocked; answers through Groq with rule grading) + `app.evals.compare`. Baseline saved (evals/reports/, private/eval/reports/).
 - [x] 8A.1 D5 keyword OR fallback (half the words, Hinglish filler dropped, gate only): pilot blocked 9 → 3, ranking unchanged
-- [ ] D7 typo matching · D8 glossary · D10 relative dates · D9 table rows + reprocess in place · D13 catalog · D6 query rewrite · D12 clarify + closest documents · D11 language · threshold re-tune
+- [x] 8A.2 D7 typo matching (pg_trgm vocabulary of member-visible words, migration 0005, `python -m app.rebuild_vocabulary`): pilot blocked 3 → 1, ranking unchanged
+- [ ] D8 glossary · D10 relative dates · D9 table rows + reprocess in place · D13 catalog · D6 query rewrite · D12 clarify + closest documents · D11 language · threshold re-tune
 - [ ] HUMAN: before/after table + 10-answer spot-check
 
 ## Prompt 7

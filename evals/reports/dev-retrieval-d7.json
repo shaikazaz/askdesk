@@ -1,8 +1,8 @@
 {
  "set": "dev",
  "mode": "retrieval",
- "label": "d5b",
- "created": "2026-12-16T16:32:53+00:00",
+ "label": "d7",
+ "created": "2026-12-16T16:44:01+00:00",
  "options": {},
  "sample_per_category": null,
  "summary": {
@@ -44,7 +44,7 @@
    "scored": 6,
    "hit@5": 100.0,
    "doc_hit@5": 100.0,
-   "mrr": 0.889,
+   "mrr": 1.0,
    "blocked": 0,
    "answerable": 6,
    "offtopic_blocked": "0/0",
@@ -99,7 +99,7 @@
    "scored": 3,
    "hit@5": 100.0,
    "doc_hit@5": 100.0,
-   "mrr": 0.833,
+   "mrr": 1.0,
    "blocked": 0,
    "answerable": 3,
    "offtopic_blocked": "0/0",
@@ -143,7 +143,7 @@
    "scored": 57,
    "hit@5": 100.0,
    "doc_hit@5": 100.0,
-   "mrr": 0.971,
+   "mrr": 0.991,
    "blocked": 7,
    "answerable": 57,
    "offtopic_blocked": "2/2",
@@ -405,7 +405,7 @@
      "page": 1
     },
     {
-     "title": "Fee Payment: Questions and Answers",
+     "title": "Examination Rules 2026 (Revised)",
      "page": 1
     }
    ]
@@ -537,10 +537,6 @@
    ],
    "top": [
     {
-     "title": "Fee Payment: Questions and Answers",
-     "page": 1
-    },
-    {
      "title": "Library Rules",
      "page": 1
     },
@@ -554,6 +550,10 @@
     },
     {
      "title": "Examination Rules 2026 (Revised)",
+     "page": 1
+    },
+    {
+     "title": "Library Rules",
      "page": 1
     }
    ]
@@ -681,7 +681,8 @@
    "doc_rank": 1,
    "catalog_hit": false,
    "queries": [
-    "libary closing time"
+    "libary closing time",
+    "library closing time"
    ],
    "top": [
     {
@@ -718,7 +719,8 @@
    "doc_rank": 1,
    "catalog_hit": false,
    "queries": [
-    "suplementary exam fees how much"
+    "suplementary exam fees how much",
+    "supplementary exam fees how much"
    ],
    "top": [
     {
@@ -755,7 +757,8 @@
    "doc_rank": 1,
    "catalog_hit": false,
    "queries": [
-    "revalution last date after results"
+    "revalution last date after results",
+    "revaluation last date after results"
    ],
    "top": [
     {
@@ -792,7 +795,8 @@
    "doc_rank": 1,
    "catalog_hit": false,
    "queries": [
-    "is college closed on gandhi jayanthi"
+    "is college closed on gandhi jayanthi",
+    "is college closed on gandhi jayanti"
    ],
    "top": [
     {
@@ -829,7 +833,8 @@
    "doc_rank": 1,
    "catalog_hit": false,
    "queries": [
-    "fine for lost book in libraray"
+    "fine for lost book in libraray",
+    "fine for lost book in library"
    ],
    "top": [
     {
@@ -866,7 +871,8 @@
    "doc_rank": 1,
    "catalog_hit": false,
    "queries": [
-    "can i pay fees in two instalmnts"
+    "can i pay fees in two instalmnts",
+    "can i pay fees in two instalments"
    ],
    "top": [
     {
@@ -882,8 +888,8 @@
      "page": 1
     },
     {
-     "title": "Examination Rules 2026 (Revised)",
-     "page": 2
+     "title": "Fee Payment: Questions and Answers",
+     "page": 1
     },
     {
      "title": "Fee Payment: Questions and Answers",
@@ -903,7 +909,8 @@
    "doc_rank": 1,
    "catalog_hit": false,
    "queries": [
-    "mobile phone alowed in examm hall?"
+    "mobile phone alowed in examm hall?",
+    "mobile phone allowed in exam hall?"
    ],
    "top": [
     {
@@ -1343,23 +1350,19 @@
    "answerable": true,
    "weak_expected": false,
    "weak": false,
-   "rank": 3,
-   "doc_rank": 2,
+   "rank": 1,
+   "doc_rank": 1,
    "catalog_hit": false,
    "queries": [
     "rules for late comers"
    ],
    "top": [
     {
-     "title": "Library Rules",
+     "title": "Examination Rules 2026 (Revised)",
      "page": 1
     },
     {
-     "title": "Examination Rules 2026 (Revised)",
-     "page": 2
-    },
-    {
-     "title": "Examination Rules 2026 (Revised)",
+     "title": "Library Rules",
      "page": 1
     },
     {
@@ -1369,6 +1372,10 @@
     {
      "title": "Library Rules",
      "page": 1
+    },
+    {
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 2
     }
    ]
   },
@@ -1393,15 +1400,15 @@
     },
     {
      "title": "Examination Rules 2026 (Revised)",
-     "page": 2
-    },
-    {
-     "title": "Examination Rules 2026 (Revised)",
      "page": 1
     },
     {
      "title": "Fee Payment: Questions and Answers",
      "page": 1
+    },
+    {
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 2
     },
     {
      "title": "Examination Rules 2026 (Revised)",
@@ -1437,12 +1444,12 @@
      "page": 1
     },
     {
-     "title": "Fee Payment: Questions and Answers",
-     "page": 1
-    },
-    {
      "title": "Examination Rules 2026 (Revised)",
      "page": 2
+    },
+    {
+     "title": "Fee Payment: Questions and Answers",
+     "page": 1
     }
    ]
   },
@@ -1507,12 +1514,12 @@
      "page": 1
     },
     {
-     "title": "Fee Payment: Questions and Answers",
-     "page": 1
-    },
-    {
      "title": "Examination Rules 2026 (Revised)",
      "page": 2
+    },
+    {
+     "title": "Fee Payment: Questions and Answers",
+     "page": 1
     },
     {
      "title": "Fee Payment: Questions and Answers",
@@ -1688,19 +1695,19 @@
      "page": 1
     },
     {
+     "title": "Fee Payment: Questions and Answers",
+     "page": 1
+    },
+    {
      "title": "Library Rules",
      "page": 1
     },
     {
      "title": "Examination Rules 2026 (Revised)",
-     "page": 2
-    },
-    {
-     "title": "Fee Payment: Questions and Answers",
      "page": 1
     },
     {
-     "title": "Examination Rules 2026 (Revised)",
+     "title": "Fee Payment: Questions and Answers",
      "page": 1
     }
    ]
@@ -1762,19 +1769,19 @@
      "page": 1
     },
     {
+     "title": "Library Rules",
+     "page": 1
+    },
+    {
+     "title": "Library Rules",
+     "page": 1
+    },
+    {
+     "title": "Library Rules",
+     "page": 1
+    },
+    {
      "title": "Holiday List 2026",
-     "page": 1
-    },
-    {
-     "title": "Library Rules",
-     "page": 1
-    },
-    {
-     "title": "Library Rules",
-     "page": 1
-    },
-    {
-     "title": "Library Rules",
      "page": 1
     }
    ]
@@ -1869,6 +1876,10 @@
    ],
    "top": [
     {
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 1
+    },
+    {
      "title": "Fee Payment: Questions and Answers",
      "page": 1
     },
@@ -1881,12 +1892,8 @@
      "page": 1
     },
     {
-     "title": "Holiday List 2026",
-     "page": 1
-    },
-    {
      "title": "Examination Rules 2026 (Revised)",
-     "page": 1
+     "page": 2
     }
    ]
   },
@@ -1914,12 +1921,12 @@
      "page": 1
     },
     {
-     "title": "Library Rules",
-     "page": 1
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 2
     },
     {
-     "title": "Fee Payment: Questions and Answers",
-     "page": 1
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 2
     },
     {
      "title": "Examination Rules 2026 (Revised)",
@@ -2022,15 +2029,15 @@
     },
     {
      "title": "Examination Rules 2026 (Revised)",
-     "page": 2
+     "page": 1
+    },
+    {
+     "title": "Fee Payment: Questions and Answers",
+     "page": 1
     },
     {
      "title": "Library Rules",
      "page": 1
-    },
-    {
-     "title": "Examination Rules 2026 (Revised)",
-     "page": 2
     },
     {
      "title": "Examination Rules 2026 (Revised)",
@@ -2157,7 +2164,7 @@
    "answerable": true,
    "weak_expected": false,
    "weak": false,
-   "rank": 2,
+   "rank": 1,
    "doc_rank": 1,
    "catalog_hit": false,
    "queries": [
@@ -2166,11 +2173,11 @@
    "top": [
     {
      "title": "Examination Rules 2026 (Revised)",
-     "page": 2
+     "page": 1
     },
     {
      "title": "Examination Rules 2026 (Revised)",
-     "page": 1
+     "page": 2
     },
     {
      "title": "Fee Payment: Questions and Answers",
@@ -2498,6 +2505,10 @@
    ],
    "top": [
     {
+     "title": "Library Rules",
+     "page": 1
+    },
+    {
      "title": "Holiday List 2026",
      "page": 1
     },
@@ -2506,15 +2517,11 @@
      "page": 1
     },
     {
+     "title": "Library Rules",
+     "page": 1
+    },
+    {
      "title": "Fee Payment: Questions and Answers",
-     "page": 1
-    },
-    {
-     "title": "Library Rules",
-     "page": 1
-    },
-    {
-     "title": "Library Rules",
      "page": 1
     }
    ]

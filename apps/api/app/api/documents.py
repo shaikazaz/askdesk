@@ -32,6 +32,7 @@ from app.services.document_states import change_status
 from app.services.files import CheckedFile, FileRejected, check_upload
 from app.services.ingest_queue import IngestQueue, get_ingest_queue
 from app.services.storage import Storage, get_storage
+from app.services.vocabulary import refresh_vocabulary
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 log = get_logger("app.api.documents")
@@ -391,8 +392,12 @@ async def update_document(
         doc.title = body.title.strip()
     if "doc_date" in fields:
         doc.doc_date = body.doc_date
+    visibility_changed = body.visibility is not None and body.visibility != doc.visibility
     if body.visibility is not None:
         doc.visibility = body.visibility
+    if visibility_changed and doc.status == "published":
+        await session.flush()
+        await refresh_vocabulary(session, current.workspace_id)  # SPEC D7
     requeue = header_changed and doc.status == "draft"
     if requeue:
         change_status(doc, "processing")
@@ -482,6 +487,8 @@ async def unpublish_document(
             "verified_answers_needing_review": needs_review,
         },
     )
+    await session.flush()
+    await refresh_vocabulary(session, current.workspace_id)  # SPEC D7
     await session.commit()
     await session.refresh(doc)
     return _out(doc)
@@ -511,7 +518,11 @@ async def delete_document(
         },
     )
     key = doc.storage_key
+    was_published = doc.status == "published"
     await session.delete(doc)
+    if was_published:
+        await session.flush()
+        await refresh_vocabulary(session, current.workspace_id)  # SPEC D7
     await session.commit()
     try:
         await asyncio.to_thread(storage.delete, key)

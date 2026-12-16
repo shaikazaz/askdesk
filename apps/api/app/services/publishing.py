@@ -15,6 +15,7 @@ from app.core.security import utcnow
 from app.models import Document, VerifiedAnswer, VerifiedAnswerSource
 from app.services import audit
 from app.services.document_states import InvalidStatusChange, change_status
+from app.services.vocabulary import refresh_vocabulary
 
 NOT_FOUND = "Document not found."
 REVIEW_STATUSES = ("approved", "proposed")  # verified answers that must be checked again
@@ -130,4 +131,6 @@ async def publish(
             "replaces": str(old.id) if old else None,
         },
     )
+    await session.flush()
+    await refresh_vocabulary(session, workspace_id)  # SPEC D7: new words, old ones gone
     return doc

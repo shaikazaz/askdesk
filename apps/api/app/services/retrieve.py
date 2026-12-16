@@ -18,7 +18,8 @@ from app.core.config import Settings
 from app.core.logging import get_logger
 from app.providers.base import Embedder, EmbeddingError
 from app.services.permissions import Viewer
-from app.services.search import SearchResult, hybrid_search
+from app.services.search import SearchResult, hybrid_search, merge_results
+from app.services.vocabulary import correct_typos
 
 log = get_logger("app.services.retrieve")
 
@@ -28,6 +29,7 @@ class Retrieval:
     result: SearchResult
     weak: bool  # too weak to call the LLM (SPEC E3)
     queries: list[str] = field(default_factory=list)  # the texts that were searched
+    corrections: dict[str, str] = field(default_factory=dict)  # D7: wrong -> right
 
 
 async def embed_one(embedder: Embedder, text: str) -> list[float] | None:
@@ -37,6 +39,22 @@ async def embed_one(embedder: Embedder, text: str) -> list[float] | None:
     except EmbeddingError as exc:  # search still runs on keywords
         log.warning("question_embedding_failed", error=str(exc))
         return None
+
+
+async def embed_many(embedder: Embedder, texts: list[str]) -> list[list[float] | None]:
+    if not texts:
+        return []
+    try:
+        return list(await embedder.embed(texts))
+    except EmbeddingError as exc:
+        log.warning("question_embedding_failed", error=str(exc))
+        return [None] * len(texts)
+
+
+def _is_weak(result: SearchResult, settings: Settings) -> bool:
+    return result.is_weak(
+        settings.SEARCH_MIN_SIMILARITY, any_min_similarity=settings.SEARCH_MIN_SIMILARITY_ANY
+    )
 
 
 async def retrieve(
@@ -50,17 +68,36 @@ async def retrieve(
     today: dt.date | None = None,
     preview_drafts: bool = False,
 ) -> Retrieval:
-    """vector: the question's embedding if the caller already has it (None: embed here)."""
+    """vector: the question's embedding if the caller already has it (None: embed here).
+
+    Searches the question as typed, plus a typo-corrected copy (D7). The rankings are
+    merged with RRF; the question is weak only if every search is weak."""
+    queries = [question]
+    corrections: dict[str, str] = {}
+    if settings.TYPO_CORRECTION:
+        fix = await correct_typos(
+            session,
+            viewer.workspace_id,
+            question,
+            min_similarity=settings.TYPO_MIN_SIMILARITY,
+        )
+        if fix.corrections:
+            queries.append(fix.text)
+            corrections = fix.corrections
     if vector is None:
-        vector = await embed_one(embedder, question)
-    result = await hybrid_search(
-        session, viewer, question, vector, settings=settings, preview_drafts=preview_drafts
-    )
+        vectors = await embed_many(embedder, queries)
+    else:
+        vectors = [list(vector), *await embed_many(embedder, queries[1:])]
+    results = [
+        await hybrid_search(session, viewer, q, v, settings=settings, preview_drafts=preview_drafts)
+        for q, v in zip(queries, vectors, strict=True)
+    ]
+    merged = merge_results(results, k=settings.SEARCH_RRF_K, top_n=settings.SEARCH_TOP_N)
+    if corrections:
+        log.info("typos_corrected", count=len(corrections))
     return Retrieval(
-        result=result,
-        weak=result.is_weak(
-            settings.SEARCH_MIN_SIMILARITY,
-            any_min_similarity=settings.SEARCH_MIN_SIMILARITY_ANY,
-        ),
-        queries=[question],
+        result=merged,
+        weak=all(_is_weak(r, settings) for r in results),
+        queries=queries,
+        corrections=corrections,
     )

@@ -24,6 +24,7 @@ EXPECTED_TABLES = {
     "email_tokens",
     "documents",
     "chunks",
+    "search_terms",
     "conversations",
     "messages",
     "feedback",

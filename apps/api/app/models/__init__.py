@@ -4,6 +4,7 @@ from app.db.base import Base
 from app.models.audit import AuditLog
 from app.models.chat import Conversation, Escalation, Feedback, Message
 from app.models.document import Chunk, Document
+from app.models.search import SearchTerm
 from app.models.user import EmailToken, RefreshToken, User
 from app.models.verified import VerifiedAnswer, VerifiedAnswerSource
 from app.models.workspace import FeatureFlag, Workspace
@@ -20,6 +21,7 @@ __all__ = [
     "Feedback",
     "Message",
     "RefreshToken",
+    "SearchTerm",
     "User",
     "VerifiedAnswer",
     "VerifiedAnswerSource",

@@ -15,7 +15,7 @@ Both lists come from permissions.visible_chunks(): the one permission filter (SP
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from sqlalchemy import case, func, literal, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -238,4 +238,34 @@ async def hybrid_search(
         keyword_count=len(keyword),
         best_similarity=max((s for _, _, s in vector), default=None),
         keyword_mode=mode,
+    )
+
+
+def merge_results(results: list[SearchResult], *, k: int, top_n: int) -> SearchResult:
+    """One ranking from several searches of the same question (the original, a typo-fixed
+    one, rewrites: SPEC D6, D7): RRF over each search's fused list. A chunk keeps its best
+    similarity; counts are summed, the best keyword mode wins."""
+    if len(results) == 1:
+        return results[0]
+    found: dict = {}
+    for result in results:
+        for rank, hit in enumerate(result.candidates, start=1):
+            entry = found.setdefault(hit.chunk.id, {"hit": hit, "score": 0.0, "best": rank})
+            entry["score"] += 1 / (k + rank)
+            entry["best"] = min(entry["best"], rank)
+            if hit.similarity is not None and (
+                entry["hit"].similarity is None or hit.similarity > entry["hit"].similarity
+            ):
+                entry["hit"] = replace(entry["hit"], similarity=hit.similarity)
+    ordered = sorted(found.values(), key=lambda e: (-e["score"], e["best"]))
+    fused = [replace(e["hit"], score=e["score"]) for e in ordered]
+    modes = {r.keyword_mode for r in results}
+    sims = [r.best_similarity for r in results if r.best_similarity is not None]
+    return SearchResult(
+        hits=fused[:top_n],
+        candidates=fused,
+        vector_count=max(r.vector_count for r in results),
+        keyword_count=sum(r.keyword_count for r in results),
+        best_similarity=max(sims) if sims else None,
+        keyword_mode="all" if "all" in modes else ("any" if "any" in modes else None),
     )
