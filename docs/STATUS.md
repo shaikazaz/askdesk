@@ -7,7 +7,8 @@ Prompt 8A (smart search, SPEC D5-D13): in progress.
 - [x] 8A.2 D7 typo matching (pg_trgm vocabulary of member-visible words, migration 0005, `python -m app.rebuild_vocabulary`): pilot blocked 3 → 1, ranking unchanged
 - [x] 8A.3 D8 glossary (migration 0006, /glossary API + phone-first screen, starter list `python -m app.seed_glossary`): pilot blocked 1 → 0, demo 7 → 4
 - [x] 8A.4 D10 relative dates (resolved before search, date search, answer-v3 notes, grounding trusts computed dates): pilot hit@5 90.1 → 93.8, relative_date 62.5 → 100
-- [ ] D9 table rows + reprocess in place · D13 catalog · D6 query rewrite · D12 clarify + closest documents · D11 language · threshold re-tune
+- [x] 8A.5 D9 table rows as chunks + OCR holiday-list fix + per-document ranking rule + admin reprocess-in-place (audited); dev data re-ingested (pilot 822 chunks, 611 rows): pilot hit@5 93.8 → 95.1, MRR 0.804 → 0.829
+- [ ] D13 catalog · D6 query rewrite · D12 clarify + closest documents · D11 language · threshold re-tune
 - [ ] HUMAN: before/after table + 10-answer spot-check
 
 ## Prompt 7
@@ -139,7 +140,7 @@ Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Gro
 - The roll-number pattern (B7) is read from `workspaces.settings.roll_number_pattern`, but there is no admin endpoint to set it yet (only SQL).
 - Token counts are an estimate (words + punctuation), not bge-m3's tokenizer. PDF heading detection is a heuristic (bigger or short bold lines).
 - `scripts/docs_client.py` logs in once per command, so more than 5 commands a minute hit the login rate limit (A6); wait a minute.
-- Published documents can't be reprocessed; flags from the old rule stay until a new version. (Academic Calendar 2025-26 v1 and v2 keep 7 old false phone flags each, already confirmed; v2 also keeps 1 chunk under 12 real words and has no "Header: value" table rows.)
+- Published documents can be reprocessed in place by admins (SPEC D9, Prompt 8A). Old answers' citations point to chunk ids that a reprocess replaces: opening such an old citation shows "not found". The replaced Academic Calendar 2025-26 v1 is not reprocessed (it is never searched).
 - OCR: numbered penalty items (for example "17. Leaving the hostel ...") are read as section headings, which gives some short sections in the Code of Conduct.
 - OCR: superscripts are lost ("6th" becomes "6").
 - OCR text can have small errors; `chunks.is_ocr` marks it, and the answer prompt labels such sources "(scanned text, may contain small errors)" (Prompt 5).

@@ -97,6 +97,8 @@ class Settings(BaseSettings):
     # one long document (the AY 2025-26 calendar had 5 of 8 sources in Q4) must not crowd
     # out short circulars. The freed places go to the next documents in the ranking.
     CONTEXT_MAX_CHUNKS_PER_DOC: int = Field(default=2, ge=1)
+    # The ranking itself follows that rule (extra chunks move down, SPEC D9 row chunks).
+    SEARCH_DIVERSIFY: bool = True
     # Which app/prompts/answer_v<N>.txt answers use (SPEC E2); saved with every answer.
     ANSWER_PROMPT_VERSION: str = Field(default="answer-v3", pattern=r"^answer-v\d+$")
     REWRITE_HISTORY_MESSAGES: int = 6  # earlier messages shown to the follow-up rewrite

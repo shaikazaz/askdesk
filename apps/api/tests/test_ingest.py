@@ -387,7 +387,11 @@ async def test_calendar_table_rows_are_found_by_keyword_search(
             Chunk.tsv.op("@@")(func.websearch_to_tsquery("english", "mid-semester exams")),
         )
     )
-    assert "Date: 22 Sep 2025, Day: Monday, Event: Mid-semester exams begin" in rows.scalar_one()
+    found = list(rows.scalars())
+    row = "Date: 22 Sep 2025, Day: Monday, Event: Mid-semester exams begin"
+    # SPEC D9: inside the page's normal chunk, and as its own row chunk
+    assert len(found) == 2 and all(row in text for text in found)
+    assert row in found
 
 
 async def test_document_that_is_only_a_logo_fails_with_a_clear_reason(

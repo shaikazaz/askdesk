@@ -1043,6 +1043,50 @@
         }
       }
     },
+    "/documents/{document_id}/reprocess-published": {
+      "post": {
+        "tags": [
+          "documents"
+        ],
+        "summary": "Reprocess Published Document",
+        "description": "Admins: process a PUBLISHED document again with the current rules (e.g. table rows\nas their own chunks, SPEC D9). It stays published and searchable; its new chunks\nreplace the old ones in one transaction when they are ready. Audited.",
+        "operationId": "reprocess_published_document_documents__document_id__reprocess_published_post",
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/documents/{document_id}/confirm-personal-data": {
       "post": {
         "tags": [

@@ -16,7 +16,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -29,6 +29,7 @@ from app.models import Chunk, Document, Workspace
 from app.providers.base import Embedder, EmbeddingError, EmbeddingUnavailable
 from app.services.document_states import change_status
 from app.services.storage import Storage, StorageError
+from app.services.vocabulary import refresh_vocabulary
 
 log = get_logger("app.services.ingest")
 
@@ -81,10 +82,13 @@ def prepare(
         max_tokens=settings.CHUNK_TOKENS,
         overlap_tokens=settings.CHUNK_OVERLAP_TOKENS,
         min_words=settings.CHUNK_MIN_WORDS,
+        table_rows=settings.TABLE_ROW_CHUNKS,
     )
     if not chunks:  # every page had fewer than CHUNK_MIN_WORDS real words
         raise ParseError(TOO_LITTLE_TEXT)
-    texts = [build_embed_text(title, doc_date, c.section, c.content) for c in chunks]
+    texts = [
+        build_embed_text(title, doc_date, c.section, c.content, c.table_header) for c in chunks
+    ]
     return Prepared(
         chunks, texts, parsed.page_count, pii, parsed.pages_without_text, parsed.ocr_pages
     )
@@ -207,3 +211,109 @@ async def ingest_document(
         personal_data=bool(prepared.pii),
     )
     return "draft"
+
+
+# --- reprocess a PUBLISHED document in place (SPEC D9) --------------------------------------
+
+
+def personal_data_covered(old: dict[str, Any] | None, new: dict[str, Any] | None) -> bool:
+    """True if the new parse finds no personal data beyond what staff already confirmed
+    for this document (SPEC B7): every kind counted at most as often as before."""
+    if not new:
+        return True
+    if not old:
+        return False
+    old_counts, new_counts = old.get("counts", {}), new.get("counts", {})
+    return all(count <= old_counts.get(kind, 0) for kind, count in new_counts.items())
+
+
+async def reingest_published(
+    session: AsyncSession,
+    *,
+    document_id: uuid.UUID,
+    storage: Storage,
+    embedder: Embedder,
+    settings: Settings,
+    ocr: OcrEngine | object | None = DEFAULT_OCR,
+) -> str:
+    """Parse, chunk and embed a published document again with the current rules, then swap
+    its chunks in ONE transaction. Until the swap the document stays published and its old
+    chunks keep answering questions; if anything goes wrong the old chunks simply stay.
+
+    Returns "swapped", "skipped" (not published any more, or changed meanwhile), "failed"
+    (file missing, unreadable, embedding error: old chunks kept) or "personal_data" (the
+    new parse finds personal data staff never confirmed: old chunks kept, see SPEC B7).
+    Raises TransientIngestError when Ollama is down, to ask for a retry."""
+    doc = await session.get(Document, document_id, populate_existing=True)
+    if doc is None or doc.status != "published":
+        await session.commit()
+        return "skipped"
+    workspace = await session.get(Workspace, doc.workspace_id)
+    key, mime, title, doc_date = doc.storage_key, doc.mime_type, doc.title, doc.doc_date
+    confirmed_pii = doc.pii_findings if doc.pii_confirmed_at is not None else None
+    roll_pattern = (workspace.settings if workspace else {}).get("roll_number_pattern")
+    await session.commit()  # no transaction is open during the slow work
+
+    log_ctx = {"document_id": str(document_id)}
+    try:
+        prepared = prepare(
+            storage.read(key),
+            mime,
+            title=title,
+            doc_date=doc_date,
+            roll_pattern=roll_pattern,
+            settings=settings,
+            ocr=make_ocr(settings) if ocr is DEFAULT_OCR else ocr,  # type: ignore[arg-type]
+        )
+    except (StorageError, ParseError) as exc:
+        log.warning("reprocess_published_failed", reason=type(exc).__name__, **log_ctx)
+        return "failed"
+    try:
+        vectors = await embedder.embed(prepared.embed_texts)
+    except EmbeddingUnavailable as exc:
+        raise TransientIngestError(str(exc)) from exc
+    except EmbeddingError:
+        log.warning("reprocess_published_failed", reason="embedding", **log_ctx)
+        return "failed"
+    if not personal_data_covered(confirmed_pii, prepared.pii):
+        log.warning("reprocess_published_personal_data", **log_ctx)
+        return "personal_data"
+
+    doc = (
+        await session.execute(
+            select(Document)
+            .where(Document.id == document_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if doc is None or doc.status != "published" or doc.storage_key != key:
+        await session.commit()  # unpublished, replaced or deleted while we worked
+        return "skipped"
+    old = await session.scalar(
+        select(func.count()).select_from(Chunk).where(Chunk.document_id == doc.id)
+    )
+    await session.execute(delete(Chunk).where(Chunk.document_id == doc.id))
+    session.add_all(
+        Chunk(
+            workspace_id=doc.workspace_id,
+            document_id=doc.id,
+            chunk_index=i,
+            content=c.content,
+            embed_text=text,
+            page=c.page,
+            section=c.section,
+            token_count=c.token_count,
+            is_ocr=c.is_ocr,
+            embedding=vector,
+        )
+        for i, (c, text, vector) in enumerate(
+            zip(prepared.chunks, prepared.embed_texts, vectors, strict=True)
+        )
+    )
+    doc.page_count = prepared.page_count
+    await session.flush()
+    await refresh_vocabulary(session, doc.workspace_id)  # SPEC D7
+    await session.commit()
+    log.info("reprocess_published_done", old_chunks=old, chunks=len(prepared.chunks), **log_ctx)
+    return "swapped"

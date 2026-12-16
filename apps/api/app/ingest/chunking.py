@@ -136,6 +136,10 @@ class ChunkDraft:
     section: str | None
     token_count: int
     is_ocr: bool = False  # text read by OCR from a scanned page (may contain small errors)
+    # SPEC D9: one table row on its own (also inside a normal chunk); embedded with the
+    # table's column names next to the title, so a question about one row finds it.
+    is_table_row: bool = False
+    table_header: str | None = None
 
 
 def _join(units: list[_Unit]) -> str:
@@ -176,7 +180,9 @@ def chunk_blocks(
     max_tokens: int = 400,
     overlap_tokens: int = 60,
     min_words: int = 12,
+    table_rows: bool = True,
 ) -> list[ChunkDraft]:
+    """table_rows: also one chunk per table row, after the normal chunks (SPEC D9)."""
     # Runs of consecutive blocks with the same page, section and OCR flag.
     runs: list[list[Block]] = []
     for block in blocks:
@@ -199,7 +205,22 @@ def chunk_blocks(
                     is_ocr=run[0].is_ocr,
                 )
             )
-    return merge_small_chunks(drafts, min_words=min_words)
+    chunks = merge_small_chunks(drafts, min_words=min_words)
+    if table_rows:
+        chunks += [
+            ChunkDraft(
+                content=b.text,
+                page=b.page,
+                section=b.section,
+                token_count=count_tokens(b.text),
+                is_ocr=b.is_ocr,
+                is_table_row=True,
+                table_header=b.table_header,
+            )
+            for b in blocks
+            if b.is_table_row and b.text.strip()
+        ]
+    return chunks
 
 
 def count_real_words(text: str) -> int:
@@ -272,6 +293,14 @@ def build_header(title: str, doc_date: dt.date | None, section: str | None) -> s
 
 
 def build_embed_text(
-    title: str, doc_date: dt.date | None, section: str | None, content: str
+    title: str,
+    doc_date: dt.date | None,
+    section: str | None,
+    content: str,
+    table_header: str | None = None,
 ) -> str:
-    return f"{build_header(title, doc_date, section)}\n{content}"
+    """Header line + content; a table row (SPEC D9) also gets "Table columns: ..."."""
+    header = build_header(title, doc_date, section)
+    if table_header:
+        return f"{header}\nTable columns: {table_header}\n{content}"
+    return f"{header}\n{content}"

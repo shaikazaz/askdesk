@@ -5,6 +5,10 @@ Celery ingest job, exactly like pressing "Reprocess" on each one. Ingestion is i
 so running this twice is safe. It prints ids, statuses and counts, never document text.
 
     docker compose exec api python -m app.reprocess --workspace cse --status failed --wait
+
+--status published reprocesses PUBLISHED documents in place (SPEC D9): they stay published
+and searchable, and their new chunks swap in when ready. Each one is audited
+("reprocess_published", no user: the command line), like the admin button.
 """
 
 import argparse
@@ -20,10 +24,43 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.db.session import make_engine, make_sessionmaker
 from app.models import Document, Workspace
+from app.services import audit
 from app.services.document_states import change_status
 
 REPROCESSABLE = ("failed", "draft")
 Enqueue = Callable[[uuid.UUID], Awaitable[None]]
+
+
+async def reprocess_published(
+    session: AsyncSession, workspace_slug: str, enqueue: Enqueue
+) -> list[uuid.UUID]:
+    """Audit and queue every published document of the workspace for in-place reprocessing."""
+    workspace = await session.scalar(select(Workspace).where(Workspace.slug == workspace_slug))
+    if workspace is None:
+        raise ReprocessError(f"no workspace {workspace_slug!r}")
+    docs = list(
+        (
+            await session.execute(
+                select(Document)
+                .where(Document.workspace_id == workspace.id, Document.status == "published")
+                .order_by(Document.created_at, Document.id)
+            )
+        ).scalars()
+    )
+    for doc in docs:
+        audit.record(
+            session,
+            workspace_id=workspace.id,
+            actor_user_id=None,
+            action="reprocess_published",
+            target_type="document",
+            target_id=doc.id,
+            details={"title": doc.title, "version": doc.version, "by": "command line"},
+        )
+    await session.commit()
+    for doc in docs:
+        await enqueue(doc.id)
+    return [d.id for d in docs]
 
 
 class ReprocessError(Exception):
@@ -71,9 +108,16 @@ async def _main(args: argparse.Namespace) -> int:
     from app.services.ingest_queue import CeleryIngestQueue
 
     engine = make_engine(get_settings().DATABASE_URL)
+    queue = CeleryIngestQueue()
     try:
         async with make_sessionmaker(engine)() as session:
-            ids = await reprocess(session, args.workspace, args.status, CeleryIngestQueue().enqueue)
+            if args.status == "published":
+                ids = await reprocess_published(
+                    session, args.workspace, queue.enqueue_reprocess_published
+                )
+                print(f"queued {len(ids)} published documents (they stay published)")
+                return 0
+            ids = await reprocess(session, args.workspace, args.status, queue.enqueue)
             print(f"queued {len(ids)} {args.status} documents")
             if not ids or not args.wait:
                 return 0
@@ -103,7 +147,7 @@ async def _main(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", required=True)
-    parser.add_argument("--status", choices=REPROCESSABLE, default="failed")
+    parser.add_argument("--status", choices=(*REPROCESSABLE, "published"), default="failed")
     parser.add_argument("--wait", action="store_true", help="wait and show the results")
     parser.add_argument("--timeout", type=float, default=1800, help="seconds to wait at most")
     return asyncio.run(_main(parser.parse_args(argv)))

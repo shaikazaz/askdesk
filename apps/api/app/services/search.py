@@ -299,3 +299,19 @@ async def date_search(
         best_similarity=None,
         keyword_mode="any" if found else None,
     )
+
+
+def diversify(result: SearchResult, *, max_per_document: int, top_n: int) -> SearchResult:
+    """At most `max_per_document` chunks of one document before every other document has
+    had its turn; extra chunks move down the ranking, none is dropped. The context builder
+    takes at most that many per document anyway (CONTEXT_MAX_CHUNKS_PER_DOC), so the
+    ranking now shows what the answer is built from. Needed since a 34-row calendar adds
+    34 row chunks (SPEC D9)."""
+    first, later = [], []
+    seen: dict = {}
+    for hit in result.candidates:
+        count = seen.get(hit.document.id, 0)
+        (first if count < max_per_document else later).append(hit)
+        seen[hit.document.id] = count + 1
+    ordered = first + later
+    return replace(result, candidates=ordered, hits=ordered[:top_n])

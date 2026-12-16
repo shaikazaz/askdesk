@@ -132,6 +132,10 @@ MATRIX: dict[tuple[str, str], Row] = {
     ("POST", "/verified-answers/{answer_id}/approve"): Row(staff_only(200)),
     ("POST", "/verified-answers/{answer_id}/reject"): Row(staff_only(200)),
     ("POST", "/verified-answers/{answer_id}/archive"): Row(staff_only(200)),
+    # SPEC D9: reprocess a published document in place (admins only)
+    ("POST", "/documents/{document_id}/reprocess-published"): Row(
+        ADMIN_ONLY | {"admin": 202}, doc="doc"
+    ),
     # SPEC D8: glossary (staff and admins of the workspace)
     ("GET", "/glossary"): Row(staff_only(200)),
     ("POST", "/glossary"): Row(staff_only(201), lambda w: {"term": "CGPA", "expansion": "grade"}),

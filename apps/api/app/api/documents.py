@@ -38,6 +38,7 @@ router = APIRouter(prefix="/documents", tags=["documents"])
 log = get_logger("app.api.documents")
 
 StaffDep = Annotated[CurrentUser, Depends(require_roles("staff", "admin"))]
+AdminOnlyDep = Annotated[CurrentUser, Depends(require_roles("admin"))]
 QueueDep = Annotated[IngestQueue, Depends(get_ingest_queue)]
 StorageDep = Annotated[Storage, Depends(get_storage)]
 Visibility = Literal["everyone", "staff"]
@@ -422,6 +423,41 @@ async def reprocess_document(
         doc.failure_reason = None
     await session.commit()
     await _queue(session, queue, doc)
+    await session.refresh(doc)
+    return _out(doc)
+
+
+@router.post(
+    "/{document_id}/reprocess-published",
+    status_code=status.HTTP_202_ACCEPTED,
+    response_model=DocumentOut,
+)
+async def reprocess_published_document(
+    document_id: uuid.UUID, current: AdminOnlyDep, session: SessionDep, queue: QueueDep
+) -> DocumentOut:
+    """Admins: process a PUBLISHED document again with the current rules (e.g. table rows
+    as their own chunks, SPEC D9). It stays published and searchable; its new chunks
+    replace the old ones in one transaction when they are ready. Audited."""
+    doc = await _get_doc(session, current, document_id, lock=True)
+    if doc.status != "published":
+        raise AppError(409, "not_published", "Only published documents are reprocessed in place.")
+    audit.record(
+        session,
+        workspace_id=current.workspace_id,
+        actor_user_id=current.user.id,
+        action="reprocess_published",
+        target_type="document",
+        target_id=doc.id,
+        details={"title": doc.title, "version": doc.version},
+    )
+    await session.commit()
+    try:
+        await queue.enqueue_reprocess_published(doc.id)
+    except Exception as exc:
+        log.exception("reprocess_queue_failed", document_id=str(doc.id))
+        raise AppError(
+            503, "queue_unavailable", "The background worker can't be reached. Try again later."
+        ) from exc
     await session.refresh(doc)
     return _out(doc)
 

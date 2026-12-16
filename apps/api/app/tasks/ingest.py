@@ -84,3 +84,41 @@ def ingest_document_task(self, document_id: str) -> str:
         log.exception("ingest_crashed", document_id=document_id)
         asyncio.run(run_mark_failed(doc_id, ingest.INTERNAL_REASON))
         return "failed"
+
+
+async def run_reingest_published(document_id: uuid.UUID) -> str:
+    settings = get_settings()
+    return await _with_session(
+        lambda session: ingest.reingest_published(
+            session,
+            document_id=document_id,
+            storage=DiskStorage(settings.STORAGE_DIR),
+            embedder=get_embedder(settings),
+            settings=settings,
+        )
+    )
+
+
+@celery_app.task(
+    bind=True,
+    name="documents.reprocess_published",
+    soft_time_limit=SOFT_TIME_LIMIT,
+    time_limit=SOFT_TIME_LIMIT + 30,
+    max_retries=_settings.INGEST_MAX_RETRIES,
+)
+def reprocess_published_task(self, document_id: str) -> str:
+    """SPEC D9: new chunks for a published document; it stays published throughout, and on
+    any failure it keeps its old chunks (nothing to mark failed)."""
+    try:
+        return asyncio.run(run_reingest_published(uuid.UUID(document_id)))
+    except SoftTimeLimitExceeded:
+        log.warning("reprocess_published_timeout", document_id=document_id)
+        return "failed"
+    except ingest.TransientIngestError as exc:
+        if self.request.retries >= self.max_retries:
+            log.warning("reprocess_published_gave_up", document_id=document_id)
+            return "failed"
+        raise self.retry(exc=exc, countdown=backoff_seconds(self.request.retries)) from exc
+    except Exception:
+        log.exception("reprocess_published_crashed", document_id=document_id)
+        return "failed"

@@ -20,7 +20,13 @@ from app.providers.base import Embedder, EmbeddingError
 from app.services.dates import days_pattern, resolve_dates
 from app.services.glossary import expand, load_terms, unused_terms
 from app.services.permissions import Viewer
-from app.services.search import SearchResult, date_search, hybrid_search, merge_results
+from app.services.search import (
+    SearchResult,
+    date_search,
+    diversify,
+    hybrid_search,
+    merge_results,
+)
 from app.services.vocabulary import correct_typos
 
 log = get_logger("app.services.retrieve")
@@ -125,6 +131,12 @@ async def retrieve(
         if dated.candidates:
             results.append(dated)
     merged = merge_results(results, k=settings.SEARCH_RRF_K, top_n=settings.SEARCH_TOP_N)
+    if settings.SEARCH_DIVERSIFY:
+        merged = diversify(
+            merged,
+            max_per_document=settings.CONTEXT_MAX_CHUNKS_PER_DOC,
+            top_n=settings.SEARCH_TOP_N,
+        )
     if corrections:
         log.info("typos_corrected", count=len(corrections))
     return Retrieval(

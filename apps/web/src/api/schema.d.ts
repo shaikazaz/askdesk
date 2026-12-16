@@ -418,6 +418,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/documents/{document_id}/reprocess-published": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reprocess Published Document
+         * @description Admins: process a PUBLISHED document again with the current rules (e.g. table rows
+         *     as their own chunks, SPEC D9). It stays published and searchable; its new chunks
+         *     replace the old ones in one transaction when they are ready. Audited.
+         */
+        post: operations["reprocess_published_document_documents__document_id__reprocess_published_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/documents/{document_id}/confirm-personal-data": {
         parameters: {
             query?: never;
@@ -2241,6 +2263,37 @@ export interface operations {
         };
     };
     reprocess_document_documents__document_id__reprocess_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reprocess_published_document_documents__document_id__reprocess_published_post: {
         parameters: {
             query?: never;
             header?: never;

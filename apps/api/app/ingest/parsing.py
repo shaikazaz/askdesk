@@ -67,6 +67,10 @@ class Block:
     page: int | None  # 1-based; None for DOCX (Word files have no fixed pages)
     section: str | None
     is_ocr: bool = False
+    # One row of a table (SPEC D9): also stored as its own chunk, embedded with the
+    # table's column names, so "When is Diwali 2027?" finds the row itself.
+    is_table_row: bool = False
+    table_header: str | None = None  # "Date, Day, Holiday"
 
 
 @dataclass(frozen=True)
@@ -100,7 +104,19 @@ def _clean(cell: str | None) -> str:
     return " ".join((cell or "").split())
 
 
+@dataclass(frozen=True)
+class TableLine:
+    text: str
+    is_row: bool  # a body row (False: a title line above the header)
+    header: str | None  # the column names, "Date, Day, Holiday"
+
+
 def table_rows_to_text(rows: list[list[str | None]]) -> list[str]:
+    """One line per row (see table_lines)."""
+    return [line.text for line in table_lines(rows)]
+
+
+def table_lines(rows: list[list[str | None]]) -> list[TableLine]:
     """One line per row: "Header1: value, Header2: value".
 
     - The header is the first row with at least two different non-empty cells. Rows above
@@ -128,9 +144,10 @@ def table_rows_to_text(rows: list[list[str | None]]) -> list[str]:
 
     header_at = next((i for i, r in enumerate(filled) if len(distinct(r)) >= 2), None)
     if header_at is None:  # one column, or only title rows: plain lines
-        return [" ".join(distinct(r)) for r in filled]
+        return [TableLine(" ".join(distinct(r)), False, None) for r in filled]
     header = filled[header_at]
-    lines = [" ".join(distinct(r)) for r in filled[:header_at]]
+    names = ", ".join(distinct(header))
+    lines = [TableLine(" ".join(distinct(r)), False, None) for r in filled[:header_at]]
     body = filled[header_at + 1 :]
     for row in body:
         if row == header:
@@ -142,9 +159,9 @@ def table_rows_to_text(rows: list[list[str | None]]) -> list[str]:
             name = header[i] if i < len(header) else ""
             parts.append(f"{name}: {cell}" if name and name != cell else cell)
         if parts:
-            lines.append(", ".join(parts))
+            lines.append(TableLine(", ".join(parts), True, names))
     if not body:  # a header with no rows: keep its text
-        lines.append(", ".join(distinct(header)))
+        lines.append(TableLine(names, False, None))
     return lines
 
 
@@ -162,7 +179,7 @@ class _Line:
 @dataclass
 class _Page:
     lines: list[_Line]
-    tables: list[tuple[float, list[str]]] = field(default_factory=list)  # (top, row texts)
+    tables: list[tuple[float, list[TableLine]]] = field(default_factory=list)  # (top, rows)
     is_ocr: bool = False
     had_text: bool = True
 
@@ -185,7 +202,7 @@ def _pdf_lines(page) -> list[_Line]:
     return lines
 
 
-def _page_tables(page) -> tuple[list[tuple[float, list[str]]], list[tuple]]:
+def _page_tables(page) -> tuple[list[tuple[float, list[TableLine]]], list[tuple]]:
     """Real tables (2+ rows and 2+ columns) as (top, row texts), and their boxes."""
     found = []
     boxes = []
@@ -193,7 +210,7 @@ def _page_tables(page) -> tuple[list[tuple[float, list[str]]], list[tuple]]:
         rows = table.extract()
         if len(rows) < 2 or max((len(r) for r in rows), default=0) < 2:
             continue  # a box drawn around a paragraph is not a table
-        found.append((float(table.bbox[1]), table_rows_to_text(rows)))
+        found.append((float(table.bbox[1]), table_lines(rows)))
         boxes.append(table.bbox)
     return found, boxes
 
@@ -281,10 +298,31 @@ def _read_page(page, ocr: OcrEngine | None) -> _Page:
     return _Page(_ocr_lines(text), is_ocr=True, had_text=False)
 
 
+_DATE_IN_LINE = re.compile(
+    r"\b\d{1,2}[./-]\d{1,2}[./-]\d{2,4}\b"
+    r"|\b\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b",
+    re.IGNORECASE,
+)
+_SERIAL_START = re.compile(r"^\d{1,3}[.)]?\s")
+_MAX_OCR_ROW_WORDS = 16
+
+
+def is_ocr_table_row(text: str) -> bool:
+    """A scanned table's row (SPEC D9): "1 BHOGI 14-01-2027 THURSDAY". OCR has no table
+    structure, so a short line that starts with a serial number and holds a date counts."""
+    return (
+        bool(_SERIAL_START.match(text))
+        and bool(_DATE_IN_LINE.search(text))
+        and len(text.split()) <= _MAX_OCR_ROW_WORDS
+    )
+
+
 def _is_ocr_heading(text: str) -> bool:
     """OCR has no font sizes. A heading is a short line that is numbered ("12. Ragging",
-    up to 7 words) or ALL CAPS, made of real words: "VV VV VV" or "a" AP" are not."""
-    if len(text) > _MAX_OCR_HEADING_CHARS:
+    up to 7 words) or ALL CAPS, made of real words: "VV VV VV" or "a" AP" are not.
+    A line with a date is never a heading: in ALL CAPS holiday lists every row would
+    otherwise become a section title and vanish from the text (found in Prompt 8A)."""
+    if len(text) > _MAX_OCR_HEADING_CHARS or _DATE_IN_LINE.search(text):
         return False
     words = re.findall(r"[A-Za-z]+", text)
     if not words or max(map(len, words)) < 4 or sum(map(len, words)) / len(words) < 3:
@@ -418,14 +456,20 @@ def parse_pdf(data: bytes, *, ocr: OcrEngine | None = None) -> ParsedDocument:
     blocks: list[Block] = []
     section: str | None = None
     for number, page in enumerate(pages, start=1):
-        items: list[tuple[float, _Line | list[str]]] = [(ln.top, ln) for ln in page.lines]
+        items: list[tuple[float, _Line | list[TableLine]]] = [(ln.top, ln) for ln in page.lines]
         items += page.tables
         items.sort(key=lambda item: item[0])
         buffer: list[str] = []
         for _top, item in items:
             if isinstance(item, list):  # a table: one block per row
                 _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
-                blocks.extend(Block(row, number, section, page.is_ocr) for row in item)
+                blocks.extend(
+                    Block(row.text, number, section, page.is_ocr, row.is_row, row.header)
+                    for row in item
+                )
+            elif page.is_ocr and is_ocr_table_row(item.text):  # D9: a scanned table's row
+                _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
+                blocks.append(Block(item.text, number, section, True, True, section))
             elif not item.text:  # paragraph break in OCR text
                 _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
             elif (number - 1, item.top) in repeated:  # header, footer or letterhead
@@ -473,5 +517,8 @@ def parse_docx(data: bytes) -> ParsedDocument:
                 blocks.append(Block(text, None, section))
         elif isinstance(item, Table):
             rows = [[cell.text for cell in row.cells] for row in item.rows]
-            blocks.extend(Block(text, None, section) for text in table_rows_to_text(rows))
+            blocks.extend(
+                Block(line.text, None, section, False, line.is_row, line.header)
+                for line in table_lines(rows)
+            )
     return ParsedDocument(blocks=blocks, page_count=None)
