@@ -379,7 +379,12 @@ async def test_a_sentence_with_a_made_up_number_is_dropped(app, db_client, db_se
     done = last(events)
     assert done["answer_type"] == "answer"
     assert done["content"] == "The DBMS exam is on 12 November 2025 [S1]."
-    assert done["checks"] == {"dropped_uncited": 0, "dropped_ungrounded": 1, "moved_citations": 0}
+    assert done["checks"] == {
+        "dropped_uncited": 0,
+        "dropped_ungrounded": 1,
+        "moved_citations": 0,
+        "date_warnings": 0,  # DECISIONS D14
+    }
     (_, saved) = await messages_of(db_session, done["conversation_id"])
     assert saved.content == done["content"]  # the saved answer is the checked one
 
@@ -392,6 +397,7 @@ async def test_uncited_sentences_are_dropped(app, db_client, member):
         "dropped_uncited": 1,
         "dropped_ungrounded": 0,
         "moved_citations": 0,
+        "date_warnings": 0,
     }
 
 
@@ -404,6 +410,7 @@ async def test_a_closing_citation_covers_its_paragraph(app, db_client, member):
         "dropped_uncited": 0,
         "dropped_ungrounded": 0,
         "moved_citations": 0,
+        "date_warnings": 0,
     }
 
 
@@ -414,7 +421,11 @@ async def test_nothing_grounded_left_is_not_found(app, db_client, member, caplog
     logs = [r.msg for r in caplog.records if isinstance(r.msg, dict)]  # structlog event dicts
     done = last(events)
     assert done["answer_type"] == "not_found" and done["content"] == NOT_FOUND_MESSAGE
-    assert done["checks"] == {"dropped_uncited": 0, "dropped_ungrounded": 1, "moved_citations": 0}
+    assert done["checks"] == {
+        "dropped_uncited": 0,
+        "dropped_ungrounded": 1,
+        "moved_citations": 0,
+    }
     (dropped,) = [x for x in logs if x["event"] == "answer_checked"]
     assert dropped["dropped_ungrounded"] == 1
     # counts only: never the dropped text or its numbers (they may be personal data)
@@ -439,6 +450,7 @@ async def test_answer_markers_after_the_full_stop_are_tidied(app, db_client, mem
         "dropped_uncited": 0,
         "dropped_ungrounded": 0,
         "moved_citations": 0,
+        "date_warnings": 0,
     }
 
 

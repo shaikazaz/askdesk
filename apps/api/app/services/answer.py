@@ -43,6 +43,7 @@ from app.services.catalog import CATALOG_TITLE
 from app.services.citations import NotFoundGate, check_citations, new_valid_citations
 from app.services.clarify import clarify_message, closest_documents, is_vague
 from app.services.context import add_catalog, build_context
+from app.services.datecheck import date_warnings
 from app.services.grounding import ground_answer, numbers_in
 from app.services.language import language_note
 from app.services.permissions import Viewer
@@ -480,5 +481,13 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         return
     final = check_citations(grounded.text, allowed)
     citations = [sources[n].citation() for n in final.valid]
-    outcome = Outcome("answer", final.text, citations=citations, checks=checks, **common)
+    text = final.text
+    if s.DATE_CHECK:
+        # DECISIONS D14: never change the document's date; say when its weekday is wrong.
+        warnings = date_warnings(text, [sources[n].content for n in final.valid])
+        checks["date_warnings"] = len(warnings)
+        if warnings:
+            log.info("answer_date_warning", count=len(warnings))
+            text = text.rstrip() + "\n\n" + "\n".join(warnings)
+    outcome = Outcome("answer", text, citations=citations, checks=checks, **common)
     yield await _finish(ctx, outcome)
