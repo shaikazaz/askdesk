@@ -117,8 +117,13 @@ services:
     volumes:
       - ./apps/web:/app
       - /app/node_modules  # keep the Linux node_modules from the image
+      # The API schema, at the same relative path as in the repo (../api/openapi.json),
+      # for `npm run gen:api` (typed API client).
+      - ./apps/api/openapi.json:/api/openapi.json:ro
     ports:
-      - "127.0.0.1:5173:5173"
+      # Only this laptop by default. To open the app from your phone on the same Wi-Fi,
+      # set WEB_BIND=0.0.0.0 in .env (and COOKIE_SECURE=false), then `docker compose up -d`.
+      - "${WEB_BIND:-127.0.0.1}:5173:5173"
     depends_on:
       - api
     mem_limit: 512m

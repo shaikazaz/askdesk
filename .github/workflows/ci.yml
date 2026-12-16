@@ -80,6 +80,8 @@ jobs:
           cache-dependency-path: apps/web/package-lock.json
       - name: Install dependencies
         run: npm ci
+      - name: Typed API client is up to date with openapi.json
+        run: npm run gen:api && git diff --exit-code src/api/schema.d.ts
       - name: Vitest
         run: npm test
       - name: Build

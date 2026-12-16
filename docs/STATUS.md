@@ -3,6 +3,7 @@
 ## Current
 Prompt 6 (web app on phone and PC, SPEC K1, K2): in progress.
 - [x] 6.1 API for the web: GET /sources/{chunk_id} through the permission filter (role matrix, canaries), /me example questions, Cache-Control: no-store on every API response
+- [x] 6.2 Typed API client (openapi-typescript + openapi-fetch), CSRF header, single-flight refresh (5 parallel 401s → 1 refresh; fixes the "two refreshes log you out" issue); CI checks the generated types
 
 ## Prompt 5 (search and AI answers): done.
 Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Groq gpt-oss-20b 10/10.
@@ -85,7 +86,7 @@ Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Gro
 ## Known issues
 - Client IP comes from the direct connection. Behind the Vite proxy (dev) and Caddy (prod) every visitor looks like one IP, so per-IP limits are shared. Fix with the trusted proxy header in SPEC J1, before going live.
 - Web pages for /verify-email and /reset-password do not exist yet (SPEC K1). The links in emails point there.
-- Two refreshes at the same moment with the same refresh token (for example two tabs) count as reuse and log the user out. A short grace period can be added if this happens in practice.
+- Two refreshes at the same moment from two different TABS (each has its own single-flight lock) still count as reuse and log the user out. Within one tab this is fixed (6.2). A short grace period can be added if it happens in practice.
 - `users.failed_login_count` and `users.locked_until` are unused: the lockout lives in Redis so it also covers emails with no account.
 - Guest user rows are not cleaned up yet (retention job, SPEC I4).
 - Windows Smart App Control blocks SQLAlchemy's compiled files on the laptop: run API tests in Docker (`docker compose run --rm api python -m pytest`).
