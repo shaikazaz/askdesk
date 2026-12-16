@@ -13,7 +13,7 @@ Prompt 4 (documents and ingestion, SPEC B1–B7, C1–C6): code done, waiting fo
 - [x] 594 API tests pass in Docker; web 5 tests pass in the web container
 - [ ] C6: waiting for sample files in private/samples (folder was empty)
 - [ ] HUMAN: upload own samples → draft → publish one → replace it → "replaced"
-- [ ] CI green after push
+- [x] CI green after push (run 49735257318: API and Web jobs passed)
 
 ## Prompt 3 (accounts and access, SPEC A1–A9): done. Human checks passed (2026-12-16).
 - [x] 3.1 Seed command (`python -m app.seed`): pilot workspace + admin + public demo workspace (A1)
