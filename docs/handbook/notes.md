@@ -395,3 +395,16 @@
 **Interview Qs:**
 1. *Why rewrite before search instead of sending the whole chat to the answer model?* Search needs one clear query, and the answer prompt stays short and focused on the sources.
 2. *What is the risk of rewriting?* The model can change the meaning. We save the standalone question with the message so staff can see what was really searched.
+
+## P5 E3: Not-found rules and citation checks (SPEC E3, DECISIONS D6)
+**Why:** a wrong answer is worse than "I don't know". The model must cite real sources, and a NOT_FOUND reply must never flash on screen as "NOT_FO…".
+**How it works:**
+- `NotFoundGate`: stream pieces go in, safe text comes out. While the start of the reply (ignoring spaces, `*`, quotes; case, spaces and `-` treated like `_`) could still become `NOT_FOUND`, it is held back. As soon as it can't ("Note…", "No," …) everything held is released. So `["NOT", "_FO", "UND"]` shows nothing and is detected as not found.
+- `check_citations(text, allowed)`: finds `[S1]`, `[S1][S2]`, `[S1, S2]`, `[S1; S3]`, `[s2]`, `[ S1 ]`; keeps only numbers of sources the model was shown; rewrites groups as `[S1][S2]`; removes invalid markers and stray NOT_FOUND words.
+- `new_valid_citations()` finds markers completed so far while streaming (a marker split as `[S2` + `]` is reported once complete), so citation events go out live.
+- Zero valid citations in the finished answer → not found. Weak search → no LLM call at all (the answer service, E4).
+**Files:** `app/services/citations.py`.
+**Tests:** `test_citations.py` (31: NOT_FOUND split 8 ways, normal answers released at the earliest piece, grouped and invalid markers, zero citations, streaming detection).
+**Interview Qs:**
+1. *Why not just check the full text at the end?* The answer streams to the screen. Without the gate, a student would briefly see "NOT_FOU" before it is replaced.
+2. *Why treat an uncited answer as not found?* An answer without a valid source can't be checked and is likely made up; the rule turns the model's mistake into a safe "not found" instead of a confident wrong answer.

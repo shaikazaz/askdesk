@@ -1,0 +1,107 @@
+"""Citations and NOT_FOUND detection (SPEC D6 decision, E3).
+
+- Markers: [S1], [S2][S3] and grouped forms like [S1, S2] or [S1; S3]. A marker is valid
+  only if its number is one of the sources shown to the model; others are removed.
+- NotFoundGate: a stream may split NOT_FOUND into pieces ("NOT", "_FO", "UND"). The gate
+  holds back the start of the reply while it could still be NOT_FOUND, and releases it as
+  soon as it can't be. So the reader never sees a half "NOT_FO" on screen.
+- Zero valid citations in a finished answer means "not found" (SPEC E3).
+"""
+
+import re
+from dataclasses import dataclass
+
+from app.services.prompts import NOT_FOUND
+
+_GROUP = re.compile(r"\[\s*(S\s*\d+(?:\s*[,;]\s*S?\s*\d+)*)\s*\]", re.IGNORECASE)
+_NUMBER = re.compile(r"\d+")
+_LEADING_JUNK = " \t\r\n*_\"'`>#"
+_SEPARATORS = re.compile(r"[\s_-]+")
+_SPACE_BEFORE_PUNCT = re.compile(r"[ \t]+([.,;:!?])")
+_DOUBLE_SPACE = re.compile(r"[ \t]{2,}")
+
+
+@dataclass(frozen=True)
+class CitationCheck:
+    text: str  # the answer with invalid markers removed and groups split: [S1][S2]
+    valid: list[int]  # valid source numbers in order of first use
+    invalid: list[int]
+
+    @property
+    def has_citations(self) -> bool:
+        return bool(self.valid)
+
+
+def _numbers(group: str) -> list[int]:
+    return [int(n) for n in _NUMBER.findall(group)]
+
+
+def check_citations(text: str, allowed: set[int]) -> CitationCheck:
+    valid: list[int] = []
+    invalid: list[int] = []
+
+    def replace(match: re.Match) -> str:
+        kept = []
+        for n in _numbers(match.group(1)):
+            if n in allowed:
+                kept.append(n)
+                if n not in valid:
+                    valid.append(n)
+            elif n not in invalid:
+                invalid.append(n)
+        return "".join(f"[S{n}]" for n in dict.fromkeys(kept))
+
+    cleaned = _GROUP.sub(replace, text)
+    cleaned = cleaned.replace(NOT_FOUND, "")
+    cleaned = _SPACE_BEFORE_PUNCT.sub(r"\1", cleaned)
+    cleaned = _DOUBLE_SPACE.sub(" ", cleaned).strip()
+    return CitationCheck(text=cleaned, valid=valid, invalid=invalid)
+
+
+def new_valid_citations(text: str, allowed: set[int], already: set[int]) -> list[int]:
+    """Valid numbers in `text` (the answer so far) that were not reported before."""
+    found = []
+    for match in _GROUP.finditer(text):
+        for n in _numbers(match.group(1)):
+            if n in allowed and n not in already and n not in found:
+                found.append(n)
+    return found
+
+
+def _head(text: str) -> str:
+    return _SEPARATORS.sub("_", text.lstrip(_LEADING_JUNK).upper())
+
+
+def looks_not_found(text: str) -> bool:
+    return _head(text).startswith(NOT_FOUND)
+
+
+class NotFoundGate:
+    """Feed stream pieces in; get back the text that is safe to show now."""
+
+    def __init__(self) -> None:
+        self._held = ""
+        self.decided = False
+        self.not_found = False
+
+    def feed(self, piece: str) -> str:
+        if self.decided:
+            return "" if self.not_found else piece
+        self._held += piece
+        head = _head(self._held)
+        if head.startswith(NOT_FOUND):
+            self.decided, self.not_found = True, True
+            return ""
+        if head == "" or NOT_FOUND.startswith(head):
+            return ""  # could still become NOT_FOUND: hold it
+        self.decided = True
+        released, self._held = self._held, ""
+        return released
+
+    def finish(self) -> str:
+        """End of stream: release anything still held (it was not NOT_FOUND)."""
+        if self.decided:
+            return ""
+        self.decided = True
+        released, self._held = self._held, ""
+        return released
