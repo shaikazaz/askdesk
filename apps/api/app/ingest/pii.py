@@ -13,9 +13,10 @@ from app.core.logging import get_logger
 
 log = get_logger("app.ingest.pii")
 
-# Indian mobile numbers: optional +91 / 91 / 0, then 10 digits starting with 6-9.
-# Spaces or dashes are allowed between digit groups ("98765 43210", "+91-98765-43210").
-PHONE = re.compile(r"(?<![\w+])(?:(?:\+?91)[\s-]?|0)?[6-9](?:[\s-]?\d){9}(?!\w)")
+# Indian mobile numbers: optional +91, then 10 digits starting with 6-9. Only ONE space or
+# hyphen is allowed after +91 and ONE in the middle (98765 43210). Numbers separated by
+# spaces are never joined: a calendar row "Mon 6 13 20 27 3 10 17" is not a phone number.
+PHONE = re.compile(r"(?<![\w+])(?:\+91[ -]?)?[6-9]\d{4}[ -]?\d{5}(?!\w)")
 EMAIL = re.compile(r"(?<![\w.+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 MAX_SAMPLES = 5
 MAX_PATTERN_LENGTH = 200

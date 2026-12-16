@@ -11,7 +11,16 @@ ROLL = compile_roll_pattern(r"AP\d{11}")
 
 @pytest.mark.parametrize(
     "phone",
-    ["9876543210", "98765 43210", "+91 98765 43210", "+91-9876543210", "09876543210"],
+    [
+        "9876543210",
+        "98765 43210",
+        "98765-43210",
+        "+919876543210",
+        "+91 9876543210",
+        "+91-9876543210",
+        "+91 98765 43210",
+        "+91-98765-43210",
+    ],
 )
 def test_indian_mobile_numbers_are_found(phone):
     found = find_personal_data([(1, f"Call {phone} for help.")])
@@ -26,10 +35,24 @@ def test_indian_mobile_numbers_are_found(phone):
         "Account 1234567890",  # starts with 1: not a mobile number
         "Order 987654321012345",  # too long
         "Room 101, year 2025.",
+        # Bug A: calendar grid rows were joined into "phone numbers".
+        "Mon 4 11 18 25 1 8 15 22",
+        "Tue 5 12 19 26 2 9 16 23 30",
+        "Sun 6 13 20 27 3 10 17 24 31 7 14 21 28",
+        "Week 6 7 8 9 10 11 12 13 14 15",
+        # More than one separator, or separators in other places.
+        "987 654 3210",
+        "98 76 54 32 10",
+        "9876-543-210",
     ],
 )
 def test_other_numbers_are_not_phones(text):
     assert find_personal_data([(1, text)]) is None
+
+
+def test_calendar_page_with_one_real_phone_counts_one():
+    page = "Mon 4 11 18 25 1 8 15 22\nTue 5 12 19 26 2 9 16 23\nHelp desk: 98765 43210"
+    assert find_personal_data([(1, page)])["counts"]["phone"] == 1
 
 
 def test_emails_are_found_and_masked():
