@@ -4,6 +4,11 @@
 #   mailpit http://localhost:8025   (catches every email sent in development)
 # Ollama is NOT here: containers use the Ollama on your laptop (host.docker.internal:11434).
 # Run the API tests:  docker compose run --rm api python -m pytest
+#
+# Browser tests (profile "e2e": fake AI, fake embeddings, Mailpit, a fresh seeded database):
+#   docker compose --profile e2e up -d --build --wait api-e2e worker-e2e web-e2e
+#   docker compose --profile e2e run --rm playwright
+#   docker compose --profile e2e stop api-e2e worker-e2e web-e2e
 name: askdesk
 
 services:
@@ -131,6 +136,134 @@ services:
       - api
     mem_limit: 512m
 
+  # --- Browser tests (docker compose --profile e2e ...) ----------------------------------
+  # A separate database (askdesk_e2e, recreated on every start), Redis database 1 and its
+  # own upload folder, so the dev data is never touched. Fake LLM and embedder: offline.
+  api-e2e:
+    profiles: [e2e]
+    build: *api_build
+    image: askdesk-api-dev
+    env_file: .env
+    environment: &e2e_env
+      ENV: development
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-askdesk}:${POSTGRES_PASSWORD}@postgres:5432/askdesk_e2e
+      REDIS_URL: redis://redis:6379/1
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_STARTTLS: "false"
+      SMTP_USER: ""
+      SMTP_PASSWORD: ""
+      EMAIL_FROM: AskDesk E2E <no-reply@askdesk.local>
+      LLM_PROVIDERS: fake
+      EMBED_PROVIDER: fake
+      EMAIL_PROVIDER: smtp
+      GROQ_API_KEY: ""
+      GEMINI_API_KEY: ""
+      SENTRY_DSN: ""
+      STORAGE_DIR: /data/e2e-uploads
+      DEMO_DOCS_DIR: /demo_docs
+      APP_BASE_URL: http://web-e2e:4173
+      # The browser talks plain http inside the compose network.
+      COOKIE_SECURE: "false"
+      # Fake embeddings are bag-of-words vectors: similarities are low but meaningful.
+      SEARCH_MIN_SIMILARITY: "0.05"
+      # Four browser projects run the same flows: raise the per-IP limits.
+      LOGIN_LIMIT_PER_MINUTE: "100"
+      SIGNUP_LIMIT_PER_MINUTE: "100"
+      RESET_LIMIT_PER_MINUTE: "100"
+      GUEST_SESSIONS_PER_IP_PER_HOUR: "100"
+      GUEST_ASK_PER_MINUTE: "100"
+      GUEST_ASK_PER_DAY: "1000"
+      MEMBER_ASK_PER_MINUTE: "100"
+      # Throwaway password for the seeded e2e accounts (test data only, not a secret).
+      E2E_PASSWORD: e2e-only-password-123
+    command: >-
+      sh -c "python scripts/e2e_setup.py &&
+      uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --no-access-log"
+    volumes:
+      - ./apps/api:/app
+      - e2e-uploads:/data/e2e-uploads
+      - ./demo_docs:/demo_docs:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+      start_period: 10s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    mem_limit: 512m
+
+  worker-e2e:
+    profiles: [e2e]
+    build: *api_build
+    image: askdesk-api-dev
+    env_file: .env
+    environment: *e2e_env
+    command: celery -A app.worker.celery_app worker --loglevel=WARNING --concurrency=1
+    volumes:
+      - ./apps/api:/app
+      - e2e-uploads:/data/e2e-uploads
+    depends_on:
+      api-e2e:
+        condition: service_healthy  # the database is ready
+    mem_limit: 512m
+
+  web-e2e:
+    profiles: [e2e]
+    image: askdesk-web-dev
+    build:
+      context: ./apps/web
+      additional_contexts:
+        certs: ./infra/certs
+    environment:
+      VITE_API_PROXY_TARGET: http://api-e2e:8000
+    # The production build, served by `vite preview` (same /api proxy as dev).
+    command: sh -c "npx vite build --outDir /tmp/dist-e2e --emptyOutDir && npx vite preview --host 0.0.0.0 --outDir /tmp/dist-e2e"
+    volumes:
+      - ./apps/web:/app
+      - /app/node_modules
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:4173/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
+      start_period: 10s
+    depends_on:
+      api-e2e:
+        condition: service_healthy
+    mem_limit: 512m
+
+  playwright:
+    profiles: [e2e]
+    build:
+      context: ./apps/web
+      dockerfile: e2e.Dockerfile
+      additional_contexts:
+        certs: ./infra/certs
+    image: askdesk-playwright
+    environment:
+      E2E_BASE_URL: http://web-e2e:4173
+      MAILPIT_URL: http://mailpit:8025
+      E2E_PASSWORD: e2e-only-password-123
+      CI: ${CI:-}
+    volumes:
+      - ./apps/web:/app
+      - /app/node_modules
+    ipc: host  # Chromium needs more shared memory than Docker's default 64 MB
+    depends_on:
+      web-e2e:
+        condition: service_healthy
+      worker-e2e:
+        condition: service_started
+    mem_limit: 2g
+
 volumes:
   pgdata:
   uploads:
+  e2e-uploads:

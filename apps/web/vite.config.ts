@@ -26,6 +26,8 @@ export default defineConfig({
   preview: {
     port: 4173,
     strictPort: true,
+    // The e2e browser container reaches the preview server by its compose name.
+    allowedHosts: ['web-e2e'],
     proxy: apiProxy(apiTarget),
     headers: NO_STORE_HEADERS,
   },

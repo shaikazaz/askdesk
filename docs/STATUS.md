@@ -10,6 +10,7 @@ Prompt 6 (web app on phone and PC, SPEC K1, K2): in progress.
 - [x] 6.6 Admin users (role change with confirm, last-admin message) and "Try the demo" (guest session → chat)
 - [x] 6.7 Demo data: 5 fictional PDFs in demo_docs/ (owner's choice), `python -m app.seed_demo` (checks, ingest, publish, v1 → replaced, example questions); publish logic moved to services/publishing.py; live run into the dev demo workspace: 5 published
 - [x] 6.8 K2: web manifest + icons (192, 512, maskable, apple-touch), no service worker, no-store on dev/preview servers; phone-first layout (sidebar from md), 44 px targets, 16 px inputs, safe areas
+- [x] 6.9 E2E: docker compose profile "e2e" (fake LLM/embedder, Mailpit, fresh seeded askdesk_e2e DB, Redis db 1); Playwright at 375×812 and 1280×800 in Chromium and WebKit: 32 passed; CI job only on pushes to main
 
 ## Prompt 5 (search and AI answers): done.
 Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Groq gpt-oss-20b 10/10.

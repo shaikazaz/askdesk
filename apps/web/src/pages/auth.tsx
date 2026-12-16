@@ -22,7 +22,7 @@ const PASSWORD_MIN = 10
 function AuthCard({ title, children }: { title: string; children: ReactNode }) {
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-6 px-5 py-10">
-      <Link to="/" className="self-start text-2xl font-bold text-blue-900">
+      <Link to="/" className="inline-flex min-h-11 items-center self-start text-2xl font-bold text-blue-900">
         AskDesk
       </Link>
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
