@@ -178,13 +178,16 @@ def print_result(result: Result, streamed: str) -> None:
 
 
 def dropped(result: Result) -> str:
-    """Sentences the grounding check removed: "1 uncited, 0 ungrounded" or "-"."""
+    """What the server's grounding check changed: "1 uncited, 0 ungrounded" or "-", plus
+    ", 1 citation moved" when it moved a marker to the source the words come from."""
     if not result.checks:
         return "-"
-    return (
+    text = (
         f"{result.checks.get('dropped_uncited', 0)} uncited, "
         f"{result.checks.get('dropped_ungrounded', 0)} ungrounded"
     )
+    moved = result.checks.get("moved_citations", 0)
+    return text + (f", {moved} citation moved" if moved else "")
 
 
 def _paragraphs(content: str) -> list[str]:

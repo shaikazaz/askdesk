@@ -7,9 +7,11 @@ import pytest
 
 from app.services.context import Source, make_label
 from app.services.grounding import (
+    better_source,
     ground_answer,
     move_markers_before_stop,
     numbers_in,
+    shared_run,
     split_sentences,
 )
 
@@ -237,3 +239,80 @@ def test_numbers_in_markers_are_not_checked():
 def test_paragraphs_keep_their_line_breaks():
     text = "First fact [S2].\n\nSecond line of 2026 facts [S2]."
     assert ground_answer(text, SOURCES).text == "First fact [S2].\nSecond line of 2026 facts [S2]."
+
+
+# --- wording check: the citation follows the words (owner's Q2) ----------------------------
+
+OD_PAGE_2 = src(
+    1,
+    "5.1 For all Inter University / National / International Events\nThe participants are "
+    "required to submit the details to the respective\nauthority at least a week in advance "
+    "of the commencement date of the\nevent. Post the event, all the participants are "
+    "required to provide a\nsupporting document which authenticates their participation.",
+    title="2026-08-24 Student On-Duty Policy",
+    page=2,
+)
+OD_PAGE_4 = src(
+    2,
+    "Students are required to submit the ODs latest by one week post the event. Any claims "
+    "after the mentioned period will not be accepted.",
+    title="2026-08-24 Student On-Duty Policy",
+    page=4,
+)
+OD = {1: OD_PAGE_2, 2: OD_PAGE_4}
+
+
+def run(a: str, b: str) -> int:
+    return shared_run(a.split(), b.split())
+
+
+def test_shared_run_counts_words_in_a_row():
+    assert run("one week post the event", "by one week post the event") == 5
+    assert run("one week post the event", "a week post the event") == 4
+    assert shared_run([], ["a"]) == 0
+
+
+def test_q2_citation_moves_to_page_4():
+    """Q2 of the owner's run: the words are on page 4 ([S2]); the model cited page 2."""
+    result = ground_answer("One week post the event. [S1]", OD)
+    assert result.text == "One week post the event [S2]."
+    assert (result.moved_citations, result.kept) == (1, 1)
+
+
+def test_the_right_citation_stays():
+    result = ground_answer("One week post the event [S2].", OD)
+    assert result.text == "One week post the event [S2]." and result.moved_citations == 0
+
+
+def test_a_tie_moves_nothing():
+    """Q4 shape: two circulars both say "the last teaching day will now be"."""
+    old = src(1, "Accordingly the last teaching day will now be 01 December 2026.")
+    new = src(2, "Accordingly the last teaching day will now be 02 December 2026.")
+    third = src(3, "Exams are postponed.")
+    unit = "Accordingly the last teaching day will now be changed [S3]."
+    assert better_source(unit, 3, {1: old, 2: new, 3: third}) is None
+
+
+def test_a_short_shared_phrase_moves_nothing():
+    """3 words in a row ("post the event") is below MIN_SHARED_RUN."""
+    a = src(1, "Claims are checked by the office.")
+    b = src(2, "Upload photos post the event.")
+    assert better_source("Submit it post the event [S1].", 1, {1: a, 2: b}) is None
+
+
+def test_the_better_source_must_lead_by_the_margin():
+    """S2 shares 5 words in a row, S1 shares 4: not clearly better, so no move."""
+    a = src(1, "submit the ODs latest by one week")
+    b = src(2, "submit the ODs latest by")
+    assert better_source("Submit the ODs latest by Friday [S1].", 1, {1: a, 2: b}) is None
+
+
+def test_several_citations_are_left_alone():
+    result = ground_answer("One week post the event [S1][S2].", OD)
+    assert result.moved_citations == 0 and result.text == "One week post the event [S1][S2]."
+
+
+def test_a_moved_citation_still_has_its_numbers_checked():
+    """The words come from page 4, but "7 days" is in neither source: dropped after the move."""
+    result = ground_answer("Submit the ODs latest by one week post the event, 7 days [S1].", OD)
+    assert (result.moved_citations, result.kept, result.dropped_ungrounded) == (1, 0, 1)

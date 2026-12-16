@@ -215,6 +215,10 @@ def test_dropped_sentences_are_shown():
     checks = {"dropped_uncited": 1, "dropped_ungrounded": 2}
     assert dropped(Result("q", "answer", checks=checks)) == "1 uncited, 2 ungrounded"
     assert dropped(Result("q", "answer")) == "-"
+    moved = {"dropped_uncited": 0, "dropped_ungrounded": 0, "moved_citations": 1}
+    assert (
+        dropped(Result("q", "answer", checks=moved)) == "0 uncited, 0 ungrounded, 1 citation moved"
+    )
 
 
 def test_email_or_guest_is_required(monkeypatch, capsys):

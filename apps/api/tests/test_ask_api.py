@@ -1,6 +1,7 @@
 """POST /ask: streamed answers with citations, not-found rules and saved messages
 (SPEC D2-D4, E1-E4)."""
 
+import re
 import uuid
 
 import pytest
@@ -378,7 +379,7 @@ async def test_a_sentence_with_a_made_up_number_is_dropped(app, db_client, db_se
     done = last(events)
     assert done["answer_type"] == "answer"
     assert done["content"] == "The DBMS exam is on 12 November 2025 [S1]."
-    assert done["checks"] == {"dropped_uncited": 0, "dropped_ungrounded": 1}
+    assert done["checks"] == {"dropped_uncited": 0, "dropped_ungrounded": 1, "moved_citations": 0}
     (_, saved) = await messages_of(db_session, done["conversation_id"])
     assert saved.content == done["content"]  # the saved answer is the checked one
 
@@ -387,7 +388,11 @@ async def test_uncited_sentences_are_dropped(app, db_client, member):
     use_llm(app, "It is on 12 November 2025 [S1]. The exam hall is large.")
     _, events = await ask(db_client, "When is the DBMS exam?")
     assert last(events)["content"] == "It is on 12 November 2025 [S1]."
-    assert last(events)["checks"] == {"dropped_uncited": 1, "dropped_ungrounded": 0}
+    assert last(events)["checks"] == {
+        "dropped_uncited": 1,
+        "dropped_ungrounded": 0,
+        "moved_citations": 0,
+    }
 
 
 async def test_a_closing_citation_covers_its_paragraph(app, db_client, member):
@@ -395,7 +400,11 @@ async def test_a_closing_citation_covers_its_paragraph(app, db_client, member):
     use_llm(app, "The DBMS exam is not moved. It is on 12 November 2025. [S1]")
     _, events = await ask(db_client, "When is the DBMS exam?")
     assert last(events)["content"] == "The DBMS exam is not moved. It is on 12 November 2025 [S1]."
-    assert last(events)["checks"] == {"dropped_uncited": 0, "dropped_ungrounded": 0}
+    assert last(events)["checks"] == {
+        "dropped_uncited": 0,
+        "dropped_ungrounded": 0,
+        "moved_citations": 0,
+    }
 
 
 async def test_nothing_grounded_left_is_not_found(app, db_client, member, caplog):
@@ -405,8 +414,8 @@ async def test_nothing_grounded_left_is_not_found(app, db_client, member, caplog
     logs = [r.msg for r in caplog.records if isinstance(r.msg, dict)]  # structlog event dicts
     done = last(events)
     assert done["answer_type"] == "not_found" and done["content"] == NOT_FOUND_MESSAGE
-    assert done["checks"] == {"dropped_uncited": 0, "dropped_ungrounded": 1}
-    (dropped,) = [x for x in logs if x["event"] == "answer_sentences_dropped"]
+    assert done["checks"] == {"dropped_uncited": 0, "dropped_ungrounded": 1, "moved_citations": 0}
+    (dropped,) = [x for x in logs if x["event"] == "answer_checked"]
     assert dropped["dropped_ungrounded"] == 1
     # counts only: never the dropped text or its numbers (they may be personal data)
     assert set(dropped) <= {
@@ -414,6 +423,7 @@ async def test_nothing_grounded_left_is_not_found(app, db_client, member, caplog
         "kept",
         "dropped_uncited",
         "dropped_ungrounded",
+        "moved_citations",
         "request_id",
         "level",
         "logger",
@@ -425,7 +435,11 @@ async def test_answer_markers_after_the_full_stop_are_tidied(app, db_client, mem
     use_llm(app, "The DBMS exam is on 12 November 2025. [S1]")
     _, events = await ask(db_client, "When is the DBMS exam?")
     assert last(events)["content"] == "The DBMS exam is on 12 November 2025 [S1]."
-    assert last(events)["checks"] == {"dropped_uncited": 0, "dropped_ungrounded": 0}
+    assert last(events)["checks"] == {
+        "dropped_uncited": 0,
+        "dropped_ungrounded": 0,
+        "moved_citations": 0,
+    }
 
 
 # --- context: at most 2 chunks per document (owner, 2026-12-16) ----------------------------
@@ -459,3 +473,41 @@ async def test_the_cap_comes_from_settings(app, db_client, db_session, ws, membe
     llm = use_llm(app, "Row 1 [S1].")
     await ask(db_client, "What is the last teaching day of the DBMS exam calendar?")
     assert all_prompt_text(llm).count("Academic Calendar AY 2025-26 ·") == 4
+
+
+# --- wording check: the citation follows the words (owner's Q2) ----------------------------
+
+
+class CitesPageOne(FakeLLM):
+    """Answers with page 4's words but cites whichever [S#] the prompt gave page 1 (Q2)."""
+
+    def _next_reply(self, messages):
+        super()._next_reply(messages)
+        found = re.search(
+            r"\[S(\d+)\] Student On-Duty Policy · \S+ · page 1\n", messages[-1]["content"]
+        )
+        assert found, "page 1 must be among the sources"
+        return f"One week post the event. [S{found.group(1)}]"
+
+
+async def test_a_citation_moves_to_the_page_the_words_are_on(
+    app, db_client, db_session, ws, member
+):
+    await make_doc_with_chunks(
+        db_session,
+        ws,
+        [  # page 1 and page 2 of the policy
+            "The participants are required to submit the details at least a week in advance "
+            "of the event. Post the event, all participants provide a supporting document.",
+            "Students are required to submit the ODs latest by one week post the event.",
+        ],
+        title="Student On-Duty Policy",
+    )
+    use_llms(app, CitesPageOne(provider="ollama", model="qwen-fake"))
+    _, events = await ask(db_client, "submit event")  # both pages match the keywords
+    done = last(events)
+    assert done["answer_type"] == "answer"
+    ((marker, page),) = [(c["marker"], c["page"]) for c in done["citations"]]
+    assert page == 2  # the page the words are on
+    assert done["content"] == f"One week post the event [{marker}]."
+    assert done["checks"]["moved_citations"] == 1

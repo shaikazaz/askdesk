@@ -344,16 +344,18 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             log.info("answer_without_valid_citations", invalid=check.invalid)
         yield await _finish(ctx, Outcome("not_found", NOT_FOUND_MESSAGE, **common))
         return
-    # Grounding check: drop uncited sentences and sentences with numbers their cited sources
-    # don't contain; nothing left -> not found.
+    # Grounding check: move a citation to the source the sentence's wording comes from, drop
+    # uncited sentences and sentences with numbers their cited sources don't contain;
+    # nothing left -> not found.
     grounded = ground_answer(check.text, sources)
     checks = {
         "dropped_uncited": grounded.dropped_uncited,
         "dropped_ungrounded": grounded.dropped_ungrounded,
+        "moved_citations": grounded.moved_citations,
     }
     if grounded.changed:
         # Counts only: the dropped text and numbers may hold personal data (SPEC I4).
-        log.info("answer_sentences_dropped", kept=grounded.kept, **checks)
+        log.info("answer_checked", kept=grounded.kept, **checks)
     if grounded.kept == 0:
         yield await _finish(ctx, Outcome("not_found", NOT_FOUND_MESSAGE, checks=checks, **common))
         return

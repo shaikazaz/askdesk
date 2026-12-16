@@ -14,6 +14,13 @@
    label of a source that unit cites; otherwise the unit is dropped. The label counts, so
    "changed by Circular 10 dated 18 Nov 2026" is grounded by "[S2] ... Circular 10 ·
    2026-11-18".
+5. Wording check (owner's Q2, 2026-12-16): a unit with one citation whose words are clearly
+   from another source gets that source's marker. Q2: the model wrote "one week post the
+   event [S1]"; [S1] (page 2) says "at least a week in advance ... Post the event", [S2]
+   (page 4) says "latest by one week post the event". Measure: the longest run of words the
+   unit shares with a source. It moves only if another single source shares at least
+   MIN_SHARED_RUN words in a row and MOVE_MARGIN more than the cited one (ties: no move).
+   The number check then runs against the new source.
 If no unit is left, the caller turns the answer into "not found".
 """
 
@@ -33,6 +40,9 @@ _ABBREVIATION_END = re.compile(
 # "- x", "1. x", "2) x", "a. x", "b) x" (lowercase only: "B. Tech ..." is not a list item)
 _LIST_ITEM = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)]|[a-z][.)])\s+")
 _NUMBER = re.compile(r"\d+")
+_WORD = re.compile(r"[^\W_]+")
+MIN_SHARED_RUN = 4  # words in a row the better source must share with the sentence
+MOVE_MARGIN = 2  # ... and this many more than the cited source
 _THOUSANDS = re.compile(r"(?<=\d),(?=\d)")
 
 
@@ -43,10 +53,11 @@ class Grounded:
     dropped_uncited: int = 0
     dropped_ungrounded: int = 0
     unsupported_numbers: list[int] = field(default_factory=list)
+    moved_citations: int = 0
 
     @property
     def changed(self) -> bool:
-        return bool(self.dropped_uncited or self.dropped_ungrounded)
+        return bool(self.dropped_uncited or self.dropped_ungrounded or self.moved_citations)
 
 
 def move_markers_before_stop(text: str) -> str:
@@ -124,12 +135,57 @@ def _cited(unit: str, sources: Mapping[int, Source]) -> list[int]:
     return [int(n) for n in _MARKER.findall(unit) if int(n) in sources]
 
 
+def _words(text: str) -> list[str]:
+    return [w.lower() for w in _WORD.findall(_MARKER.sub(" ", text))]
+
+
+def shared_run(a: list[str], b: list[str]) -> int:
+    """Length of the longest run of words that a and b have in common."""
+    best = 0
+    previous = [0] * (len(b) + 1)
+    for word in a:
+        current = [0] * (len(b) + 1)
+        for j, other in enumerate(b, start=1):
+            if word == other:
+                current[j] = previous[j - 1] + 1
+                best = max(best, current[j])
+        previous = current
+    return best
+
+
+def better_source(unit: str, cited: int, sources: Mapping[int, Source]) -> int | None:
+    """The one source the unit's wording clearly comes from, if it is not the cited one."""
+    words = _words(unit)
+    runs = {n: shared_run(words, _words(s.content)) for n, s in sources.items()}
+    top = max(runs.values(), default=0)
+    leaders = [n for n, r in runs.items() if r == top]
+    if len(leaders) != 1 or leaders[0] == cited:
+        return None
+    if top < MIN_SHARED_RUN or top < runs.get(cited, 0) + MOVE_MARGIN:
+        return None
+    return leaders[0]
+
+
+def repoint(unit: str, sources: Mapping[int, Source]) -> tuple[str, bool]:
+    cited = set(_cited(unit, sources))
+    if len(cited) != 1:
+        return unit, False  # several sources (or none): leave it to the model
+    (n,) = cited
+    better = better_source(unit, n, sources)
+    if better is None:
+        return unit, False
+    return unit.replace(f"[S{n}]", f"[S{better}]"), True
+
+
 def ground_answer(text: str, sources: Mapping[int, Source]) -> Grounded:
     text = move_markers_before_stop(text)
     kept_paragraphs: list[tuple[str, list[str]]] = []
-    kept = uncited = ungrounded = 0
+    kept = uncited = ungrounded = moved = 0
     unsupported: list[int] = []
     for kind, units in _paragraphs(text):
+        repointed = [repoint(unit, sources) for unit in units]
+        moved += sum(1 for _, changed in repointed if changed)
+        units = [unit for unit, _ in repointed]
         # the paragraph's closing citation, if its last sentence survives the check
         cover = _cited(units[-1], sources)
         if cover and _missing_numbers(units[-1], cover, sources):
@@ -158,4 +214,5 @@ def ground_answer(text: str, sources: Mapping[int, Source]) -> Grounded:
         dropped_uncited=uncited,
         dropped_ungrounded=ungrounded,
         unsupported_numbers=unsupported,
+        moved_citations=moved,
     )
