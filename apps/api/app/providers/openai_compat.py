@@ -96,6 +96,19 @@ class OpenAICompatibleLLM:
                 hint="Set OLLAMA_CONTEXT_LENGTH=8192 for Ollama and restart it.",
             )
 
+    def _check_finish(self, choice: dict) -> None:
+        """finish_reason "length": the reply hit max_tokens and is cut. Reasoning models
+        (Groq gpt-oss) spend hidden reasoning tokens from the same budget: with 700 they once
+        used all of it and sent no answer at all (owner's Q4 on Groq, 2026-12-16)."""
+        if choice.get("finish_reason") == "length":
+            log.warning(
+                "llm_answer_cut",
+                provider=self.provider,
+                model=self.model,
+                max_tokens=self.max_tokens,
+                hint="Raise LLM_MAX_TOKENS.",
+            )
+
     async def complete(self, messages: Sequence[ChatMessage], **options) -> LLMResult:
         async with self._client() as client:
             try:
@@ -110,6 +123,7 @@ class OpenAICompatibleLLM:
                 text = data["choices"][0]["message"]["content"] or ""
             except (ValueError, KeyError, IndexError, TypeError) as exc:
                 raise LLMError(f"{self.provider}: reply without an answer") from exc
+            self._check_finish(data["choices"][0])
         usage = _usage(data.get("usage"))
         self._check_usage(messages, usage)
         return LLMResult(
@@ -141,6 +155,7 @@ class OpenAICompatibleLLM:
                             if on_usage:
                                 on_usage(usage)
                         for choice in event.get("choices") or []:
+                            self._check_finish(choice)
                             piece = (choice.get("delta") or {}).get("content")
                             if piece:
                                 yield piece

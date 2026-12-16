@@ -232,3 +232,49 @@ def test_groq_and_gemini_builders_with_keys():
     assert (groq.provider, groq.base_url) == ("groq", "https://api.groq.com/openai/v1")
     assert gemini.provider == "gemini"
     assert "generativelanguage.googleapis.com" in gemini.base_url
+
+
+async def test_an_answer_cut_by_max_tokens_is_logged():
+    """Groq gpt-oss on Q4: all 700 tokens went to hidden reasoning, finish_reason "length"."""
+
+    def handler(request):
+        return httpx.Response(
+            200,
+            content=sse(
+                {"choices": [{"index": 0, "delta": {}, "finish_reason": "length"}]},
+                "[DONE]",
+            ),
+            headers={"content-type": "text/event-stream"},
+        )
+
+    with structlog.testing.capture_logs() as logs:
+        pieces = [p async for p in client_for(handler, max_tokens=700).stream(MESSAGES)]
+    assert pieces == []
+    (warning,) = [x for x in logs if x["event"] == "llm_answer_cut"]
+    assert (warning["provider"], warning["max_tokens"]) == ("groq", 700)
+
+
+async def test_a_finished_answer_is_not_logged_as_cut():
+    def handler(request):
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}]}
+        )
+
+    with structlog.testing.capture_logs() as logs:
+        await client_for(handler).complete(MESSAGES)
+    assert not [x for x in logs if x["event"] == "llm_answer_cut"]
+
+
+async def test_complete_logs_a_cut_answer_too():
+    def handler(request):
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": "The ex"}, "finish_reason": "length"}]}
+        )
+
+    with structlog.testing.capture_logs() as logs:
+        await client_for(handler).complete(MESSAGES)
+    assert [x["event"] for x in logs] == ["llm_answer_cut"]
+
+
+def test_answers_have_room_for_reasoning_by_default():
+    assert make_settings().LLM_MAX_TOKENS >= 2000

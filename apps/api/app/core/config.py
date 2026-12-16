@@ -57,7 +57,10 @@ class Settings(BaseSettings):
     GEMINI_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta/openai"
     # Answer generation (SPEC E1, E6)
     LLM_TIMEOUT_SECONDS: float = 180  # a cold local model can take a while to load
-    LLM_MAX_TOKENS: int = 700
+    # Answer tokens per reply. Reasoning models (Groq gpt-oss) spend hidden reasoning tokens
+    # from this budget: 700 once left no room for the answer (Q4, 2026-12-16). qwen2.5:3b
+    # stops after ~50 tokens, so a higher cap costs it nothing.
+    LLM_MAX_TOKENS: int = 2000
     LLM_TEMPERATURE: float = 0.1
     LLM_RETRIES: int = Field(default=1, ge=0, le=3)  # extra tries per provider, then fallback
     LLM_RETRY_BACKOFF_SECONDS: float = 1.0
