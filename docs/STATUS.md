@@ -1,7 +1,21 @@
 # AskDesk Status
 
 ## Current
-Prompt 3 (accounts and access, SPEC A1–A9): done. Human checks passed (2026-12-16).
+Prompt 4 (documents and ingestion, SPEC B1–B7, C1–C6): code done, waiting for HUMAN checks.
+- [x] 4.1 Disk storage + upload checks: magic bytes, 20 MB, 300 pages, SHA-256 duplicates, random key (B1)
+- [x] 4.2 Parsing (pdfplumber per page, python-docx by section), chunker 400/60, header "Title · date · Section" (C2–C4)
+- [x] 4.3 Personal-data warning, masked; blocks publishing until staff confirm (B7)
+- [x] 4.4 OllamaEmbedder for bge-m3, batched (C5); live check from the worker container: 1024 numbers
+- [x] 4.5 Documents API: upload, list, detail, chunks, edit, versions, reprocess, confirm; status machine with 409 (B1–B4, B7)
+- [x] 4.6 Celery ingest task: retries with backoff, 5-minute soft limit, failed with a reason, idempotent (C1)
+- [x] 4.7 Publish/replace (group lock, one transaction, verified answers → needs_review), unpublish, delete, audit; permission filter + staff draft preview (B5, B6, A9, D1)
+- [x] Live check with public fixtures: upload → Celery → Ollama → draft → publish → new version → v1 "replaced" (test account removed)
+- [x] 594 API tests pass in Docker; web 5 tests pass in the web container
+- [ ] C6: waiting for sample files in private/samples (folder was empty)
+- [ ] HUMAN: upload own samples → draft → publish one → replace it → "replaced"
+- [ ] CI green after push
+
+## Prompt 3 (accounts and access, SPEC A1–A9): done. Human checks passed (2026-12-16).
 - [x] 3.1 Seed command (`python -m app.seed`): pilot workspace + admin + public demo workspace (A1)
 - [x] 3.2 Email through Celery + SMTP (Mailpit now, Gmail later) (A2, A5)
 - [x] 3.3 Signup at /w/{slug}/auth/signup + email verification (A2)
@@ -34,7 +48,12 @@ Prompt 3 (accounts and access, SPEC A1–A9): done. Human checks passed (2026-12
 - Guest user rows are not cleaned up yet (retention job, SPEC I4).
 - Windows Smart App Control blocks SQLAlchemy's compiled files on the laptop: run API tests in Docker (`docker compose run --rm api python -m pytest`).
 - AVG HTTPS scanning: Docker builds need `infra/certs/*.crt` (see infra/certs/README.md).
-- One Vitest run failed once right after `npm install` (not reproducible in 6 reruns or in CI).
+- Vitest on Windows now fails to load rolldown's native file ("Cannot find native binding"), probably Smart App Control again. Run web tests in the container: `docker compose exec web npm test` (5/5 pass there and in CI).
+- Uploads: the whole request body is received before the 20 MB check runs. Caddy must limit the body size in production (SPEC J1).
+- "unpublished" is final, as in SPEC B2. To bring it back, delete it and upload again (the same file can't be uploaded while the old row exists: duplicate check).
+- The roll-number pattern (B7) is read from `workspaces.settings.roll_number_pattern`, but there is no admin endpoint to set it yet (only SQL).
+- Token counts are an estimate (words + punctuation), not bge-m3's tokenizer. PDF heading detection is a heuristic (bigger or short bold lines).
+- `scripts/docs_client.py` logs in once per command, so more than 5 commands a minute hit the login rate limit (A6); wait a minute.
 
 ## Next
-- Prompt 4.
+- Prompt 4: C6 decision after the samples are in private/samples; human checks; then Prompt 5.
