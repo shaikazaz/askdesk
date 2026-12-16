@@ -81,3 +81,12 @@ def test_real_provider_without_its_key_gives_a_clear_error():
 def test_production_builds_real_llm_clients():
     clients = get_llm_clients(prod(LLM_PROVIDERS="ollama"))
     assert [(c.provider, c.model) for c in clients] == [("ollama", "qwen2.5:3b")]
+
+
+def test_tests_never_see_real_third_party_secrets():
+    """conftest blanks them even when Docker passes the real .env to the container."""
+    s = Settings()  # type: ignore[call-arg]  # environment + the repo .env, like the app
+    assert s.GROQ_API_KEY is None or s.GROQ_API_KEY.get_secret_value() == ""
+    assert s.GEMINI_API_KEY is None or s.GEMINI_API_KEY.get_secret_value() == ""
+    assert s.SMTP_PASSWORD is None or s.SMTP_PASSWORD.get_secret_value() == ""
+    assert s.SENTRY_DSN == ""

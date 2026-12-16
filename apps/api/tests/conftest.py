@@ -21,6 +21,13 @@ os.environ.update(
         "LOG_LEVEL": "INFO",
     }
 )
+# Docker passes the real .env to the container (and Settings reads the repo .env on a host):
+# blank real third-party secrets, so a test can never call Groq, Gemini, Gmail or Sentry and
+# "no key" tests stay true (found when the owner added a real GROQ_API_KEY, 2026-12-16).
+# An empty environment variable wins over the .env file.
+os.environ.update(
+    dict.fromkeys(("GROQ_API_KEY", "GEMINI_API_KEY", "SMTP_PASSWORD", "SENTRY_DSN"), "")
+)
 # Tests always use Redis database 15 and empty it before each test, so they can never
 # touch the dev database 0 (the Celery queue and real rate-limit counters live there).
 os.environ["REDIS_URL"] = urlunsplit(
