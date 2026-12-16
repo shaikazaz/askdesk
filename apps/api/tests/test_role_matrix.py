@@ -8,6 +8,7 @@ Each request is valid for the endpoint (right body, real ids, CSRF header), so t
 shows only who may call it. 401 = must log in; 403 = logged in but not allowed.
 """
 
+import datetime as dt
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -15,7 +16,10 @@ from typing import Any
 import pytest
 
 from tests.auth_helpers import PASSWORD, csrf, log_in, make_active_user, make_guest
-from tests.factories import make_workspace
+from tests.doc_helpers import fixture_bytes
+from tests.factories import make_document, make_workspace
+
+DAY = dt.date(2025, 7, 1)
 
 ROLES = ("anonymous", "guest", "member", "staff", "admin")
 
@@ -28,11 +32,21 @@ LOGGED_IN = {"anonymous": 401, "guest": 200, "member": 200, "staff": 200, "admin
 ADMIN_ONLY = {"anonymous": 401, "guest": 403, "member": 403, "staff": 403, "admin": 200}
 
 
+def staff_only(status: int) -> dict[str, int]:
+    return {"anonymous": 401, "guest": 403, "member": 403, "staff": status, "admin": status}
+
+
+def pdf_upload(_w: dict) -> dict:
+    return {"file": ("rules.pdf", fixture_bytes("exam_rules_v1.pdf"), "application/pdf")}
+
+
 @dataclass
 class Row:
     expected: dict[str, int]
     body: Callable[[dict], Any] | None = None
     note: str = field(default="")
+    files: Callable[[dict], dict] | None = None  # multipart upload instead of a JSON body
+    doc: str = "doc"  # which world document fills {document_id}
 
 
 # (method, path) -> who gets which status
@@ -58,6 +72,20 @@ MATRIX: dict[tuple[str, str], Row] = {
     ("GET", "/admin/users"): Row(ADMIN_ONLY),
     ("PATCH", "/admin/users/{user_id}"): Row(ADMIN_ONLY, lambda w: {"role": "staff"}),
     ("GET", "/admin/audit-logs"): Row(ADMIN_ONLY),
+    # Documents (SPEC B1-B7): staff and admins only.
+    ("POST", "/documents"): Row(staff_only(201), files=pdf_upload),
+    ("GET", "/documents"): Row(staff_only(200)),
+    ("GET", "/documents/{document_id}"): Row(staff_only(200)),
+    ("GET", "/documents/{document_id}/chunks"): Row(staff_only(200)),
+    ("PATCH", "/documents/{document_id}"): Row(staff_only(200), lambda w: {"visibility": "staff"}),
+    ("POST", "/documents/{document_id}/versions"): Row(staff_only(201), files=pdf_upload),
+    ("POST", "/documents/{document_id}/reprocess"): Row(staff_only(202), doc="failed"),
+    ("POST", "/documents/{document_id}/confirm-personal-data"): Row(
+        staff_only(200), doc="pii_draft"
+    ),
+    ("POST", "/documents/{document_id}/publish"): Row(staff_only(200), doc="draft"),
+    ("POST", "/documents/{document_id}/unpublish"): Row(staff_only(200)),
+    ("DELETE", "/documents/{document_id}"): Row(staff_only(204)),
 }
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
@@ -115,6 +143,13 @@ async def world(db_session, settings):
         "guest": await make_guest(db_session, demo),
         "login_user": await make_active_user(db_session, ws),
         "target": await make_active_user(db_session, ws),  # the user whose role is changed
+        # Documents in the state each endpoint needs to succeed.
+        "doc": await make_document(db_session, ws, status="published", doc_date=DAY),
+        "draft": await make_document(db_session, ws, status="draft", doc_date=DAY),
+        "pii_draft": await make_document(
+            db_session, ws, status="draft", doc_date=DAY, pii_findings={"counts": {"phone": 1}}
+        ),
+        "failed": await make_document(db_session, ws, status="failed"),
     }
 
 
@@ -129,11 +164,14 @@ async def test_role_gets_expected_status(
     else:
         await log_in(db_client, db_session, settings, world[role])
     row = MATRIX[(method, path)]
-    url = path.format(slug=world["ws"].slug, user_id=world["target"].id)
+    url = path.format(
+        slug=world["ws"].slug, user_id=world["target"].id, document_id=world[row.doc].id
+    )
     response = await db_client.request(
         method,
         url,
         json=row.body(world) if row.body else None,
+        files=row.files(world) if row.files else None,
         headers=csrf(db_client),
     )
     assert response.status_code == row.expected[role], response.text

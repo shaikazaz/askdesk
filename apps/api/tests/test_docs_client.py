@@ -1,0 +1,87 @@
+"""The dev command-line client sends cookies, the CSRF header and multipart uploads right."""
+
+import json
+
+import httpx
+import pytest
+
+from scripts.docs_client import ApiError, DocsClient, files_in, main
+
+COOKIES = [
+    ("set-cookie", "access_token=AAA; HttpOnly; Secure; Path=/; SameSite=lax"),
+    ("set-cookie", "refresh_token=RRR; HttpOnly; Secure; Path=/api/auth; SameSite=lax"),
+    ("set-cookie", "csrf_token=CCC; Secure; Path=/; SameSite=lax"),
+]
+DOC = {
+    "id": "d1",
+    "version": 1,
+    "status": "processing",
+    "doc_date": None,
+    "title": "Rules",
+    "failure_reason": None,
+    "personal_data": None,
+}
+
+
+def fake_api(seen: list[httpx.Request]):
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.path == "/w/cse/auth/login":
+            body = json.loads(request.content)
+            if body["password"] != "right":
+                return httpx.Response(
+                    401, json={"error": {"code": "unauthorized", "message": "no"}}
+                )
+            return httpx.Response(200, headers=COOKIES, json={})
+        if request.url.path == "/documents" and request.method == "POST":
+            return httpx.Response(201, json=DOC)
+        return httpx.Response(200, json=[DOC])
+
+    return handler
+
+
+def client(seen) -> DocsClient:
+    return DocsClient(
+        httpx.Client(base_url="http://api:8000", transport=httpx.MockTransport(fake_api(seen)))
+    )
+
+
+def test_login_keeps_only_session_cookies_and_sends_csrf(tmp_path):
+    seen: list[httpx.Request] = []
+    c = client(seen)
+    c.login("cse", "staff@college.edu", "right")
+    assert c.cookies == {"access_token": "AAA", "csrf_token": "CCC"}  # no refresh token
+
+    pdf = tmp_path / "rules.pdf"
+    pdf.write_bytes(b"%PDF-1.4 test")
+    c.upload(pdf, doc_date="2025-07-01", visibility=None)
+    upload = seen[-1]
+    assert upload.headers["X-CSRF-Token"] == "CCC"
+    assert upload.headers["Cookie"] == "access_token=AAA; csrf_token=CCC"
+    body = upload.content
+    assert b'filename="rules.pdf"' in body and b"application/pdf" in body
+    assert b"2025-07-01" in body and b"visibility" not in body  # empty fields are left out
+
+
+def test_api_errors_are_readable():
+    c = client([])
+    with pytest.raises(ApiError, match="401 unauthorized"):
+        c.login("cse", "x@college.edu", "wrong")
+
+
+def test_folders_expand_to_pdf_and_docx_only(tmp_path):
+    for name in ("a.pdf", "b.DOCX", "c.txt", "d.xlsx"):
+        (tmp_path / name).write_bytes(b"x")
+    assert [p.name for p in files_in([str(tmp_path)])] == ["a.pdf", "b.DOCX"]
+
+
+def test_missing_email_is_a_usage_error(monkeypatch, capsys):
+    monkeypatch.delenv("ASKDESK_EMAIL", raising=False)
+    assert main(["list"]) == 2
+    assert "--email" in capsys.readouterr().err
+
+
+def test_unreachable_api_is_reported(monkeypatch, capsys):
+    monkeypatch.setenv("ASKDESK_PASSWORD", "x")
+    assert main(["--api", "http://127.0.0.1:9", "--email", "a@b.edu", "list"]) == 1
+    assert "cannot reach the API" in capsys.readouterr().err

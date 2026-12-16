@@ -42,6 +42,8 @@ from sqlalchemy.pool import NullPool
 from app.core.config import Settings
 from app.db.session import get_session
 from app.main import create_app
+from app.services.ingest_queue import RecordingIngestQueue
+from app.services.storage import DiskStorage
 
 API_DIR = Path(__file__).resolve().parents[1]
 _FALLBACK_URL = "postgresql+asyncpg://askdesk:askdesk@localhost:5432/askdesk"
@@ -112,10 +114,23 @@ def settings() -> Settings:
 
 
 @pytest.fixture
-async def app(settings: Settings):
+async def app(settings: Settings, tmp_path):
     app = create_app(settings)
+    # Uploads go to a temp folder; ingestion jobs are recorded instead of sent to Celery.
+    app.state.storage = DiskStorage(tmp_path / "uploads")
+    app.state.ingest_queue = RecordingIngestQueue()
     yield app
     await app.state.redis.aclose()
+
+
+@pytest.fixture
+def storage(app) -> DiskStorage:
+    return app.state.storage
+
+
+@pytest.fixture
+def ingest_queue(app) -> RecordingIngestQueue:
+    return app.state.ingest_queue
 
 
 @pytest.fixture
