@@ -18,6 +18,7 @@ import pytest
 from tests.auth_helpers import PASSWORD, csrf, log_in, make_active_user, make_guest
 from tests.doc_helpers import fixture_bytes
 from tests.factories import make_document, make_workspace
+from tests.search_helpers import add_chunk
 
 DAY = dt.date(2025, 7, 1)
 
@@ -93,6 +94,11 @@ MATRIX: dict[tuple[str, str], Row] = {
         {"anonymous": 401, "guest": 403, "member": 200, "staff": 200, "admin": 200},
         params={"q": "DBMS exam"},
     ),
+    # Source viewer (SPEC K1): everyone logged in. The guest lives in the demo workspace, so
+    # this workspace's chunk is 404 for them, exactly like a missing id (SPEC A1).
+    ("GET", "/sources/{chunk_id}"): Row(
+        {"anonymous": 401, "guest": 404, "member": 200, "staff": 200, "admin": 200}
+    ),
 }
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
@@ -141,6 +147,7 @@ def test_an_unlisted_endpoint_is_caught(app):
 async def world(db_session, settings):
     ws = await make_workspace(db_session, slug="matrix", email_domain="matrix.edu")
     demo = await make_workspace(db_session, slug=settings.DEMO_WORKSPACE_SLUG, is_demo=True)
+    published = await make_document(db_session, ws, status="published", doc_date=DAY)
     return {
         "ws": ws,
         "demo": demo,
@@ -151,7 +158,8 @@ async def world(db_session, settings):
         "login_user": await make_active_user(db_session, ws),
         "target": await make_active_user(db_session, ws),  # the user whose role is changed
         # Documents in the state each endpoint needs to succeed.
-        "doc": await make_document(db_session, ws, status="published", doc_date=DAY),
+        "doc": published,
+        "chunk": await add_chunk(db_session, published, "The DBMS exam is on Monday."),
         "draft": await make_document(db_session, ws, status="draft", doc_date=DAY),
         "pii_draft": await make_document(
             db_session, ws, status="draft", doc_date=DAY, pii_findings={"counts": {"phone": 1}}
@@ -172,7 +180,10 @@ async def test_role_gets_expected_status(
         await log_in(db_client, db_session, settings, world[role])
     row = MATRIX[(method, path)]
     url = path.format(
-        slug=world["ws"].slug, user_id=world["target"].id, document_id=world[row.doc].id
+        slug=world["ws"].slug,
+        user_id=world["target"].id,
+        document_id=world[row.doc].id,
+        chunk_id=world["chunk"].id,
     )
     response = await db_client.request(
         method,

@@ -98,6 +98,22 @@ class WorkspaceOut(BaseModel):
     slug: str
     name: str
     is_demo: bool
+    example_questions: list[str] = Field(
+        default_factory=list, description="Shown as tappable examples on the chat page (K1)."
+    )
+
+
+MAX_EXAMPLE_QUESTIONS = 6
+
+
+def example_questions(workspace: Workspace) -> list[str]:
+    """From workspaces.settings["example_questions"] (set by the demo seed); bad values
+    are skipped, so a hand-edited setting can never break /me."""
+    raw = (workspace.settings or {}).get("example_questions")
+    if not isinstance(raw, list):
+        return []
+    found = [q.strip() for q in raw if isinstance(q, str) and q.strip()]
+    return [q[:200] for q in found][:MAX_EXAMPLE_QUESTIONS]
 
 
 class MeOut(BaseModel):
@@ -115,7 +131,12 @@ def me_out(user: User, workspace: Workspace, guest_expires_at: dt.datetime | Non
         email=user.email,
         role=user.role,  # type: ignore[arg-type]
         is_guest=user.is_guest,
-        workspace=WorkspaceOut(slug=workspace.slug, name=workspace.name, is_demo=workspace.is_demo),
+        workspace=WorkspaceOut(
+            slug=workspace.slug,
+            name=workspace.name,
+            is_demo=workspace.is_demo,
+            example_questions=example_questions(workspace),
+        ),
         guest_expires_at=guest_expires_at,
     )
 

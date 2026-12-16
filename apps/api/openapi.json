@@ -1192,6 +1192,60 @@
           }
         }
       }
+    },
+    "/sources/{chunk_id}": {
+      "get": {
+        "tags": [
+          "ask"
+        ],
+        "summary": "Get Source",
+        "description": "One cited chunk, if this user may read it (the same filter as search and answers).",
+        "operationId": "get_source_sources__chunk_id__get",
+        "parameters": [
+          {
+            "name": "chunk_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Chunk Id"
+            }
+          },
+          {
+            "name": "preview_drafts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Preview Drafts"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2026,6 +2080,83 @@
         ],
         "title": "SignupIn"
       },
+      "SourceOut": {
+        "properties": {
+          "chunk_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Chunk Id"
+          },
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "doc_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Date"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page"
+          },
+          "section": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Section"
+          },
+          "is_ocr": {
+            "type": "boolean",
+            "title": "Is Ocr"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chunk_id",
+          "document_id",
+          "title",
+          "doc_date",
+          "status",
+          "page",
+          "section",
+          "is_ocr",
+          "content"
+        ],
+        "title": "SourceOut"
+      },
       "TokenIn": {
         "properties": {
           "token": {
@@ -2159,6 +2290,14 @@
           "is_demo": {
             "type": "boolean",
             "title": "Is Demo"
+          },
+          "example_questions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Example Questions",
+            "description": "Shown as tappable examples on the chat page (K1)."
           }
         },
         "type": "object",

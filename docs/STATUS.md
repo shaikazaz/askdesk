@@ -1,7 +1,11 @@
 # AskDesk Status
 
 ## Current
-Prompt 5 (search and AI answers, SPEC D1–D4, E1–E6): done. Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Groq gpt-oss-20b 10/10.
+Prompt 6 (web app on phone and PC, SPEC K1, K2): in progress.
+- [x] 6.1 API for the web: GET /sources/{chunk_id} through the permission filter (role matrix, canaries), /me example questions, Cache-Control: no-store on every API response
+
+## Prompt 5 (search and AI answers): done.
+Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Groq gpt-oss-20b 10/10.
 - [x] 5.1 E1: OpenAI-compatible client (Ollama, Groq, Gemini), provider chain with retries and fallback; Gemini only for the public demo workspace (enforced twice in code, 9 privacy tests)
 - [x] 5.2 D2: hybrid search (vector 40 + keyword 40, RRF k=60, top 8); D1 canary tests (draft, staff-only, replaced): 0 leaks for member and guest
 - [x] 5.3 D4 + E2: context builder ([S#] labels, 6000-token budget, OCR note), versioned prompt files

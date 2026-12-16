@@ -48,7 +48,12 @@ async def test_login_sets_three_cookies_with_safe_flags(db_client, user):
     assert response.status_code == 200
     body = response.json()
     assert body["email"] == "ravi@college.edu" and body["role"] == "staff"
-    assert body["workspace"] == {"slug": "cse", "name": "CSE Dept", "is_demo": False}
+    assert body["workspace"] == {
+        "slug": "cse",
+        "name": "CSE Dept",
+        "is_demo": False,
+        "example_questions": [],
+    }
     assert body["is_guest"] is False
 
     cookies = cookie_headers(response)

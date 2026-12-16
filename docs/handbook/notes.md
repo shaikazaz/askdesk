@@ -563,3 +563,12 @@
 | Latency per answer | 9–18 s | 1–2.5 s |
 v1 → final on Ollama: Q2 page fixed (citation moved), Q8 whole answer kept and cited, Q4 changed from a wrong citation to an honest "not found".
 **Interview Q:** *What did the real-model runs find that unit tests did not?* Every shape of model output that broke a rule: lists without bullet marks, Markdown hard breaks, paraphrases sharing a stock phrase, reasoning tokens eating the budget, and a retired model name. Each became a test with the exact text.
+
+## P6.1 K1/K2: API support for the web app (source viewer, example questions, no-store)
+**Feature:** `GET /sources/{chunk_id}` returns the text behind one [S#] citation (title, date, page, section, `is_ocr`, chunk text); `/me` now lists `workspace.example_questions`; every API response carries `Cache-Control: no-store`.
+**Why:** citation events carry no chunk text (they are saved with each message), so the chat's source viewer needs a read path. K2 says API responses are never cached.
+**How it works:** the source endpoint selects through `visible_chunks(viewer, preview_drafts)` (the one permission filter, rule 3), so a member or guest gets 404 for a draft, staff-only, replaced or other-workspace chunk, the same as a missing id. Staff see drafts only with `preview_drafts=true` (B6); replaced versions stay hidden even from staff. 60 reads/minute per user. Example questions come from `workspaces.settings["example_questions"]` (bad values are skipped, at most 6). `NoStoreMiddleware` is the outermost middleware, so errors (401, CSRF 403, 500) are covered too; the answer stream keeps its own `no-cache, no-store`.
+**Files:** `app/api/sources.py` (`get_source`), `app/core/cache.py` (`NoStoreMiddleware`), `app/api/auth.py` (`example_questions`, `WorkspaceOut`), `app/main.py`.
+**Tests:** `test_sources.py` (9: fields, 6 hidden statuses, guest, staff preview, other workspace, bad id, 401, rate limit), `test_web_support.py` (7), role matrix row (guest 404: their workspace is the demo one).
+**Interview Q:** *Why 404 and not 403 for a hidden chunk?* A 403 would confirm the id exists; 404 tells an attacker nothing, the same rule as IDOR (A1).
+**Interview Q:** *Why set no-store in the API instead of only in Caddy?* The API knows its responses are private; one middleware covers dev, tests and production, and Caddy (J1) can't forget it.

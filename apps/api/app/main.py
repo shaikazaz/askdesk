@@ -6,7 +6,8 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from redis.asyncio import Redis
 
-from app.api import admin, ask, auth, documents, health
+from app.api import admin, ask, auth, documents, health, sources
+from app.core.cache import NoStoreMiddleware
 from app.core.config import Settings, get_settings
 from app.core.csrf import CSRFMiddleware
 from app.core.errors import register_error_handlers
@@ -64,10 +65,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # The last middleware added runs first: request IDs are set before the CSRF check.
     app.add_middleware(CSRFMiddleware)
     app.add_middleware(RequestContextMiddleware)
+    # Outermost: every response, errors included, says "never store me" (SPEC K2).
+    app.add_middleware(NoStoreMiddleware)
 
     app.include_router(health.router)
     app.include_router(auth.router)
     app.include_router(admin.router)
     app.include_router(documents.router)
     app.include_router(ask.router)
+    app.include_router(sources.router)
     return app
