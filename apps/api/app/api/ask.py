@@ -170,6 +170,7 @@ async def ask(
             session, current.workspace_id, flags.VERIFIED_MATCHING
         ),
         skip_verified=body.skip_verified,
+        search_rewrite_chain=request.app.state.search_rewrite_chain,
     )
 
     async def stream() -> AsyncIterator[str]:

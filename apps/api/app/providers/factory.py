@@ -11,7 +11,12 @@ from app.providers.base import EmailSender, Embedder, LLMClient, ProviderNotAvai
 from app.providers.chain import LLMChain
 from app.providers.fakes import FakeEmailSender, FakeEmbedder, FakeLLM
 from app.providers.ollama import OllamaEmbedder
-from app.providers.openai_compat import build_gemini, build_groq, build_ollama
+from app.providers.openai_compat import (
+    build_gemini,
+    build_groq,
+    build_ollama,
+    build_search_rewrite_groq,
+)
 from app.providers.smtp import SmtpEmailSender
 
 
@@ -68,3 +73,20 @@ def get_embedder(settings: Settings) -> Embedder:
 
 def get_email_sender(settings: Settings) -> EmailSender:
     return _build("email", settings.EMAIL_PROVIDER, EMAIL_BUILDERS, settings)
+
+
+def get_search_rewrite_chain(settings: Settings) -> LLMChain:
+    """The chain for the search rewrite (SPEC D6): SEARCH_REWRITE_PROVIDERS in order; Groq
+    only when its key is set ("when available"). No retries: a rewrite is optional."""
+    clients: list[LLMClient] = []
+    for name in settings.SEARCH_REWRITE_PROVIDERS:
+        if name == FAKE:
+            ensure_no_fakes_in_production(settings)
+            clients.append(FakeLLM())
+        elif name == "groq":
+            key = settings.GROQ_API_KEY
+            if key is not None and key.get_secret_value():
+                clients.append(build_search_rewrite_groq(settings))
+        elif name == "ollama":
+            clients.append(build_ollama(settings))
+    return LLMChain.from_settings(settings.model_copy(update={"LLM_RETRIES": 0}), clients)

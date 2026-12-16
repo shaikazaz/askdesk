@@ -8,7 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base, CreatedAt, Timestamps, UUIDPk, WorkspaceScoped, check_in
 
 MESSAGE_ROLES = ("user", "assistant")
-ANSWER_TYPES = ("answer", "not_found", "verified", "error")
+ANSWER_TYPES = ("answer", "not_found", "verified", "error", "clarify")  # clarify: SPEC D12
 RATINGS = ("up", "down")
 # SPEC F1: the staff queue shows open -> in_progress (a staff member took it) -> answered.
 ESCALATION_STATUSES = ("open", "in_progress", "answered")

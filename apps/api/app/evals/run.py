@@ -45,10 +45,12 @@ from app.evals.grading import (
     summarize_retrieval,
 )
 from app.models import Conversation, Message, User, Workspace
-from app.providers.factory import get_embedder, get_llm_chain
+from app.providers.chain import DataScope
+from app.providers.factory import get_embedder, get_llm_chain, get_search_rewrite_chain
 from app.services.answer import AskContext, answer_events
 from app.services.permissions import Viewer
 from app.services.prompts import today_in_kolkata
+from app.services.query_rewrite import SearchRewrite, rewrite_for_search
 from app.services.retrieve import retrieve
 
 EVALS_DIR = Path(os.environ.get("EVALS_DIR", "/evals"))
@@ -101,8 +103,49 @@ async def _workspace(session: AsyncSession, slug: str) -> Workspace:
     return workspace
 
 
+def rewrite_model(settings: Settings) -> str:
+    key = settings.GROQ_API_KEY
+    groq = (
+        key is not None and key.get_secret_value() and "groq" in settings.SEARCH_REWRITE_PROVIDERS
+    )
+    return settings.SEARCH_REWRITE_GROQ_MODEL if groq else settings.OLLAMA_CHAT_MODEL
+
+
+def _save_cache(path: Path, cache: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(cache, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
+def cached_rewriter(settings: Settings, ws: Workspace, cache_path: Path, pause: float):
+    """The real search rewrite (SPEC D6) behind a JSON file cache: re-measuring after a
+    later change costs no requests (Groq's free tier allows 100 per model and day)."""
+    chain = get_search_rewrite_chain(settings)
+    scope = DataScope.of(ws)
+    model = rewrite_model(settings)
+    cache: dict = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.exists() else {}
+
+    async def rewrite(question: str, notes: list[str]) -> SearchRewrite | None:
+        key = f"{model}|{question}|{'; '.join(notes)}"
+        if key in cache:
+            hit = cache[key]
+            return SearchRewrite(hit["query"], hit["variants"]) if hit else None
+        result = await rewrite_for_search(chain, scope, question, notes=notes)
+        await asyncio.sleep(pause)  # requests per minute
+        if result is not None:
+            cache[key] = {"query": result.query, "variants": result.variants}
+            await asyncio.to_thread(_save_cache, cache_path, cache)
+        return result
+
+    return rewrite
+
+
 async def run_retrieval(
-    session: AsyncSession, rows: list[EvalRow], cfg: dict, settings: Settings, ws: Workspace
+    session: AsyncSession,
+    rows: list[EvalRow],
+    cfg: dict,
+    settings: Settings,
+    ws: Workspace,
+    rewriter=None,
 ) -> list[RetrievalRecord]:
     viewer = Viewer(workspace_id=ws.id, role=cfg["role"])
     embedder = get_embedder(settings)
@@ -116,6 +159,7 @@ async def run_retrieval(
             embedder=embedder,
             today=row.today or today_in_kolkata(),
             preview_drafts=cfg["preview"],
+            rewriter=rewriter,
         )
         hits = [(h.document.title, h.chunk.page) for h in found.result.candidates[:MRR_DEPTH]]
         record = score_retrieval(
@@ -132,7 +176,14 @@ async def run_retrieval(
 
 
 async def _answer_one(
-    session: AsyncSession, row: EvalRow, cfg: dict, settings: Settings, ws: Workspace, user, chain
+    session: AsyncSession,
+    row: EvalRow,
+    cfg: dict,
+    settings: Settings,
+    ws: Workspace,
+    user,
+    chain,
+    rewriter=None,
 ) -> tuple[dict, Message | None]:
     conversation = Conversation(workspace_id=ws.id, user_id=user.id, title=row.question[:200])
     session.add(conversation)
@@ -159,6 +210,7 @@ async def _answer_one(
         preview_drafts=cfg["preview"],
         verified_matching=False,  # the eval measures search + answers, not verified answers
         today=row.today or today_in_kolkata(),
+        search_rewriter=rewriter,
     )
     final: dict = {}
     async for event in answer_events(ctx):
@@ -175,6 +227,7 @@ async def run_answers(
     settings: Settings,
     ws: Workspace,
     args: argparse.Namespace,
+    rewriter=None,
 ) -> list[AnswerRecord]:
     user = User(
         workspace_id=ws.id,
@@ -189,7 +242,9 @@ async def run_answers(
     records = []
     for row in rows:
         for _attempt in range(4):
-            final, message = await _answer_one(session, row, cfg, settings, ws, user, chain)
+            final, message = await _answer_one(
+                session, row, cfg, settings, ws, user, chain, rewriter
+            )
             if final.get("code") != "llm_unavailable":
                 break
             print(f"     {row.id}: LLM unavailable (rate limit?), waiting 65 s", flush=True)
@@ -277,11 +332,17 @@ async def main_async(args: argparse.Namespace) -> int:
             )
             try:
                 ws = await _workspace(session, cfg["workspace"])
+                rewriter = None
+                if settings.QUERY_REWRITE:
+                    reports = Path(args.out) if args.out else cfg["reports"]
+                    rewriter = cached_rewriter(
+                        settings, ws, reports / f"rewrite-cache-{args.set}.json", args.rewrite_pause
+                    )
                 if args.mode == "retrieval":
-                    records: list = await run_retrieval(session, rows, cfg, settings, ws)
+                    records: list = await run_retrieval(session, rows, cfg, settings, ws, rewriter)
                     summary = summarize_retrieval(records)
                 else:
-                    records = await run_answers(session, rows, cfg, settings, ws, args)
+                    records = await run_answers(session, rows, cfg, settings, ws, args, rewriter)
                     summary = summarize_answers(records)
             finally:
                 await session.close()
@@ -309,6 +370,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", help="report folder (default: the set's folder)")
     parser.add_argument("--sleep", type=float, default=3.0, help="seconds between LLM answers")
     parser.add_argument("--tpm", type=float, default=8000, help="provider tokens per minute")
+    parser.add_argument(
+        "--rewrite-pause", type=float, default=2.5, help="seconds after each new search rewrite"
+    )
     return asyncio.run(main_async(parser.parse_args(argv)))
 
 

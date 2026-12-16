@@ -10,7 +10,7 @@ import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 
 import { ApiError } from '../api/client'
 import { isStaff, useMe } from '../auth/session'
 import { AnswerMarkdown } from '../chat/AnswerMarkdown'
-import { type AnswerType, type Citation, type VerifiedSource, askStream } from '../chat/ask'
+import { type AnswerType, type Citation, type Suggestion, type VerifiedSource, askStream } from '../chat/ask'
 import { EscalateDialog } from '../chat/EscalateDialog'
 import { OCR_NOTE, SourceViewer, formatDate, placeLabel } from '../chat/SourceViewer'
 import { Alert, Badge, Button, Spinner } from '../components/ui'
@@ -37,6 +37,7 @@ type AssistantMessage = {
   verifiedSources?: VerifiedSource[]
   notMine?: boolean // "Not my question" was pressed
   verifiedOnly?: boolean
+  suggestions?: Suggestion[] // SPEC D12: closest documents
 }
 type Message = UserMessage | AssistantMessage
 
@@ -49,9 +50,46 @@ function AnswerBadges({ message }: { message: AssistantMessage }) {
     <div className="flex flex-wrap gap-1">
       {message.answerType === 'verified' && <Badge tone="green">Verified answer</Badge>}
       {message.answerType === 'not_found' && <Badge tone="amber">Not found</Badge>}
+      {message.answerType === 'clarify' && <Badge tone="blue">Please say a bit more</Badge>}
       {ocr && <Badge tone="amber">{OCR_NOTE}</Badge>}
       {message.verifiedOnly && <Badge tone="slate">Today: verified answers only</Badge>}
     </div>
+  )
+}
+
+// SPEC D12: not a dead end. Each closest document opens in the source viewer.
+function ClosestDocuments({ suggestions, onOpen }: { suggestions: Suggestion[]; onOpen: (c: Citation) => void }) {
+  if (!suggestions.length) return null
+  return (
+    <section aria-label="Closest documents" className="flex flex-col gap-1 border-t border-slate-200 pt-2">
+      <p className="text-sm font-medium text-slate-700">Closest documents</p>
+      <ul className="flex flex-col gap-1">
+        {suggestions.map((s, i) => (
+          <li key={s.chunk_id}>
+            <button
+              type="button"
+              onClick={() =>
+                onOpen({
+                  n: i + 1,
+                  marker: `D${i + 1}`,
+                  chunk_id: s.chunk_id,
+                  document_id: s.document_id,
+                  title: s.title,
+                  doc_date: s.doc_date,
+                  page: s.page,
+                  section: null,
+                  is_ocr: false,
+                })
+              }
+              className="flex min-h-11 w-full items-center rounded-lg px-3 text-left text-base text-blue-800 underline-offset-2 hover:bg-blue-50 hover:underline focus-visible:outline-2 focus-visible:outline-blue-700"
+            >
+              {s.title}
+              {s.doc_date && <span className="ml-1 text-sm text-slate-500">· {formatDate(s.doc_date)}</span>}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -170,6 +208,7 @@ export function ChatPage() {
             answerType: done.answer_type,
             verifiedQuestion: done.verified?.question ?? null,
             verifiedSources: done.verified?.sources ?? [],
+            suggestions: done.suggestions ?? [],
             streaming: false,
           }))
         } else if (event.type === 'error') {
@@ -292,6 +331,7 @@ export function ChatPage() {
               )}
               {!m.streaming && <SourcesList citations={m.citations} onOpen={setOpen} />}
               {m.answerType === 'verified' && <VerifiedSources sources={m.verifiedSources ?? []} />}
+              {!m.streaming && <ClosestDocuments suggestions={m.suggestions ?? []} onOpen={setOpen} />}
               {!m.streaming && m.answerType === 'verified' && !m.notMine && (
                 <div>
                   <Button variant="secondary" onClick={() => notMine(m)} disabled={busy}>
@@ -299,7 +339,7 @@ export function ChatPage() {
                   </Button>
                 </div>
               )}
-              {!m.streaming && m.answerType === 'not_found' && canEscalate && m.messageId && (
+              {!m.streaming && (m.answerType === 'not_found' || m.answerType === 'clarify') && canEscalate && m.messageId && (
                 <div className="flex flex-col gap-1 border-t border-slate-200 pt-2">
                   <p className="text-sm text-slate-600">A coordinator can answer this for you.</p>
                   <div>

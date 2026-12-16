@@ -351,3 +351,40 @@ def test_diversify_moves_a_documents_extra_chunks_down():
     ranked = diversify(result, max_per_document=2, top_n=3)
     assert [h.chunk.id for h in ranked.candidates] == [0, 1, "x", 2, 3]  # nothing dropped
     assert [h.chunk.id for h in ranked.hits] == [0, 1, "x"]
+
+
+async def test_a_row_chunk_is_answered_with_the_chunk_around_it(db_session, ws):
+    """Small-to-big: "list all holidays" found two row chunks, and the 2-per-document limit
+    then kept the full table out of the answer (Prompt 8A eval, dev-046)."""
+    from app.services.permissions import Viewer
+    from app.services.search import SearchHit, SearchResult, rows_to_parents
+    from tests.search_helpers import add_chunk
+
+    doc = await make_document(db_session, ws, status="published", doc_date=dt.date(2026, 1, 2))
+    table = "Holidays:\nDate: 9 Nov, Holiday: Diwali\nDate: 25 Dec, Holiday: Christmas"
+    parent = await add_chunk(db_session, doc, table, index=0)
+    rows = []
+    for i, line in enumerate(table.splitlines()[1:], start=1):
+        row = await add_chunk(db_session, doc, line, index=i)
+        row.embed_text = f"Holidays · 2026-01-02\nTable columns: Date, Holiday\n{line}"
+        rows.append(row)
+    draft = await make_document(db_session, ws, status="draft", doc_date=dt.date(2026, 1, 2))
+    hidden_parent = await add_chunk(db_session, draft, "Secret: Date: 9 Nov, Holiday: Diwali")
+    await db_session.flush()
+
+    def hit(chunk, document):
+        return SearchHit(chunk, document, 1.0, None, None, 0.6)
+
+    result = SearchResult(
+        hits=[], vector_count=2, keyword_count=0, best_similarity=0.6,
+        candidates=[hit(rows[1], doc), hit(rows[0], doc)],
+    )  # fmt: skip
+    viewer = Viewer(workspace_id=ws.id, role="member")
+    swapped = await rows_to_parents(db_session, viewer, result, depth=10, top_n=8)
+    assert [h.chunk.id for h in swapped.candidates] == [parent.id]  # both rows -> one parent
+    assert hidden_parent.id not in {h.chunk.id for h in swapped.candidates}
+    plain = SearchResult(
+        hits=[], vector_count=1, keyword_count=0, best_similarity=0.6,
+        candidates=[hit(parent, doc)],
+    )  # fmt: skip
+    assert await rows_to_parents(db_session, viewer, plain, depth=10, top_n=8) is plain

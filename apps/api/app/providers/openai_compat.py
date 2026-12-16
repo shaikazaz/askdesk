@@ -80,6 +80,12 @@ class OpenAICompatibleLLM:
         }
         if stream:
             body["stream_options"] = {"include_usage": True}
+        effort = options.get("reasoning_effort")
+        if effort and self.provider == "groq":  # Ollama's endpoint has no such field
+            # gpt-oss has no "none": "low" is its smallest setting
+            if effort == "none" and self.model.startswith("openai/gpt-oss"):
+                effort = "low"
+            body["reasoning_effort"] = effort
         return body
 
     def _check_usage(self, messages: Sequence[ChatMessage], usage: LLMUsage) -> None:
@@ -250,4 +256,18 @@ def build_gemini(s: Settings) -> OpenAICompatibleLLM:
         model=s.GEMINI_MODEL,
         api_key=_key(s, "GEMINI_API_KEY"),
         **_common(s),
+    )
+
+
+def build_search_rewrite_groq(s: Settings) -> OpenAICompatibleLLM:
+    """Groq for the search rewrite (SPEC D6), with its own model: Groq's free tier counts
+    requests per model and day, so rewrites don't use up the answers' quota."""
+    return OpenAICompatibleLLM(
+        provider="groq",
+        base_url=s.GROQ_BASE_URL,
+        model=s.SEARCH_REWRITE_GROQ_MODEL,
+        api_key=_key(s, "GROQ_API_KEY"),
+        timeout=s.SEARCH_REWRITE_TIMEOUT_SECONDS,
+        max_tokens=300,
+        temperature=0.0,
     )

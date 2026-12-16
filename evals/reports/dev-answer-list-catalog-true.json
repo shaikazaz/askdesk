@@ -1,0 +1,107 @@
+{
+ "set": "dev",
+ "mode": "answer",
+ "label": "list-catalog-true",
+ "created": "2026-12-16T17:45:09+00:00",
+ "options": {
+  "DOCUMENT_CATALOG": "true",
+  "LLM_PROVIDERS": "groq",
+  "GROQ_MODEL": "openai/gpt-oss-120b"
+ },
+ "sample_per_category": null,
+ "summary": {
+  "list": {
+   "rows": 4,
+   "correct": 25.0,
+   "right_page": 50.0,
+   "not_found": 2,
+   "clarify": 0,
+   "lang_ok": "-",
+   "llm_calls": 4
+  },
+  "ALL": {
+   "rows": 4,
+   "correct": 25.0,
+   "right_page": 50.0,
+   "not_found": 2,
+   "clarify": 0,
+   "lang_ok": "-",
+   "llm_calls": 4
+  }
+ },
+ "records": [
+  {
+   "id": "dev-046",
+   "category": "list",
+   "question": "list all holidays in 2026",
+   "answer_type": "not_found",
+   "correct": false,
+   "right_page": false,
+   "lang_ok": null,
+   "content": "I couldn't find this in the published documents. Try asking with other words, or ask a coordinator.",
+   "citations": [],
+   "latency_ms": 1624,
+   "model": "openai/gpt-oss-120b",
+   "llm_called": true
+  },
+  {
+   "id": "dev-047",
+   "category": "list",
+   "question": "which documents are available?",
+   "answer_type": "answer",
+   "correct": false,
+   "right_page": true,
+   "lang_ok": null,
+   "content": "[S8]",
+   "citations": [
+    {
+     "marker": "S8",
+     "title": "Document catalog",
+     "page": null
+    }
+   ],
+   "latency_ms": 697,
+   "model": "openai/gpt-oss-120b",
+   "llm_called": true
+  },
+  {
+   "id": "dev-048",
+   "category": "list",
+   "question": "what documents were published in June 2026?",
+   "answer_type": "not_found",
+   "correct": false,
+   "right_page": false,
+   "lang_ok": null,
+   "content": "I couldn't find this in the published documents. Try asking with other words, or ask a coordinator.",
+   "citations": [],
+   "latency_ms": 1246,
+   "model": "openai/gpt-oss-120b",
+   "llm_called": true
+  },
+  {
+   "id": "dev-049",
+   "category": "list",
+   "question": "what changed in the revised exam rules?",
+   "answer_type": "answer",
+   "correct": true,
+   "right_page": true,
+   "lang_ok": null,
+   "content": "- The reporting time for exams is now 45 minutes, increased from 30 minutes [S1].\n- Late entry is allowed only up to 10 minutes, reduced from 15 minutes [S1].\n- The supplementary exam fee has been raised to Rs. 750, up from Rs. 500 [S1].\n- Revaluation requests are accepted for 10 days, instead of the previous 7 days [S1].\n- These revised rules were issued on 15 June 2026 and replace the Examination Rules dated 10 January 2026 [S2].",
+   "citations": [
+    {
+     "marker": "S1",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 2
+    },
+    {
+     "marker": "S2",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 1
+    }
+   ],
+   "latency_ms": 2483,
+   "model": "openai/gpt-oss-120b",
+   "llm_called": true
+  }
+ ]
+}

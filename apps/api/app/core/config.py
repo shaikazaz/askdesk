@@ -89,6 +89,22 @@ class Settings(BaseSettings):
     # similarity for 2-edit corrections of 7+ letter words; 1 edit is always allowed).
     TYPO_CORRECTION: bool = True
     TYPO_MIN_SIMILARITY: float = Field(default=0.45, ge=0, le=1)
+    # SPEC D6: an LLM rewrites a messy question into a clean query + 2-3 variants. Built and
+    # measured in Prompt 8A, then switched OFF: no variant beat "no rewrite" (pilot hit@5
+    # 95.1 / MRR 0.831; best variant, rewrite only when the first search is unsure, weight
+    # 0.5: 95.1 / 0.820) and it costs a Groq request on about half the questions. The demo
+    # set's blocked questions went 4 -> 1 with it. See DECISIONS (Prompt 8A, D6).
+    QUERY_REWRITE: bool = False
+    QUERY_REWRITE_SKIP_CLEAN: bool = True  # not for short questions the documents know
+    QUERY_REWRITE_WEIGHT: float = Field(default=0.5, ge=0, le=1)  # RRF weight of rewrites
+    QUERY_REWRITE_ONLY_IF_UNSURE: bool = True  # rewrite only after an unsure first search
+    QUERY_REWRITE_UNSURE_BELOW: float = Field(default=0.60, ge=0, le=1)  # best similarity
+    SEARCH_REWRITE_PROVIDERS: Annotated[list[str], NoDecode] = ["groq", "ollama"]
+    SEARCH_REWRITE_GROQ_MODEL: str = "qwen/qwen3.8-27b"  # its own Groq daily quota
+    SEARCH_REWRITE_TIMEOUT_SECONDS: float = 20
+    # SPEC D12: closest documents shown after "not found" need at least this similarity
+    SUGGEST_MIN_SIMILARITY: float = Field(default=0.40, ge=0, le=1)
+    DOCUMENT_CATALOG: bool = True  # SPEC D13: list questions also get the document catalog
     RELATIVE_DATES: bool = True  # SPEC D10: resolve today/tomorrow/next week before search
     GLOSSARY_EXPANSION: bool = True  # SPEC D8: also search with the meanings of abbreviations
     HNSW_EF_SEARCH: int = 100
@@ -161,6 +177,7 @@ class Settings(BaseSettings):
     CHUNK_OVERLAP_TOKENS: int = 60
     CHUNK_MIN_WORDS: int = 12  # smaller chunks are merged; pages with fewer are skipped
     TABLE_ROW_CHUNKS: bool = True  # SPEC D9: each table row also as its own chunk
+    TABLE_ROW_PARENTS: bool = True  # SPEC D9: the answer gets the chunk around the row
     EMBED_BATCH_SIZE: int = 16  # small batches keep Ollama's memory use low on 8 GB RAM
     EMBED_TIMEOUT_SECONDS: float = 120
     INGEST_SOFT_TIME_LIMIT_SECONDS: int = 300
@@ -172,7 +189,7 @@ class Settings(BaseSettings):
     OCR_PAGE_TIMEOUT_SECONDS: float = 60
     SENTRY_DSN: str = ""
 
-    @field_validator("LLM_PROVIDERS", mode="before")
+    @field_validator("LLM_PROVIDERS", "SEARCH_REWRITE_PROVIDERS", mode="before")
     @classmethod
     def _split_providers(cls, value: object) -> object:
         if isinstance(value, str):
@@ -189,6 +206,14 @@ class Settings(BaseSettings):
             raise ValueError(f"unknown LLM providers: {sorted(unknown)}")
         return value
 
+    @field_validator("SEARCH_REWRITE_PROVIDERS")
+    @classmethod
+    def _check_rewrite_providers(cls, value: list[str]) -> list[str]:
+        unknown = set(value) - {"groq", "ollama", FAKE}  # never Gemini (private data)
+        if unknown:
+            raise ValueError(f"unknown search rewrite providers: {sorted(unknown)}")
+        return value
+
     @model_validator(mode="after")
     def _no_fakes_in_production(self) -> "Settings":
         if self.ENV == "production" and self.fake_providers():
@@ -202,6 +227,8 @@ class Settings(BaseSettings):
         found = []
         if FAKE in self.LLM_PROVIDERS:
             found.append("LLM_PROVIDERS")
+        if FAKE in self.SEARCH_REWRITE_PROVIDERS:
+            found.append("SEARCH_REWRITE_PROVIDERS")
         if self.EMBED_PROVIDER == FAKE:
             found.append("EMBED_PROVIDER")
         if self.EMAIL_PROVIDER == FAKE:

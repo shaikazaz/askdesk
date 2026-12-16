@@ -39,11 +39,15 @@ from app.providers.chain import (
     StreamStarted,
 )
 from app.providers.openai_compat import estimate_tokens
+from app.services.catalog import CATALOG_TITLE
 from app.services.citations import NotFoundGate, check_citations, new_valid_citations
-from app.services.context import build_context
+from app.services.clarify import clarify_message, closest_documents, is_vague
+from app.services.context import add_catalog, build_context
 from app.services.grounding import ground_answer, numbers_in
+from app.services.language import language_note
 from app.services.permissions import Viewer
 from app.services.prompts import answer_messages, format_today, today_in_kolkata
+from app.services.query_rewrite import rewrite_for_search
 from app.services.retrieve import Retrieval, retrieve
 from app.services.rewrite import Turn, rewrite_question
 from app.services.search import SearchHit
@@ -96,6 +100,9 @@ class AskContext:
     sources_tried: list[dict] = field(default_factory=list)
     # Today's date (Asia/Kolkata); None = the real date. The eval runner pins it (SPEC D10).
     today: dt.date | None = None
+    # SPEC D6: the chain that rewrites a messy question for search (None: no rewrite)
+    search_rewrite_chain: LLMChain | None = None
+    search_rewriter: Any = None  # a ready rewriter (the eval runner's cached one) wins
 
 
 @dataclass
@@ -114,6 +121,8 @@ class Outcome:
     error_code: str | None = None
     # Sentences removed by the grounding check (no citation / a number not in its sources).
     checks: dict | None = None
+    # SPEC D12: the closest documents when nothing was found (title, date, chunk to open)
+    suggestions: list[dict] = field(default_factory=list)
 
 
 TRIED_WHEN_WEAK = 5  # hits listed for staff when search was too weak to call the LLM
@@ -134,11 +143,38 @@ def tried_sources(hits: list[SearchHit]) -> list[dict]:
     ]
 
 
-def question_notes(found: Retrieval) -> list[str]:
+def _rewriter(ctx: AskContext, scope: DataScope):
+    if ctx.search_rewriter is not None:
+        return ctx.search_rewriter
+    chain = ctx.search_rewrite_chain
+    if chain is None:
+        return None
+
+    async def rewrite(question: str, notes: list[str]):
+        return await rewrite_for_search(chain, scope, question, notes=notes)
+
+    return rewrite
+
+
+def question_notes(found: Retrieval, question: str = "") -> list[str]:
     """What AskDesk worked out about the question, for the answer prompt (answer-v3+)."""
     notes = [f"{n} (resolved from today's date)" for n in found.date_notes]  # SPEC D10
     notes += [f'"{term}" means "{meaning}" (college glossary)' for term, meaning in found.glossary]
+    language = language_note(question)  # SPEC D11
+    if language:
+        notes.append(language)
     return notes
+
+
+def _nothing_found(ctx: AskContext, question: str, found: Retrieval, **kw) -> Outcome:
+    """SPEC D12: not a dead end. A too-vague question gets a clarifying question listing the
+    closest documents; any other question gets "not found" plus those documents."""
+    suggestions = closest_documents(
+        found.result.candidates, min_similarity=ctx.settings.SUGGEST_MIN_SIMILARITY
+    )
+    if suggestions and is_vague(question):
+        return Outcome("clarify", clarify_message(suggestions), suggestions=suggestions, **kw)
+    return Outcome("not_found", NOT_FOUND_MESSAGE, suggestions=suggestions, **kw)
 
 
 def _ms(ctx: AskContext) -> int:
@@ -191,6 +227,8 @@ async def _finish(ctx: AskContext, outcome: Outcome) -> Event:
     }
     if outcome.checks is not None:
         data["checks"] = outcome.checks
+    if outcome.suggestions:
+        data["suggestions"] = outcome.suggestions
     if outcome.verified_answer_id is not None:
         data["verified"] = {
             "id": str(outcome.verified_answer_id),
@@ -315,15 +353,19 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         vector=vector,
         today=today,
         preview_drafts=ctx.preview_drafts,
+        rewriter=_rewriter(ctx, scope),
     )
     result = found.result
+    catalog_tokens = count_tokens(found.catalog_text) if found.catalog_text else 0
     context = build_context(
         result.candidates,
-        budget=s.CONTEXT_TOKEN_BUDGET,
+        budget=s.CONTEXT_TOKEN_BUDGET - catalog_tokens,
         max_sources=s.SEARCH_TOP_N,
         max_per_document=s.CONTEXT_MAX_CHUNKS_PER_DOC,
     )
-    chosen = {src.chunk_id for src in context.sources}
+    if found.catalog_text:  # D13: list questions also see the document catalog
+        context = add_catalog(context, found.catalog_text, today.isoformat(), CATALOG_TITLE)
+    chosen = {src.chunk_id for src in context.sources if src.chunk_id is not None}
     ctx.sources_tried = tried_sources(
         [h for h in result.candidates if h.chunk.id in chosen]
         if chosen
@@ -335,7 +377,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             best_similarity=result.best_similarity,
             keyword_hits=result.keyword_count,
         )
-        yield await _finish(ctx, Outcome("not_found", NOT_FOUND_MESSAGE))  # E3: no LLM call
+        yield await _finish(ctx, _nothing_found(ctx, standalone, found))  # E3: no LLM call
         return
 
     # E2 + E1: prompt and streamed answer
@@ -345,7 +387,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         sources_text=context.text,
         today=today,
         version=s.ANSWER_PROMPT_VERSION,
-        notes=question_notes(found),
+        notes=question_notes(found, standalone),
     )
     sources = context.by_number()
     allowed = set(sources)
@@ -417,7 +459,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     if gate.not_found or not check.has_citations:
         if not gate.not_found:
             log.info("answer_without_valid_citations", invalid=check.invalid)
-        yield await _finish(ctx, Outcome("not_found", NOT_FOUND_MESSAGE, **common))
+        yield await _finish(ctx, _nothing_found(ctx, standalone, found, **common))
         return
     # Grounding check: move a citation to the source the sentence's wording comes from, drop
     # uncited sentences and sentences with numbers their cited sources don't contain;
@@ -434,7 +476,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         # Counts only: the dropped text and numbers may hold personal data (SPEC I4).
         log.info("answer_checked", kept=grounded.kept, **checks)
     if grounded.kept == 0:
-        yield await _finish(ctx, Outcome("not_found", NOT_FOUND_MESSAGE, checks=checks, **common))
+        yield await _finish(ctx, _nothing_found(ctx, standalone, found, checks=checks, **common))
         return
     final = check_citations(grounded.text, allowed)
     citations = [sources[n].citation() for n in final.valid]

@@ -6,18 +6,29 @@ import { readSse } from './sse'
 export type Citation = {
   n: number
   marker: string
-  chunk_id: string
-  document_id: string
+  chunk_id: string | null // null for the document catalog (SPEC D13)
+  document_id: string | null
   title: string
   doc_date: string | null
   page: number | null
   section: string | null
   is_ocr: boolean
+  kind?: 'chunk' | 'catalog'
+  content?: string // the catalog's own text (it has no chunk to load)
 }
 
 export type VerifiedSource = { document_id: string; title: string; doc_date: string | null }
 
-export type AnswerType = 'answer' | 'not_found' | 'verified' | 'error'
+export type AnswerType = 'answer' | 'not_found' | 'verified' | 'error' | 'clarify'
+
+// SPEC D12: the closest documents when nothing was found (opens the source viewer)
+export type Suggestion = {
+  document_id: string
+  chunk_id: string
+  title: string
+  doc_date: string | null
+  page: number | null
+}
 
 export type MetaData = {
   conversation_id: string
@@ -35,6 +46,7 @@ export type DoneData = {
   citations: Citation[]
   // A staff-approved answer served before search (SPEC F3)
   verified?: { id: string; question: string | null; sources?: VerifiedSource[] }
+  suggestions?: Suggestion[]
 }
 
 export type ErrorData = Partial<DoneData> & { code: string; message: string }

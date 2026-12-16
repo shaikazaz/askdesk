@@ -8,7 +8,11 @@ Prompt 8A (smart search, SPEC D5-D13): in progress.
 - [x] 8A.3 D8 glossary (migration 0006, /glossary API + phone-first screen, starter list `python -m app.seed_glossary`): pilot blocked 1 → 0, demo 7 → 4
 - [x] 8A.4 D10 relative dates (resolved before search, date search, answer-v3 notes, grounding trusts computed dates): pilot hit@5 90.1 → 93.8, relative_date 62.5 → 100
 - [x] 8A.5 D9 table rows as chunks + OCR holiday-list fix + per-document ranking rule + admin reprocess-in-place (audited); dev data re-ingested (pilot 822 chunks, 611 rows): pilot hit@5 93.8 → 95.1, MRR 0.804 → 0.829
-- [ ] D13 catalog · D6 query rewrite · D12 clarify + closest documents · D11 language · threshold re-tune
+- [x] 8A.6 D13 document catalog for list questions (citable source, answer-v4 rule 9; web shows its text): pilot list answers 3/5 → 5/5
+- [x] 8A.7 D9+ small-to-big: row chunks are replaced by the chunk around them ("list all holidays" lost rows)
+- [x] 8A.8 D6 query rewrite built (Groq qwen3.8-27b else Ollama, cached in evals), measured in 9 variants, OFF by default: no variant beat "no rewrite" (pilot 95.1 / 0.831)
+- [x] 8A.9 D11 language note (Hinglish/Hindi/Telugu) and D12 clarifying question + closest documents (migration 0007 answer_type 'clarify'; web: badge, Closest documents list) (numbers: final answer run)
+- [ ] threshold re-tune · final answer run (answer-v4)
 - [ ] HUMAN: before/after table + 10-answer spot-check
 
 ## Prompt 7

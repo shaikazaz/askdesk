@@ -140,3 +140,28 @@ async def correct_typos(
         return right.capitalize() if word[0].isupper() else right
 
     return TypoFix(_WORD.sub(fix, question), corrections)
+
+
+async def unknown_words(session: AsyncSession, workspace_id: uuid.UUID, question: str) -> list[str]:
+    """Words (3+ letters) the documents don't know in any form: no vocabulary word, no
+    same-stem word, not an English stop word, not Hinglish filler (SPEC D6 skip rule)."""
+    words = {w.lower() for w in _WORD.findall(question) if len(w) >= 3}
+    words -= HINGLISH_STOP_WORDS
+    if not words:
+        return []
+    in_vocabulary = set(
+        (
+            await session.execute(
+                select(SearchTerm.term).where(
+                    SearchTerm.workspace_id == workspace_id, SearchTerm.term.in_(words)
+                )
+            )
+        ).scalars()
+    )
+    rest = sorted(words - in_vocabulary)
+    if not rest:
+        return []
+    known = set(
+        (await session.execute(_KNOWN, {"words": rest, "workspace_id": workspace_id})).scalars()
+    )
+    return [w for w in rest if w not in known]

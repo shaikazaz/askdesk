@@ -24,7 +24,12 @@ from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging, get_logger
 from app.core.request_context import RequestContextMiddleware
 from app.db.session import make_engine, make_sessionmaker
-from app.providers.factory import ensure_no_fakes_in_production, get_embedder, get_llm_chain
+from app.providers.factory import (
+    ensure_no_fakes_in_production,
+    get_embedder,
+    get_llm_chain,
+    get_search_rewrite_chain,
+)
 from app.services.ingest_queue import CeleryIngestQueue
 from app.services.mail import make_mailer
 from app.services.prompts import load_prompt
@@ -69,6 +74,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Answers (SPEC E1): providers in LLM_PROVIDERS order; embeddings for question search.
     # Building them opens no connection.
     app.state.llm_chain = get_llm_chain(settings)
+    app.state.search_rewrite_chain = get_search_rewrite_chain(settings)  # SPEC D6
     app.state.embedder = get_embedder(settings)
 
     register_error_handlers(app)

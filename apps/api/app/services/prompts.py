@@ -23,7 +23,7 @@ NOT_FOUND = "NOT_FOUND"
 KOLKATA = ZoneInfo("Asia/Kolkata")
 
 _SECTION = re.compile(r"^=== (system|user) ===$", re.MULTILINE)
-_VERSION = re.compile(r"^(?P<name>[a-z]+)-v(?P<n>\d+)$")
+_VERSION = re.compile(r"^(?P<name>[a-z]+(?:-[a-z]+)*)-v(?P<n>\d+)$")
 
 
 @dataclass(frozen=True)
@@ -43,7 +43,7 @@ def prompt_path(version: str) -> Path:
     match = _VERSION.fullmatch(version)
     if not match:
         raise ValueError(f"bad prompt version: {version!r}")
-    return PROMPTS_DIR / f"{match['name']}_v{match['n']}.txt"
+    return PROMPTS_DIR / f"{match['name'].replace('-', '_')}_v{match['n']}.txt"
 
 
 @lru_cache

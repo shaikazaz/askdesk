@@ -158,6 +158,7 @@ services:
       SMTP_PASSWORD: ""
       EMAIL_FROM: AskDesk E2E <no-reply@askdesk.local>
       LLM_PROVIDERS: fake
+      SEARCH_REWRITE_PROVIDERS: fake
       EMBED_PROVIDER: fake
       EMAIL_PROVIDER: smtp
       GROQ_API_KEY: ""

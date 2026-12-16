@@ -15,6 +15,7 @@ os.environ.update(
     {
         "ENV": "test",
         "LLM_PROVIDERS": "fake",
+        "SEARCH_REWRITE_PROVIDERS": "fake",
         "EMBED_PROVIDER": "fake",
         "EMAIL_PROVIDER": "fake",
         "JWT_SECRET": "test-only-jwt-secret-not-used-anywhere-real",

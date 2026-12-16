@@ -1,5 +1,6 @@
 // The text behind one citation (SPEC K1): title, date, page or section, and the chunk text,
 // loaded through GET /sources/{chunk_id} (the server's permission filter decides).
+// The document catalog (SPEC D13) has no chunk: its citation carries its own text.
 import { useQuery } from '@tanstack/react-query'
 import { api, errorMessage, unwrap } from '../api/client'
 import { Alert, Badge, Button, Dialog, Spinner } from '../components/ui'
@@ -34,20 +35,43 @@ export function SourceViewer({
   previewDrafts: boolean
   onClose: () => void
 }) {
+  // a closest document (SPEC D12) is not a numbered source of the answer
+  const heading = citation.marker.startsWith('D') ? `Closest document ${citation.n}` : `Source S${citation.n}`
+  const chunkId = citation.chunk_id
+  const catalog = citation.kind === 'catalog' || !chunkId
   const source = useQuery({
-    queryKey: ['source', citation.chunk_id, previewDrafts],
+    queryKey: ['source', chunkId, previewDrafts],
     queryFn: () =>
       unwrap(
         api.GET('/sources/{chunk_id}', {
-          params: { path: { chunk_id: citation.chunk_id }, query: { preview_drafts: previewDrafts } },
+          params: { path: { chunk_id: chunkId ?? '' }, query: { preview_drafts: previewDrafts } },
         }),
       ),
     retry: false,
+    enabled: !catalog,
   })
+  if (catalog) {
+    return (
+      <Dialog title={heading} onClose={onClose}>
+        <div className="flex flex-col gap-3">
+          <div>
+            <p className="text-base font-semibold text-slate-900">{citation.title}</p>
+            <p className="text-sm text-slate-600">The documents you can see, made on {formatDate(citation.doc_date)}</p>
+          </div>
+          <blockquote className="max-h-[50dvh] overflow-y-auto whitespace-pre-wrap rounded-lg border-l-4 border-blue-300 bg-slate-50 p-3 text-sm leading-relaxed text-slate-800">
+            {citation.content}
+          </blockquote>
+          <Button variant="secondary" onClick={onClose} className="self-end">
+            Close
+          </Button>
+        </div>
+      </Dialog>
+    )
+  }
   const data = source.data
   const place = placeLabel(data ?? citation)
   return (
-    <Dialog title={`Source S${citation.n}`} onClose={onClose}>
+    <Dialog title={heading} onClose={onClose}>
       <div className="flex flex-col gap-3">
         <div>
           <p className="text-base font-semibold text-slate-900">{data?.title ?? citation.title}</p>

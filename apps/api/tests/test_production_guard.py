@@ -19,6 +19,7 @@ REAL = {
     "REDIS_URL": "redis://r:6379/0",
     "JWT_SECRET": "p" * 40,
     "LLM_PROVIDERS": "ollama,groq",
+    "SEARCH_REWRITE_PROVIDERS": "groq,ollama",
     "EMBED_PROVIDER": "ollama",
     "EMAIL_PROVIDER": "smtp",
 }

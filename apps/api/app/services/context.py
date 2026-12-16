@@ -30,8 +30,8 @@ _MARKER = re.compile(r"\[\s*S\s*(\d+)\s*\]", re.IGNORECASE)
 @dataclass(frozen=True)
 class Source:
     n: int
-    chunk_id: uuid.UUID
-    document_id: uuid.UUID
+    chunk_id: uuid.UUID | None  # None for the document catalog (SPEC D13)
+    document_id: uuid.UUID | None
     title: str
     doc_date: str | None  # ISO date
     page: int | None
@@ -39,9 +39,26 @@ class Source:
     is_ocr: bool
     content: str
     label: str  # "[S1] Title · 2025-07-16 · page 3"
+    kind: str = "chunk"  # "chunk" | "catalog"
 
     def citation(self) -> dict:
-        """What is saved with the message and sent to the browser (no chunk text)."""
+        """What is saved with the message and sent to the browser (no chunk text). The
+        catalog has no chunk to open, so its citation carries its own text: the titles of
+        documents this asker may see (SPEC D13)."""
+        if self.kind == "catalog":
+            return {
+                "n": self.n,
+                "marker": f"S{self.n}",
+                "chunk_id": None,
+                "document_id": None,
+                "title": self.title,
+                "doc_date": self.doc_date,
+                "page": None,
+                "section": None,
+                "is_ocr": False,
+                "kind": "catalog",
+                "content": self.content,
+            }
         return {
             "n": self.n,
             "marker": f"S{self.n}",
@@ -146,3 +163,28 @@ def build_context(
         )
     text = "\n\n".join(f"{s.label}\n{s.content}" for s in chosen)
     return Context(sources=chosen, text=text, tokens=used)
+
+
+def add_catalog(context: Context, text: str, today_iso: str, title: str) -> Context:
+    """The document catalog as one more source, numbered after the chunks (SPEC D13)."""
+    n = len(context.sources) + 1
+    label = f"[S{n}] {title} · {today_iso} · list of documents"
+    content = clean_source_text(text)
+    source = Source(
+        n=n,
+        chunk_id=None,
+        document_id=None,
+        title=title,
+        doc_date=today_iso,
+        page=None,
+        section=None,
+        is_ocr=False,
+        content=content,
+        label=label,
+        kind="catalog",
+    )
+    return Context(
+        sources=[*context.sources, source],
+        text=(context.text + "\n\n" if context.text else "") + f"{label}\n{content}",
+        tokens=context.tokens + count_tokens(label) + count_tokens(content),
+    )

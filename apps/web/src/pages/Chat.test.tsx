@@ -109,6 +109,89 @@ describe('chat page', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
+  it('the document catalog opens with its own text, without loading a chunk (SPEC D13)', async () => {
+    const catalog: Citation = {
+      n: 2,
+      marker: 'S2',
+      chunk_id: null,
+      document_id: null,
+      title: 'Document catalog',
+      doc_date: '2026-12-16',
+      page: null,
+      section: null,
+      is_ocr: false,
+      kind: 'catalog',
+      content: 'Documents dated 2026-11-01 to 2026-11-30 that you can see (1):\n- Circular 10 · 2026-11-18 · Circular',
+    }
+    const api = mockApi({
+      'GET /me': json(makeMe()),
+      'POST /ask': streamResponse(['meta', META], ['done', done('One circular: Circular 10 [S2].', { citations: [catalog] })]),
+    })
+    renderAt('/chat')
+    const user = await typeAndAsk('which circulars came in November 2026?')
+    await user.click(await screen.findByRole('button', { name: /Source 2: Document catalog/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Source S2' })
+    expect(within(dialog).getByText(/Circular 10 · 2026-11-18 · Circular/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/The documents you can see/)).toBeInTheDocument()
+    expect(api.calls.some((r) => r.url.includes('/sources/'))).toBe(false)
+  })
+
+  it('a vague question gets a clarifying answer with the closest documents (SPEC D12)', async () => {
+    const api = mockApi({
+      'GET /me': json(makeMe()),
+      'POST /ask': streamResponse(
+        ['meta', META],
+        [
+          'done',
+          done("Your question is quite short, so I'm not sure what you need.", {
+            answer_type: 'clarify',
+            citations: [],
+            suggestions: [
+              { document_id: 'doc-1', chunk_id: 'chunk-9', title: 'Exam rules', doc_date: '2026-06-15', page: 2 },
+              { document_id: 'doc-2', chunk_id: 'chunk-7', title: 'Library rules', doc_date: null, page: 1 },
+            ],
+          }),
+        ],
+      ),
+      'GET /sources/chunk-9': json({
+        chunk_id: 'chunk-9',
+        document_id: 'doc-1',
+        title: 'Exam rules',
+        doc_date: '2026-06-15',
+        status: 'published',
+        page: 2,
+        section: null,
+        is_ocr: false,
+        content: 'Reach the hall 45 minutes early.',
+      }),
+    })
+    renderAt('/chat')
+    const user = await typeAndAsk('exam?')
+    expect(await screen.findByText('Please say a bit more')).toBeInTheDocument()
+    const closest = screen.getByRole('region', { name: 'Closest documents' })
+    expect(within(closest).getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Exam rules· 15 Jun 2026',
+      'Library rules',
+    ])
+    const answer = screen.getByRole('article', { name: 'Answer' })
+    expect(within(answer).getByRole('button', { name: 'Ask a coordinator' })).toBeInTheDocument()
+    await user.click(within(closest).getByRole('button', { name: /Exam rules/ }))
+    const dialog = await screen.findByRole('dialog', { name: 'Closest document 1' })
+    expect(await within(dialog).findByText('Reach the hall 45 minutes early.')).toBeInTheDocument()
+    expect(api.calls.some((r) => r.url.includes('/sources/chunk-9'))).toBe(true)
+  })
+
+  it('a plain not-found answer has no closest documents when there are none', async () => {
+    mockApi({
+      'GET /me': json(makeMe()),
+      'POST /ask': streamResponse(['done', done("I couldn't find this.", { answer_type: 'not_found', citations: [] })]),
+    })
+    renderAt('/chat')
+    await typeAndAsk('who won the cricket world cup')
+    expect(await screen.findByText('Not found')).toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: 'Closest documents' })).toBeNull()
+  })
+
   it('the source viewer shows the server error for a hidden source', async () => {
     mockApi({
       'GET /me': json(makeMe()),

@@ -1,0 +1,112 @@
+{
+ "set": "dev",
+ "mode": "answer",
+ "label": "list-catalog-false",
+ "created": "2026-12-16T17:41:06+00:00",
+ "options": {
+  "DOCUMENT_CATALOG": "false",
+  "LLM_PROVIDERS": "groq",
+  "GROQ_MODEL": "openai/gpt-oss-120b"
+ },
+ "sample_per_category": null,
+ "summary": {
+  "list": {
+   "rows": 4,
+   "correct": 25.0,
+   "right_page": 50.0,
+   "not_found": 2,
+   "clarify": 0,
+   "lang_ok": "-",
+   "llm_calls": 4
+  },
+  "ALL": {
+   "rows": 4,
+   "correct": 25.0,
+   "right_page": 50.0,
+   "not_found": 2,
+   "clarify": 0,
+   "lang_ok": "-",
+   "llm_calls": 4
+  }
+ },
+ "records": [
+  {
+   "id": "dev-046",
+   "category": "list",
+   "question": "list all holidays in 2026",
+   "answer_type": "answer",
+   "correct": false,
+   "right_page": true,
+   "lang_ok": null,
+   "content": "- 3 April 2026 – Good Friday [S2].\n- 25 December 2026 – Christmas [S1].",
+   "citations": [
+    {
+     "marker": "S2",
+     "title": "Holiday List 2026",
+     "page": 1
+    },
+    {
+     "marker": "S1",
+     "title": "Holiday List 2026",
+     "page": 1
+    }
+   ],
+   "latency_ms": 1443,
+   "model": "openai/gpt-oss-120b",
+   "llm_called": true
+  },
+  {
+   "id": "dev-047",
+   "category": "list",
+   "question": "which documents are available?",
+   "answer_type": "not_found",
+   "correct": false,
+   "right_page": false,
+   "lang_ok": null,
+   "content": "I couldn't find this in the published documents. Try asking with other words, or ask a coordinator.",
+   "citations": [],
+   "latency_ms": 1426,
+   "model": "openai/gpt-oss-120b",
+   "llm_called": true
+  },
+  {
+   "id": "dev-048",
+   "category": "list",
+   "question": "what documents were published in June 2026?",
+   "answer_type": "answer",
+   "correct": true,
+   "right_page": true,
+   "lang_ok": null,
+   "content": "The “Examination Rules 2026 (Revised)” was published on 15 June 2026 (page 1) [S1] and its continuation on page 2 was also dated 15 June 2026 [S4].",
+   "citations": [
+    {
+     "marker": "S1",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 1
+    },
+    {
+     "marker": "S4",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 2
+    }
+   ],
+   "latency_ms": 1315,
+   "model": "openai/gpt-oss-120b",
+   "llm_called": true
+  },
+  {
+   "id": "dev-049",
+   "category": "list",
+   "question": "what changed in the revised exam rules?",
+   "answer_type": "not_found",
+   "correct": false,
+   "right_page": false,
+   "lang_ok": null,
+   "content": "I couldn't find this in the published documents. Try asking with other words, or ask a coordinator.",
+   "citations": [],
+   "latency_ms": 1931,
+   "model": "openai/gpt-oss-120b",
+   "llm_called": true
+  }
+ ]
+}

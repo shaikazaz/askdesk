@@ -241,17 +241,25 @@ async def hybrid_search(
     )
 
 
-def merge_results(results: list[SearchResult], *, k: int, top_n: int) -> SearchResult:
+def merge_results(
+    results: list[SearchResult],
+    *,
+    k: int,
+    top_n: int,
+    weights: list[float] | None = None,
+) -> SearchResult:
     """One ranking from several searches of the same question (the original, a typo-fixed
-    one, rewrites: SPEC D6, D7): RRF over each search's fused list. A chunk keeps its best
-    similarity; counts are summed, the best keyword mode wins."""
+    one, rewrites: SPEC D6, D7): RRF over each search's fused list, each list's scores times
+    its weight (default 1). A chunk keeps its best similarity; counts are summed, the best
+    keyword mode wins."""
     if len(results) == 1:
         return results[0]
+    weights = weights or [1.0] * len(results)
     found: dict = {}
-    for result in results:
+    for result, weight in zip(results, weights, strict=True):
         for rank, hit in enumerate(result.candidates, start=1):
             entry = found.setdefault(hit.chunk.id, {"hit": hit, "score": 0.0, "best": rank})
-            entry["score"] += 1 / (k + rank)
+            entry["score"] += weight / (k + rank)
             entry["best"] = min(entry["best"], rank)
             if hit.similarity is not None and (
                 entry["hit"].similarity is None or hit.similarity > entry["hit"].similarity
@@ -315,3 +323,62 @@ def diversify(result: SearchResult, *, max_per_document: int, top_n: int) -> Sea
         seen[hit.document.id] = count + 1
     ordered = first + later
     return replace(result, candidates=ordered, hits=ordered[:top_n])
+
+
+ROW_MARKER = "\nTable columns:"  # second line of a table row's embed_text (SPEC D9)
+
+_PARENTS = text(
+    """
+    SELECT DISTINCT ON (r.id) r.id AS row_id, p.id AS parent_id
+    FROM chunks AS r
+    JOIN chunks AS p
+      ON p.document_id = r.document_id
+     AND p.id <> r.id
+     AND strpos(p.embed_text, :marker) = 0
+     AND strpos(p.content, r.content) > 0
+    WHERE r.id = ANY(CAST(:ids AS uuid[]))
+    ORDER BY r.id, p.chunk_index
+    """
+)
+
+
+async def rows_to_parents(
+    session: AsyncSession,
+    viewer: Viewer,
+    result: SearchResult,
+    *,
+    depth: int,
+    top_n: int,
+    preview_drafts: bool = False,
+) -> SearchResult:
+    """Small-to-big (SPEC D9): a table-row chunk finds the table, but the answer needs the
+    rows around it ("list all holidays") and the table's title. Each row chunk in the top
+    `depth` is replaced by the normal chunk of its document that contains it (its place in
+    the ranking is kept; a parent already ranked higher is not repeated). Parents are read
+    through the permission filter, like every chunk."""
+    rows = [
+        h.chunk.id for h in result.candidates[:depth] if ROW_MARKER in (h.chunk.embed_text or "")
+    ]
+    if not rows:
+        return result
+    pairs = (await session.execute(_PARENTS, {"ids": rows, "marker": ROW_MARKER})).all()
+    parent_of = {r.row_id: r.parent_id for r in pairs}
+    if not parent_of:
+        return result
+    loaded = await session.execute(
+        visible_chunks(viewer, preview_drafts=preview_drafts)
+        .add_columns(Document)
+        .where(Chunk.id.in_(set(parent_of.values())))
+    )
+    parents = {c.id: (c, d) for c, d in loaded.all()}
+    out: list[SearchHit] = []
+    seen: set = set()
+    for hit in result.candidates:
+        parent = parents.get(parent_of.get(hit.chunk.id))
+        if parent is not None:
+            hit = replace(hit, chunk=parent[0], document=parent[1])
+        if hit.chunk.id in seen:
+            continue
+        seen.add(hit.chunk.id)
+        out.append(hit)
+    return replace(result, candidates=out, hits=out[:top_n])
