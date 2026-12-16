@@ -604,6 +604,130 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/verified-answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Verified Answers
+         * @description Oldest first. kind=gap is the knowledge-gap list; status=needs_review shows answers
+         *     whose sources changed (SPEC F4).
+         */
+        get: operations["list_verified_answers_verified_answers_get"];
+        put?: never;
+        /**
+         * Propose
+         * @description Propose a verified answer (needs another staff member's approval), or record a
+         *     knowledge gap.
+         */
+        post: operations["propose_verified_answers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/verified-answers/{answer_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Verified Answer */
+        get: operations["get_verified_answer_verified_answers__answer_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/verified-answers/{answer_id}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Edit
+         * @description Edit = a new revision that needs approval again. Answering a knowledge gap is an
+         *     edit of the gap. A pending proposal of the same answer is replaced by this one.
+         */
+        post: operations["edit_verified_answers__answer_id__revisions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/verified-answers/{answer_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve
+         * @description Approve (or re-approve after needs_review). Never your own proposal: 403.
+         */
+        post: operations["approve_verified_answers__answer_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/verified-answers/{answer_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject
+         * @description Reject a proposal (or a needs_review answer that should not come back).
+         */
+        post: operations["reject_verified_answers__answer_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/verified-answers/{answer_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive
+         * @description Stop serving an answer, or close a knowledge gap.
+         */
+        post: operations["archive_verified_answers__answer_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -623,6 +747,14 @@ export interface components {
         AnswerIn: {
             /** Answer */
             answer: string;
+        };
+        /** ApproveIn */
+        ApproveIn: {
+            /**
+             * Document Ids
+             * @description New sources. Default: each source's published version.
+             */
+            document_ids?: string[] | null;
         };
         /** AskIn */
         AskIn: {
@@ -793,6 +925,15 @@ export interface components {
             /** Doc Date */
             doc_date?: string | null;
         };
+        /** EditIn */
+        EditIn: {
+            /** Question */
+            question: string;
+            /** Answer */
+            answer: string;
+            /** Document Ids */
+            document_ids: string[];
+        };
         /** EscalationIn */
         EscalationIn: {
             /**
@@ -877,6 +1018,28 @@ export interface components {
             /** Guest Expires At */
             guest_expires_at?: string | null;
         };
+        /** ProposeIn */
+        ProposeIn: {
+            /** Question */
+            question: string;
+            /** Answer */
+            answer?: string | null;
+            /** Document Ids */
+            document_ids?: string[];
+            /**
+             * Knowledge Gap
+             * @description The documents don't answer it: no answer, no sources.
+             * @default false
+             */
+            knowledge_gap: boolean;
+            /** Escalation Id */
+            escalation_id?: string | null;
+        };
+        /** RejectIn */
+        RejectIn: {
+            /** Reason */
+            reason?: string | null;
+        };
         /** ResetConfirmIn */
         ResetConfirmIn: {
             /** Token */
@@ -888,6 +1051,30 @@ export interface components {
         ResetRequestIn: {
             /** Email */
             email: string;
+        };
+        /** RevisionOut */
+        RevisionOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Revision */
+            revision: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "proposed" | "approved" | "rejected" | "needs_review" | "archived";
+            /** Is Knowledge Gap */
+            is_knowledge_gap: boolean;
+            /** Proposed By Email */
+            proposed_by_email: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
         };
         /** RoleIn */
         RoleIn: {
@@ -955,6 +1142,27 @@ export interface components {
             email: string;
             /** Password */
             password: string;
+        };
+        /** SourceDocOut */
+        SourceDocOut: {
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Title */
+            title: string;
+            /** Version */
+            version: number;
+            /** Status */
+            status: string;
+            /** Doc Date */
+            doc_date: string | null;
+            /**
+             * Published Version Id
+             * @description The published version of this document, when this one is not it (F4).
+             */
+            published_version_id: string | null;
         };
         /** SourceOut */
         SourceOut: {
@@ -1091,14 +1299,61 @@ export interface components {
             /** Context */
             ctx?: Record<string, never>;
         };
-        /** VerifiedOut */
-        VerifiedOut: {
+        /** VerifiedDetailOut */
+        VerifiedDetailOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Group Id
+             * Format: uuid
+             */
+            group_id: string;
+            /** Revision */
+            revision: number;
+            /** Question */
+            question: string;
+            /** Answer */
+            answer: string;
             /**
              * Status
-             * @default verified
-             * @constant
+             * @enum {string}
              */
-            status: "verified";
+            status: "proposed" | "approved" | "rejected" | "needs_review" | "archived";
+            /** Is Knowledge Gap */
+            is_knowledge_gap: boolean;
+            /** Review Reason */
+            review_reason: string | null;
+            /** Escalation Id */
+            escalation_id: string | null;
+            /** Proposed By Email */
+            proposed_by_email: string | null;
+            /** Approved By Email */
+            approved_by_email: string | null;
+            /** Approved At */
+            approved_at: string | null;
+            /** Rejected By Email */
+            rejected_by_email: string | null;
+            /** Rejected At */
+            rejected_at: string | null;
+            /** Reject Reason */
+            reject_reason: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Sources */
+            sources: components["schemas"]["SourceDocOut"][];
+            /**
+             * Can Approve
+             * @description False for your own proposals (SPEC F2).
+             */
+            can_approve: boolean;
+            /** Revisions */
+            revisions: components["schemas"]["RevisionOut"][];
         };
         /** WorkspaceOut */
         WorkspaceOut: {
@@ -1113,6 +1368,69 @@ export interface components {
              * @description Shown as tappable examples on the chat page (K1).
              */
             example_questions?: string[];
+        };
+        /** VerifiedOut */
+        app__api__auth__VerifiedOut: {
+            /**
+             * Status
+             * @default verified
+             * @constant
+             */
+            status: "verified";
+        };
+        /** VerifiedOut */
+        app__api__verified_answers__VerifiedOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Group Id
+             * Format: uuid
+             */
+            group_id: string;
+            /** Revision */
+            revision: number;
+            /** Question */
+            question: string;
+            /** Answer */
+            answer: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "proposed" | "approved" | "rejected" | "needs_review" | "archived";
+            /** Is Knowledge Gap */
+            is_knowledge_gap: boolean;
+            /** Review Reason */
+            review_reason: string | null;
+            /** Escalation Id */
+            escalation_id: string | null;
+            /** Proposed By Email */
+            proposed_by_email: string | null;
+            /** Approved By Email */
+            approved_by_email: string | null;
+            /** Approved At */
+            approved_at: string | null;
+            /** Rejected By Email */
+            rejected_by_email: string | null;
+            /** Rejected At */
+            rejected_at: string | null;
+            /** Reject Reason */
+            reject_reason: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Sources */
+            sources: components["schemas"]["SourceDocOut"][];
+            /**
+             * Can Approve
+             * @description False for your own proposals (SPEC F2).
+             */
+            can_approve: boolean;
         };
     };
     responses: never;
@@ -1197,7 +1515,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["VerifiedOut"];
+                    "application/json": components["schemas"]["app__api__auth__VerifiedOut"];
                 };
             };
             /** @description Validation Error */
@@ -2124,6 +2442,240 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StaffEscalationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_verified_answers_verified_answers_get: {
+        parameters: {
+            query?: {
+                status?: ("proposed" | "approved" | "rejected" | "needs_review" | "archived") | null;
+                kind?: ("answer" | "gap") | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["app__api__verified_answers__VerifiedOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    propose_verified_answers_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerifiedDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_verified_answer_verified_answers__answer_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                answer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerifiedDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    edit_verified_answers__answer_id__revisions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                answer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EditIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerifiedDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_verified_answers__answer_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                answer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ApproveIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerifiedDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_verified_answers__answer_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                answer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RejectIn"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerifiedDetailOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_verified_answers__answer_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                answer_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerifiedDetailOut"];
                 };
             };
             /** @description Validation Error */

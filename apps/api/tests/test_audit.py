@@ -18,7 +18,7 @@ async def ws(db_session):
     return await make_workspace(db_session, slug="cse", email_domain="college.edu")
 
 
-def test_spec_actions_are_all_allowed():
+def test_spec_actions_are_all_allowed():  # A9 + F2
     assert set(audit.AUDIT_ACTIONS) == {
         "publish",
         "replace",
@@ -27,6 +27,12 @@ def test_spec_actions_are_all_allowed():
         "approve",
         "role_change",
         "data_deletion",
+        # SPEC F2: the verified-answer review trail
+        "propose",
+        "reject",
+        "edit",
+        "archive",
+        "knowledge_gap",
     }
 
 

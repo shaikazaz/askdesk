@@ -105,7 +105,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/VerifiedOut"
+                  "$ref": "#/components/schemas/app__api__auth__VerifiedOut"
                 }
               }
             }
@@ -1579,6 +1579,413 @@
           }
         }
       }
+    },
+    "/verified-answers": {
+      "get": {
+        "tags": [
+          "verified answers"
+        ],
+        "summary": "List Verified Answers",
+        "description": "Oldest first. kind=gap is the knowledge-gap list; status=needs_review shows answers\nwhose sources changed (SPEC F4).",
+        "operationId": "list_verified_answers_verified_answers_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "proposed",
+                    "approved",
+                    "rejected",
+                    "needs_review",
+                    "archived"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "answer",
+                    "gap"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/app__api__verified_answers__VerifiedOut"
+                  },
+                  "title": "Response List Verified Answers Verified Answers Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "verified answers"
+        ],
+        "summary": "Propose",
+        "description": "Propose a verified answer (needs another staff member's approval), or record a\nknowledge gap.",
+        "operationId": "propose_verified_answers_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposeIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifiedDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/verified-answers/{answer_id}": {
+      "get": {
+        "tags": [
+          "verified answers"
+        ],
+        "summary": "Get Verified Answer",
+        "operationId": "get_verified_answer_verified_answers__answer_id__get",
+        "parameters": [
+          {
+            "name": "answer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Answer Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifiedDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/verified-answers/{answer_id}/revisions": {
+      "post": {
+        "tags": [
+          "verified answers"
+        ],
+        "summary": "Edit",
+        "description": "Edit = a new revision that needs approval again. Answering a knowledge gap is an\nedit of the gap. A pending proposal of the same answer is replaced by this one.",
+        "operationId": "edit_verified_answers__answer_id__revisions_post",
+        "parameters": [
+          {
+            "name": "answer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Answer Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EditIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifiedDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/verified-answers/{answer_id}/approve": {
+      "post": {
+        "tags": [
+          "verified answers"
+        ],
+        "summary": "Approve",
+        "description": "Approve (or re-approve after needs_review). Never your own proposal: 403.",
+        "operationId": "approve_verified_answers__answer_id__approve_post",
+        "parameters": [
+          {
+            "name": "answer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Answer Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ApproveIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifiedDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/verified-answers/{answer_id}/reject": {
+      "post": {
+        "tags": [
+          "verified answers"
+        ],
+        "summary": "Reject",
+        "description": "Reject a proposal (or a needs_review answer that should not come back).",
+        "operationId": "reject_verified_answers__answer_id__reject_post",
+        "parameters": [
+          {
+            "name": "answer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Answer Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RejectIn"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifiedDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/verified-answers/{answer_id}/archive": {
+      "post": {
+        "tags": [
+          "verified answers"
+        ],
+        "summary": "Archive",
+        "description": "Stop serving an answer, or close a knowledge gap.",
+        "operationId": "archive_verified_answers__answer_id__archive_post",
+        "parameters": [
+          {
+            "name": "answer_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Answer Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifiedDetailOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1615,6 +2022,29 @@
           "answer"
         ],
         "title": "AnswerIn"
+      },
+      "ApproveIn": {
+        "properties": {
+          "document_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "type": "array",
+                "maxItems": 50
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Ids",
+            "description": "New sources. Default: each source's published version."
+          }
+        },
+        "type": "object",
+        "title": "ApproveIn"
       },
       "AskIn": {
         "properties": {
@@ -2087,6 +2517,36 @@
         "type": "object",
         "title": "DocumentPatch"
       },
+      "EditIn": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "maxLength": 10000,
+            "title": "Question"
+          },
+          "answer": {
+            "type": "string",
+            "maxLength": 50000,
+            "title": "Answer"
+          },
+          "document_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Document Ids"
+          }
+        },
+        "type": "object",
+        "required": [
+          "question",
+          "answer",
+          "document_ids"
+        ],
+        "title": "EditIn"
+      },
       "EscalationIn": {
         "properties": {
           "message_id": {
@@ -2301,6 +2761,77 @@
         ],
         "title": "MeOut"
       },
+      "ProposeIn": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "maxLength": 10000,
+            "title": "Question"
+          },
+          "answer": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 50000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer"
+          },
+          "document_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Document Ids"
+          },
+          "knowledge_gap": {
+            "type": "boolean",
+            "title": "Knowledge Gap",
+            "description": "The documents don't answer it: no answer, no sources.",
+            "default": false
+          },
+          "escalation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Escalation Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "question"
+        ],
+        "title": "ProposeIn"
+      },
+      "RejectIn": {
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "title": "RejectIn"
+      },
       "ResetConfirmIn": {
         "properties": {
           "token": {
@@ -2335,6 +2866,60 @@
           "email"
         ],
         "title": "ResetRequestIn"
+      },
+      "RevisionOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "proposed",
+              "approved",
+              "rejected",
+              "needs_review",
+              "archived"
+            ],
+            "title": "Status"
+          },
+          "is_knowledge_gap": {
+            "type": "boolean",
+            "title": "Is Knowledge Gap"
+          },
+          "proposed_by_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposed By Email"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "revision",
+          "status",
+          "is_knowledge_gap",
+          "proposed_by_email",
+          "created_at"
+        ],
+        "title": "RevisionOut"
       },
       "RoleIn": {
         "properties": {
@@ -2543,6 +3128,62 @@
           "password"
         ],
         "title": "SignupIn"
+      },
+      "SourceDocOut": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "doc_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Date"
+          },
+          "published_version_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published Version Id",
+            "description": "The published version of this document, when this one is not it (F4)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "title",
+          "version",
+          "status",
+          "doc_date",
+          "published_version_id"
+        ],
+        "title": "SourceDocOut"
       },
       "SourceOut": {
         "properties": {
@@ -2951,17 +3592,184 @@
         ],
         "title": "ValidationError"
       },
-      "VerifiedOut": {
+      "VerifiedDetailOut": {
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "group_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Group Id"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "question": {
+            "type": "string",
+            "title": "Question"
+          },
+          "answer": {
+            "type": "string",
+            "title": "Answer"
+          },
           "status": {
             "type": "string",
-            "const": "verified",
-            "title": "Status",
-            "default": "verified"
+            "enum": [
+              "proposed",
+              "approved",
+              "rejected",
+              "needs_review",
+              "archived"
+            ],
+            "title": "Status"
+          },
+          "is_knowledge_gap": {
+            "type": "boolean",
+            "title": "Is Knowledge Gap"
+          },
+          "review_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Reason"
+          },
+          "escalation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Escalation Id"
+          },
+          "proposed_by_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposed By Email"
+          },
+          "approved_by_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By Email"
+          },
+          "approved_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "rejected_by_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejected By Email"
+          },
+          "rejected_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejected At"
+          },
+          "reject_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reject Reason"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceDocOut"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "can_approve": {
+            "type": "boolean",
+            "title": "Can Approve",
+            "description": "False for your own proposals (SPEC F2)."
+          },
+          "revisions": {
+            "items": {
+              "$ref": "#/components/schemas/RevisionOut"
+            },
+            "type": "array",
+            "title": "Revisions"
           }
         },
         "type": "object",
-        "title": "VerifiedOut"
+        "required": [
+          "id",
+          "group_id",
+          "revision",
+          "question",
+          "answer",
+          "status",
+          "is_knowledge_gap",
+          "review_reason",
+          "escalation_id",
+          "proposed_by_email",
+          "approved_by_email",
+          "approved_at",
+          "rejected_by_email",
+          "rejected_at",
+          "reject_reason",
+          "created_at",
+          "sources",
+          "can_approve",
+          "revisions"
+        ],
+        "title": "VerifiedDetailOut"
       },
       "WorkspaceOut": {
         "properties": {
@@ -2993,6 +3801,189 @@
           "is_demo"
         ],
         "title": "WorkspaceOut"
+      },
+      "app__api__auth__VerifiedOut": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "verified",
+            "title": "Status",
+            "default": "verified"
+          }
+        },
+        "type": "object",
+        "title": "VerifiedOut"
+      },
+      "app__api__verified_answers__VerifiedOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "group_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Group Id"
+          },
+          "revision": {
+            "type": "integer",
+            "title": "Revision"
+          },
+          "question": {
+            "type": "string",
+            "title": "Question"
+          },
+          "answer": {
+            "type": "string",
+            "title": "Answer"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "proposed",
+              "approved",
+              "rejected",
+              "needs_review",
+              "archived"
+            ],
+            "title": "Status"
+          },
+          "is_knowledge_gap": {
+            "type": "boolean",
+            "title": "Is Knowledge Gap"
+          },
+          "review_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Reason"
+          },
+          "escalation_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Escalation Id"
+          },
+          "proposed_by_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Proposed By Email"
+          },
+          "approved_by_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By Email"
+          },
+          "approved_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "rejected_by_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejected By Email"
+          },
+          "rejected_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rejected At"
+          },
+          "reject_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reject Reason"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceDocOut"
+            },
+            "type": "array",
+            "title": "Sources"
+          },
+          "can_approve": {
+            "type": "boolean",
+            "title": "Can Approve",
+            "description": "False for your own proposals (SPEC F2)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "group_id",
+          "revision",
+          "question",
+          "answer",
+          "status",
+          "is_knowledge_gap",
+          "review_reason",
+          "escalation_id",
+          "proposed_by_email",
+          "approved_by_email",
+          "approved_at",
+          "rejected_by_email",
+          "rejected_at",
+          "reject_reason",
+          "created_at",
+          "sources",
+          "can_approve"
+        ],
+        "title": "VerifiedOut"
       }
     }
   }

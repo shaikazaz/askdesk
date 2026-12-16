@@ -3,6 +3,7 @@
 ## Current
 Prompt 7 (escalations and verified answers, SPEC F1-F4 + K1 screens): in progress.
 - [x] 7.1 F1: escalations (ask a coordinator with the question + sources tried, staff queue open/in progress/answered oldest first, take, answer, email through Celery, response time; students see only their own); messages.sources_tried; migration 0003
+- [x] 7.2 F2: verified answers (propose with published sources or a knowledge gap, approval by a different staff member: self-approval 403 in code + DB, reject, archive, edit = new revision that needs approval again, audit for each); migration 0004
 
 ## Prompt 6
 Prompt 6 (web app on phone and PC, SPEC K1, K2): done. Laptop checks passed (2026-12-16); phone checks deferred to Prompt 10 (HTTPS domain).

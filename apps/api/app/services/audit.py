@@ -9,6 +9,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.security import utcnow
 from app.models import AuditLog
 
 # SPEC A9. Later prompts add the endpoints that write the other actions.
@@ -20,6 +21,12 @@ AUDIT_ACTIONS = (
     "approve",
     "role_change",
     "data_deletion",
+    # Verified answers (SPEC F2)
+    "propose",
+    "reject",
+    "edit",
+    "archive",
+    "knowledge_gap",
 )
 
 
@@ -42,6 +49,9 @@ def record(
         target_type=target_type,
         target_id=target_id,
         details=details or {},
+        # The real clock, not now() (the transaction start): two actions in one
+        # transaction (replace, then publish) keep their order.
+        created_at=utcnow(),
     )
     session.add(entry)
     return entry

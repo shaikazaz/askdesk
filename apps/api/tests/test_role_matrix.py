@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from app.models import Escalation
+from app.models import Escalation, VerifiedAnswer, VerifiedAnswerSource
 from tests.auth_helpers import PASSWORD, csrf, log_in, make_active_user, make_guest
 from tests.doc_helpers import fixture_bytes
 from tests.factories import make_document, make_workspace
@@ -115,6 +115,21 @@ MATRIX: dict[tuple[str, str], Row] = {
     ("POST", "/escalations/{escalation_id}/answer"): Row(
         staff_only(200), lambda w: {"answer": "Yes, until 20 July."}
     ),
+    # Verified answers (SPEC F2, F4): staff and admins only. {answer_id} was proposed by a
+    # third staff member, so staff and admins may approve it.
+    ("GET", "/verified-answers"): Row(staff_only(200)),
+    ("POST", "/verified-answers"): Row(
+        staff_only(201),
+        lambda w: {"question": "Q?", "answer": "A.", "document_ids": [str(w["doc"].id)]},
+    ),
+    ("GET", "/verified-answers/{answer_id}"): Row(staff_only(200)),
+    ("POST", "/verified-answers/{answer_id}/revisions"): Row(
+        staff_only(201),
+        lambda w: {"question": "Q?", "answer": "A2.", "document_ids": [str(w["doc"].id)]},
+    ),
+    ("POST", "/verified-answers/{answer_id}/approve"): Row(staff_only(200)),
+    ("POST", "/verified-answers/{answer_id}/reject"): Row(staff_only(200)),
+    ("POST", "/verified-answers/{answer_id}/archive"): Row(staff_only(200)),
 }
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
@@ -167,12 +182,24 @@ async def world(db_session, settings):
     member = await make_active_user(db_session, ws, role="member")
     escalation = Escalation(workspace_id=ws.id, user_id=member.id, question="Elective change?")
     db_session.add(escalation)
+    proposer = await make_active_user(db_session, ws, role="staff")
+    proposal = VerifiedAnswer(
+        workspace_id=ws.id, question="Q?", answer="A.", proposed_by=proposer.id
+    )
+    db_session.add(proposal)
+    await db_session.flush()
+    db_session.add(
+        VerifiedAnswerSource(
+            workspace_id=ws.id, verified_answer_id=proposal.id, document_id=published.id
+        )
+    )
     await db_session.flush()
     return {
         "ws": ws,
         "demo": demo,
         "member": member,
         "escalation": escalation,
+        "proposal": proposal,
         "staff": await make_active_user(db_session, ws, role="staff"),
         "admin": await make_active_user(db_session, ws, role="admin"),
         "guest": await make_guest(db_session, demo),
@@ -206,6 +233,7 @@ async def test_role_gets_expected_status(
         document_id=world[row.doc].id,
         chunk_id=world["chunk"].id,
         escalation_id=world["escalation"].id,
+        answer_id=world["proposal"].id,
     )
     response = await db_client.request(
         method,
