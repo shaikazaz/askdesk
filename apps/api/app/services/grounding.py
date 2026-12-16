@@ -5,7 +5,11 @@
 2. The answer is split into units: sentences, or a whole list (with its "... used for:"
    line), so one citation at the end of a list covers the list. After a line ending in ":",
    plain lines without a list mark also belong to the list, up to the first one with [S#].
-3. A unit without a valid [S#] is dropped (E2: cite after every sentence).
+3. A unit without a valid [S#] is dropped (E2: cite after every sentence), except: the
+   citation of a paragraph's last sentence covers the earlier sentences of that paragraph
+   (owner, 2026-12-16, Q8: the dropped first sentence was the actual answer). Their numbers
+   are checked against that source, and the cover only counts if the last sentence is kept,
+   so a kept sentence is never left without a marker after it.
 4. Every number in a unit (days, years, amounts, percentages) must appear in the text or
    label of a source that unit cites; otherwise the unit is dropped. The label counts, so
    "changed by Circular 10 dated 18 Nov 2026" is grounded by "[S2] ... Circular 10 ·
@@ -109,22 +113,34 @@ def _supported(n: int, allowed: set[int]) -> bool:
     return False
 
 
+def _missing_numbers(unit: str, cited: list[int], sources: Mapping[int, Source]) -> list[int]:
+    allowed: set[int] = set()
+    for n in cited:
+        allowed |= numbers_in(sources[n].label) | numbers_in(sources[n].content)
+    return sorted(n for n in _claimed_numbers(unit) if not _supported(n, allowed))
+
+
+def _cited(unit: str, sources: Mapping[int, Source]) -> list[int]:
+    return [int(n) for n in _MARKER.findall(unit) if int(n) in sources]
+
+
 def ground_answer(text: str, sources: Mapping[int, Source]) -> Grounded:
     text = move_markers_before_stop(text)
     kept_paragraphs: list[tuple[str, list[str]]] = []
     kept = uncited = ungrounded = 0
     unsupported: list[int] = []
     for kind, units in _paragraphs(text):
+        # the paragraph's closing citation, if its last sentence survives the check
+        cover = _cited(units[-1], sources)
+        if cover and _missing_numbers(units[-1], cover, sources):
+            cover = []
         kept_units = []
         for unit in units:
-            cited = [int(n) for n in _MARKER.findall(unit) if int(n) in sources]
+            cited = _cited(unit, sources) or cover
             if not cited:
                 uncited += 1
                 continue
-            allowed: set[int] = set()
-            for n in cited:
-                allowed |= numbers_in(sources[n].label) | numbers_in(sources[n].content)
-            missing = sorted(n for n in _claimed_numbers(unit) if not _supported(n, allowed))
+            missing = _missing_numbers(unit, cited, sources)
             if missing:
                 ungrounded += 1
                 unsupported.extend(missing)

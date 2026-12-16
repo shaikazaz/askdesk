@@ -384,10 +384,18 @@ async def test_a_sentence_with_a_made_up_number_is_dropped(app, db_client, db_se
 
 
 async def test_uncited_sentences_are_dropped(app, db_client, member):
-    use_llm(app, "The exam hall is large. It is on 12 November 2025. [S1]")
+    use_llm(app, "It is on 12 November 2025 [S1]. The exam hall is large.")
     _, events = await ask(db_client, "When is the DBMS exam?")
     assert last(events)["content"] == "It is on 12 November 2025 [S1]."
     assert last(events)["checks"] == {"dropped_uncited": 1, "dropped_ungrounded": 0}
+
+
+async def test_a_closing_citation_covers_its_paragraph(app, db_client, member):
+    """Owner's Q8 decision: the citation at the end of a paragraph covers it."""
+    use_llm(app, "The DBMS exam is not moved. It is on 12 November 2025. [S1]")
+    _, events = await ask(db_client, "When is the DBMS exam?")
+    assert last(events)["content"] == "The DBMS exam is not moved. It is on 12 November 2025 [S1]."
+    assert last(events)["checks"] == {"dropped_uncited": 0, "dropped_ungrounded": 0}
 
 
 async def test_nothing_grounded_left_is_not_found(app, db_client, member, caplog):

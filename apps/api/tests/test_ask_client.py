@@ -150,7 +150,9 @@ def test_daily_limit_is_not_waited_for(monkeypatch):
         ("On Monday [S1]. In hall B [S1].", (2, 2)),
         ("On Monday [S1]. In hall B.", (1, 2)),
         ("On Monday. In hall B.", (0, 2)),
-        ("- Rule one [S1]\n- Rule two [S2]", (1, 1)),
+        ("- Rule one [S1]\n- Rule two [S2]", (2, 2)),
+        ("On Monday. In hall B [S1].", (2, 2)),  # the closing [S1] covers the paragraph
+        ("On Monday.\nIn hall B [S1].", (1, 2)),  # but not the line before it
     ],
 )
 def test_sentence_coverage(content, expected):
@@ -238,12 +240,12 @@ def test_unreachable_api_is_reported(capsys):
         (
             "The B. Tech 7th Semester Regular examinations were not postponed in December 2026. "
             "They will proceed as originally scheduled (07th December 2026 onwards). [S1]",
-            (1, 2),
+            (2, 2),
         ),
         ("Contact Dr. Rao in room 4 [S1]. Fees are due [S2].", (2, 2)),
         # answer-v2 run, Q7: "a." is a list mark, not the end of a sentence
         ("Used for:\na. Field data collection\nLaboratory chemicals\nSensors etc [S1].", (1, 1)),
-        ("Steps:\n1. Apply online.\n2. Pay the fee [S1].", (1, 2)),
+        ("Steps:\n1. Apply online.\n2. Pay the fee [S1].", (2, 2)),
     ],
 )
 def test_abbreviations_do_not_end_sentences(content, expected):

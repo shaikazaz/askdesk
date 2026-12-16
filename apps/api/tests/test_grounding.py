@@ -65,18 +65,58 @@ def test_numbers_count_only_from_the_sources_a_sentence_cites():
     assert ground_answer("It ends on 2 December 2026 [S3][S2].", SOURCES).kept == 1
 
 
-def test_uncited_sentences_are_dropped_and_counted():
-    """Q8 of the run: the first sentence had no citation."""
+Q8_SOURCE = src(1, "Except B. Tech 7th Semester Regular, which continue from 07th December 2026.")
+
+
+def test_a_paragraph_citation_covers_its_earlier_sentences():
+    """Q8 of the run: only the last sentence had [S1]; the first one was the actual answer."""
     text = (
         "The B. Tech 7th Semester Regular examinations were not postponed in December 2026. "
         "They will proceed as originally scheduled (07th December 2026 onwards). [S1]"
     )
-    source = src(1, "Except B. Tech 7th Semester Regular, which continue from 07th December 2026.")
-    result = ground_answer(text, {1: source})
-    assert (result.kept, result.dropped_uncited) == (1, 1)
+    result = ground_answer(text, {1: Q8_SOURCE})
+    assert (result.kept, result.dropped_uncited, result.dropped_ungrounded) == (2, 0, 0)
     assert result.text == (
+        "The B. Tech 7th Semester Regular examinations were not postponed in December 2026. "
         "They will proceed as originally scheduled (07th December 2026 onwards) [S1]."
     )
+
+
+def test_a_covered_sentence_still_has_its_numbers_checked():
+    text = "Exams start on 09 December 2026. The 7th semester continues on 07th December [S1]."
+    result = ground_answer(text, {1: Q8_SOURCE})
+    assert (result.kept, result.dropped_ungrounded, result.unsupported_numbers) == (1, 1, [9])
+    assert result.text == "The 7th semester continues on 07th December [S1]."
+
+
+def test_without_a_closing_citation_uncited_sentences_are_dropped():
+    """The cover comes only from the paragraph's last sentence."""
+    text = "The 7th semester continues [S1]. Other exams moved. Ask your HOD."
+    result = ground_answer(text, {1: Q8_SOURCE})
+    assert (result.kept, result.dropped_uncited) == (1, 2)
+    assert result.text == "The 7th semester continues [S1]."
+
+
+def test_no_cover_when_the_closing_sentence_is_dropped():
+    """Else "Exams are not postponed." would be kept with no marker anywhere after it."""
+    text = "Exams are not postponed. They continue from 15 December 2026 [S1]."
+    result = ground_answer(text, {1: Q8_SOURCE})
+    assert (result.kept, result.dropped_uncited, result.dropped_ungrounded) == (0, 1, 1)
+    assert result.text == ""
+
+
+def test_the_cover_does_not_cross_paragraphs():
+    text = "Exams are not postponed.\nThe 7th semester continues [S1]."
+    result = ground_answer(text, {1: Q8_SOURCE})
+    assert (result.kept, result.dropped_uncited) == (1, 1)
+    assert result.text == "The 7th semester continues [S1]."
+
+
+def test_covered_sentences_use_the_closing_sources_only():
+    """The cover is the last sentence's markers: 2026 is in S2, not in the calendar S3."""
+    text = "The new date is 02 December 2026. The calendar said Tuesday [S3]."
+    result = ground_answer(text, SOURCES)
+    assert (result.kept, result.dropped_ungrounded, result.unsupported_numbers) == (1, 1, [2026])
 
 
 def test_markers_after_the_full_stop_belong_to_their_sentence():

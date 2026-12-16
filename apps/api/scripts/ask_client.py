@@ -187,17 +187,42 @@ def dropped(result: Result) -> str:
     )
 
 
+def _paragraphs(content: str) -> list[str]:
+    """One string per line, except that a line ending in ":" takes the next lines up to the
+    first one with a [S#] (a list), like the server's grounding check."""
+    blocks: list[str] = []
+    open_list = False
+    for line in _LIST_MARK.sub("", content).splitlines():
+        if not line.strip():
+            open_list = False
+            continue
+        if open_list:
+            blocks[-1] += " " + line.strip()
+            open_list = not _MARKER.search(line)
+            continue
+        blocks.append(line.strip())
+        open_list = line.rstrip().endswith(":")
+    return blocks
+
+
 def sentence_coverage(content: str) -> tuple[int, int]:
-    """(sentences with a [S#] marker at their end or inside, all sentences)."""
-    pieces: list[str] = []
-    for piece in _SENTENCE.split(_LIST_MARK.sub("", content).strip()):
-        if pieces and _ABBREVIATION_END.search(pieces[-1]):
-            pieces[-1] += " " + piece
-        else:
-            pieces.append(piece)
-    sentences = [s for s in pieces if _MARKER.sub("", s).strip(" .")]
-    cited = sum(1 for s in sentences if _MARKER.search(s))
-    return cited, len(sentences)
+    """(cited sentences, all sentences). A sentence is cited by a [S#] at its end or inside,
+    or by the [S#] closing its paragraph (owner's Q8 rule, same as the server)."""
+    cited = total = 0
+    for block in _paragraphs(content):
+        pieces: list[str] = []
+        for piece in _SENTENCE.split(block):
+            if pieces and _ABBREVIATION_END.search(pieces[-1]):
+                pieces[-1] += " " + piece
+            else:
+                pieces.append(piece)
+        sentences = [s for s in pieces if _MARKER.sub("", s).strip(" .")]
+        if not sentences:
+            continue
+        covered = bool(_MARKER.search(sentences[-1]))
+        cited += sum(1 for s in sentences if covered or _MARKER.search(s))
+        total += len(sentences)
+    return cited, total
 
 
 def citations_verdict(result: Result) -> str:
