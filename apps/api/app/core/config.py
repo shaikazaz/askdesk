@@ -75,6 +75,16 @@ class Settings(BaseSettings):
     # 10 answerable questions scored 0.58-0.71, 8 off-topic ones 0.29-0.56. 0.50 blocks the
     # clearly off-topic ones; borderline ones go to the LLM, whose NOT_FOUND is the 2nd gate.
     SEARCH_MIN_SIMILARITY: float = Field(default=0.50, ge=0, le=1)
+    # SPEC D5: no chunk has every word -> try an OR of the words; a chunk needs at least
+    # SEARCH_OR_MIN_SHARE of them (rounded up). Such a partial match lets the LLM run only
+    # when the best vector match is at least SEARCH_MIN_SIMILARITY_ANY. Measured on the eval
+    # sets (DECISIONS, Prompt 8A): weight 1.0 lowered pilot hit@5 90.1 -> 88.9, 0.5 kept
+    # hit@5 but lowered MRR, 0.0 keeps the ranking and still unblocks 6 of 9 questions. So
+    # the OR list only opens the weak-search gate; it does not move the ranking.
+    SEARCH_OR_FALLBACK: bool = True
+    SEARCH_OR_WEIGHT: float = Field(default=0.0, ge=0, le=1)  # RRF weight of an OR-only list
+    SEARCH_OR_MIN_SHARE: float = Field(default=0.5, ge=0, le=1)
+    SEARCH_MIN_SIMILARITY_ANY: float = Field(default=0.40, ge=0, le=1)
     HNSW_EF_SEARCH: int = 100
     CONTEXT_TOKEN_BUDGET: int = 6000
     # At most this many chunks of one document in the answer context (owner, 2026-12-16):

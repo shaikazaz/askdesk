@@ -71,6 +71,9 @@ services:
       - uploads:/data/uploads
       - ./tests/fixtures:/fixtures:ro
       - ./demo_docs:/demo_docs:ro
+      # Eval questions and reports (SPEC H1): public set + the private pilot set (never in Git).
+      - ./evals:/evals
+      - ./private/eval:/private_eval
     ports:
       - "127.0.0.1:8000:8000"
     extra_hosts:

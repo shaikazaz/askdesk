@@ -16,6 +16,7 @@ Every outcome is saved as an assistant message: answer_type, citations, tokens, 
 provider, model and prompt_version.
 """
 
+import datetime as dt
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -43,8 +44,9 @@ from app.services.context import build_context
 from app.services.grounding import ground_answer
 from app.services.permissions import Viewer
 from app.services.prompts import answer_messages, today_in_kolkata
+from app.services.retrieve import retrieve
 from app.services.rewrite import Turn, rewrite_question
-from app.services.search import SearchHit, hybrid_search
+from app.services.search import SearchHit
 from app.services.verified import find_verified_answer
 
 log = get_logger("app.services.answer")
@@ -92,6 +94,8 @@ class AskContext:
     skip_verified: bool = False
     # What search found for this question, saved with the answer (SPEC F1 escalations).
     sources_tried: list[dict] = field(default_factory=list)
+    # Today's date (Asia/Kolkata); None = the real date. The eval runner pins it (SPEC D10).
+    today: dt.date | None = None
 
 
 @dataclass
@@ -293,10 +297,19 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             yield event
         return
 
-    # D2: hybrid search through the one permission filter
-    result = await hybrid_search(
-        ctx.session, ctx.viewer, standalone, vector, settings=s, preview_drafts=ctx.preview_drafts
+    # D2, D5-D13: retrieval through the one permission filter
+    today = ctx.today or today_in_kolkata()
+    found = await retrieve(
+        ctx.session,
+        ctx.viewer,
+        standalone,
+        settings=s,
+        embedder=ctx.embedder,
+        vector=vector,
+        today=today,
+        preview_drafts=ctx.preview_drafts,
     )
+    result = found.result
     context = build_context(
         result.candidates,
         budget=s.CONTEXT_TOKEN_BUDGET,
@@ -309,7 +322,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         if chosen
         else result.hits[:TRIED_WHEN_WEAK]
     )
-    if result.is_weak(s.SEARCH_MIN_SIMILARITY) or not context.sources:
+    if found.weak or not context.sources:
         log.info(
             "weak_search",
             best_similarity=result.best_similarity,
@@ -323,7 +336,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         workspace_name=ctx.workspace.name,
         question=standalone,
         sources_text=context.text,
-        today=today_in_kolkata(),
+        today=today,
         version=s.ANSWER_PROMPT_VERSION,
     )
     sources = context.by_number()

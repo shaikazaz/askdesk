@@ -4,22 +4,26 @@
   WHERE filter can stop before it finds enough allowed rows, so the iterative scan of
   pgvector >= 0.8 keeps going until the LIMIT is filled.
 - Keyword: Postgres full-text search, websearch_to_tsquery('english', question) on the
-  generated chunks.tsv column (GIN index), ranked by ts_rank_cd.
+  generated chunks.tsv column (GIN index), ranked by ts_rank_cd. That query needs EVERY
+  word; if it finds nothing, an OR of the question's words is tried (SPEC D5), ranked the
+  same way (chunks with more of the words come first).
 - Reciprocal Rank Fusion: score = sum of 1 / (k + rank) over the lists a chunk is in.
   `hits` is the top 8; `candidates` is the whole fused list, so the context builder can
   skip extra chunks of one document and still fill 8 places (CONTEXT_MAX_CHUNKS_PER_DOC).
 Both lists come from permissions.visible_chunks(): the one permission filter (SPEC D1).
 """
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from sqlalchemy import func, text
+from sqlalchemy import case, func, literal, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.models import Chunk, Document
 from app.services.permissions import Viewer, visible_chunks
+from app.services.query_text import without_hinglish_stop_words
 
 
 @dataclass(frozen=True)
@@ -39,14 +43,21 @@ class SearchResult:
     keyword_count: int
     best_similarity: float | None
     candidates: list[SearchHit] = field(default_factory=list)  # all fused hits, best first
+    # "all": every word matched; "any": only the OR fallback matched (D5); None: no match
+    keyword_mode: str | None = None
 
-    def is_weak(self, min_similarity: float) -> bool:
-        """Weak = nothing found, or no keyword match and no close vector match (SPEC E3)."""
+    def is_weak(self, min_similarity: float, *, any_min_similarity: float = 0.0) -> bool:
+        """Weak = nothing found, or no keyword match and no close vector match (SPEC E3).
+        A match of only SOME words (OR fallback, D5) counts only with a vector match of at
+        least `any_min_similarity`: "world cup" must not pass because one word matched."""
         if not self.hits:
             return True
-        if self.keyword_count > 0:
+        best = self.best_similarity
+        if self.keyword_count > 0 and self.keyword_mode != "any":
             return False
-        return self.best_similarity is None or self.best_similarity < min_similarity
+        if self.keyword_count > 0 and best is not None and best >= any_min_similarity:
+            return False
+        return best is None or best < min_similarity
 
 
 async def _vector_search(
@@ -73,17 +84,64 @@ async def _vector_search(
     return [(c, d, float(s)) for c, d, s in rows.all()]
 
 
-async def _keyword_search(
-    session: AsyncSession, viewer: Viewer, question: str, *, limit: int, preview_drafts: bool
-) -> list[tuple[Chunk, Document]]:
-    tsquery = func.websearch_to_tsquery("english", question)
-    query = (
-        visible_chunks(viewer, preview_drafts=preview_drafts)
-        .add_columns(Document)
-        .where(Chunk.tsv.op("@@")(tsquery))
-        .order_by(func.ts_rank_cd(Chunk.tsv, tsquery).desc(), Chunk.id)
-        .limit(limit)
+async def question_lexemes(session: AsyncSession, question: str) -> list[str]:
+    """The question's words as Postgres sees them: stemmed, stop words removed."""
+    found = await session.scalar(
+        select(func.tsvector_to_array(func.to_tsvector("english", question)))
     )
+    return list(found or [])
+
+
+def any_word_query(lexemes: list[str]) -> str:
+    """to_tsquery text for an OR of lexemes (SPEC D5): 'a' | 'b'. Each lexeme is quoted,
+    so no word can add tsquery operators."""
+    quoted = ("'" + x.replace("\\", "\\\\").replace("'", "''") + "'" for x in lexemes)
+    return " | ".join(quoted)
+
+
+async def _keyword_search(
+    session: AsyncSession,
+    viewer: Viewer,
+    question: str,
+    *,
+    limit: int,
+    preview_drafts: bool,
+    any_word: bool = False,
+    min_share: float = 0.5,
+) -> list[tuple[Chunk, Document]]:
+    if any_word:
+        lexemes = await question_lexemes(session, without_hinglish_stop_words(question))
+        if not lexemes:
+            return []
+        tsquery = func.to_tsquery("simple", any_word_query(lexemes))
+        # Minimum should match: a chunk needs at least half of the words (D5); chunks that
+        # match more words come first. One common word ("name", "phone") is not enough.
+        matched = sum(
+            (
+                case(
+                    (Chunk.tsv.op("@@")(func.to_tsquery("simple", any_word_query([x]))), 1), else_=0
+                )
+                for x in lexemes
+            ),
+            start=literal(0),
+        )
+        need = max(1, math.ceil(len(lexemes) * min_share))
+        query = (
+            visible_chunks(viewer, preview_drafts=preview_drafts)
+            .add_columns(Document)
+            .where(Chunk.tsv.op("@@")(tsquery), matched >= need)
+            .order_by(matched.desc(), func.ts_rank_cd(Chunk.tsv, tsquery).desc(), Chunk.id)
+            .limit(limit)
+        )
+    else:
+        tsquery = func.websearch_to_tsquery("english", question)
+        query = (
+            visible_chunks(viewer, preview_drafts=preview_drafts)
+            .add_columns(Document)
+            .where(Chunk.tsv.op("@@")(tsquery))
+            .order_by(func.ts_rank_cd(Chunk.tsv, tsquery).desc(), Chunk.id)
+            .limit(limit)
+        )
     rows = await session.execute(query)
     return [(c, d) for c, d in rows.all()]
 
@@ -94,8 +152,10 @@ def rrf_merge(
     *,
     k: int,
     top_n: int | None,
+    keyword_weight: float = 1.0,
 ) -> list[SearchHit]:
-    """top_n=None: every fused hit."""
+    """top_n=None: every fused hit. keyword_weight scales the keyword list's RRF scores
+    (a partial OR match, D5, counts less than a match of every word)."""
     found: dict = {}
     for rank, (chunk, doc, similarity) in enumerate(vector, start=1):
         found[chunk.id] = {
@@ -118,7 +178,7 @@ def rrf_merge(
                 "similarity": None,
             },
         )
-        entry["score"] += 1 / (k + rank)
+        entry["score"] += keyword_weight / (k + rank)
         entry["keyword_rank"] = rank
     # Ties (same score) keep a stable order: better vector rank, then keyword rank.
     ordered = sorted(
@@ -157,11 +217,25 @@ async def hybrid_search(
         limit=settings.SEARCH_KEYWORD_TOP_K,
         preview_drafts=preview_drafts,
     )
-    fused = rrf_merge(vector, keyword, k=settings.SEARCH_RRF_K, top_n=None)
+    mode = "all" if keyword else None
+    if not keyword and settings.SEARCH_OR_FALLBACK:  # D5
+        keyword = await _keyword_search(
+            session,
+            viewer,
+            question,
+            limit=settings.SEARCH_KEYWORD_TOP_K,
+            preview_drafts=preview_drafts,
+            any_word=True,
+            min_share=settings.SEARCH_OR_MIN_SHARE,
+        )
+        mode = "any" if keyword else None
+    weight = settings.SEARCH_OR_WEIGHT if mode == "any" else 1.0
+    fused = rrf_merge(vector, keyword, k=settings.SEARCH_RRF_K, top_n=None, keyword_weight=weight)
     return SearchResult(
         hits=fused[: settings.SEARCH_TOP_N],
         candidates=fused,
         vector_count=len(vector),
         keyword_count=len(keyword),
         best_similarity=max((s for _, _, s in vector), default=None),
+        keyword_mode=mode,
     )

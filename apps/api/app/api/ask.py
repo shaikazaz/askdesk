@@ -232,7 +232,10 @@ async def search(
     )
     return SearchOut(
         query=query,
-        weak=result.is_weak(settings.SEARCH_MIN_SIMILARITY),
+        weak=result.is_weak(
+            settings.SEARCH_MIN_SIMILARITY,
+            any_min_similarity=settings.SEARCH_MIN_SIMILARITY_ANY,
+        ),
         best_similarity=result.best_similarity,
         vector_count=result.vector_count,
         keyword_count=result.keyword_count,

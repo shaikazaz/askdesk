@@ -176,6 +176,8 @@ async def test_another_workspace_is_never_searched(db_session, settings, ws):
 
 
 async def test_keyword_search_needs_every_word(db_session, settings, ws):
-    """websearch_to_tsquery joins words with AND: one missing word means no keyword hit."""
-    result = await search(db_session, settings, ws, "library hours", use_vector=False)
+    """websearch_to_tsquery joins words with AND: one missing word means no keyword hit
+    (without the OR fallback of SPEC D5, see test_search_fallback.py)."""
+    no_fallback = settings.model_copy(update={"SEARCH_OR_FALLBACK": False})
+    result = await search(db_session, no_fallback, ws, "library hours", use_vector=False)
     assert result.hits == []

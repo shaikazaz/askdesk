@@ -1,6 +1,13 @@
 # AskDesk Status
 
 ## Current
+Prompt 8A (smart search, SPEC D5-D13): in progress.
+- [x] 8A.0 Eval sets written by Claude: evals/dev_questions.jsonl (68, demo) and private/eval/pilot_questions.jsonl (96, real documents; never committed), 12 categories incl. the owner's 3 university-name failures. Runner `python -m app.evals.run` (retrieval: hit@5, MRR, blocked; answers through Groq with rule grading) + `app.evals.compare`. Baseline saved (evals/reports/, private/eval/reports/).
+- [x] 8A.1 D5 keyword OR fallback (half the words, Hinglish filler dropped, gate only): pilot blocked 9 → 3, ranking unchanged
+- [ ] D7 typo matching · D8 glossary · D10 relative dates · D9 table rows + reprocess in place · D13 catalog · D6 query rewrite · D12 clarify + closest documents · D11 language · threshold re-tune
+- [ ] HUMAN: before/after table + 10-answer spot-check
+
+## Prompt 7
 Prompt 7 (escalations and verified answers, SPEC F1-F4 + K1 screens): built and tested; the manual loop was not done by hand (covered by Playwright, 40 passed).
 - [x] 7.1 F1: escalations (ask a coordinator with the question + sources tried, staff queue open/in progress/answered oldest first, take, answer, email through Celery, response time; students see only their own); messages.sources_tried; migration 0003
 - [x] 7.2 F2: verified answers (propose with published sources or a knowledge gap, approval by a different staff member: self-approval 403 in code + DB, reject, archive, edit = new revision that needs approval again, audit for each); migration 0004

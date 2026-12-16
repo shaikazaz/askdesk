@@ -279,7 +279,7 @@ async def test_unexpected_failure_ends_with_an_error_event(app, db_client, membe
     async def broken_search(*a, **kw):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(answer_module, "hybrid_search", broken_search)
+    monkeypatch.setattr(answer_module, "retrieve", broken_search)
     use_llm(app, ANSWER)
     response, events = await ask(db_client, "When is the DBMS exam?")
     assert response.status_code == 200

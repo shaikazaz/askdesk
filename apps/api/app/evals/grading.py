@@ -1,0 +1,252 @@
+"""Scores for the eval runner (SPEC H2). Pure functions: no database, no LLM.
+
+Retrieval (no LLM, fast):
+  hit@5   the first relevant chunk is in the top 5 (relevant = the title contains the
+          row's `doc` substring and, if the row gives one, the page matches)
+  MRR@10  1 / rank of the first relevant chunk (0 if it is not in the top 10)
+  blocked an answerable question that the weak-search gate stops before the LLM
+List rows count as a hit when the document catalog (SPEC D13) names their documents.
+
+Answers (rule-based, no judge model, so it costs no LLM calls and is repeatable):
+  correct     answerable: an answer (not "not found") containing every `answer_has` item;
+              rows without `answer_has` (vague) also accept a clarifying question.
+              not-found rows: not found or a clarifying question. `answer_lacks` must not appear.
+  right page  a citation points to an expected document and page.
+"""
+
+import re
+from collections.abc import Iterable, Sequence
+from dataclasses import asdict, dataclass, field
+
+from app.evals.dataset import CATEGORIES, EvalRow, Expect
+
+TOP_K = 5
+MRR_DEPTH = 10
+ANSWERED = ("answer", "verified")
+_SPACES = re.compile(r"\s+")
+# Common Hinglish function words (Hindi written in Latin letters).
+_HINGLISH = (
+    "hai hain ka ki ke ko se mein me pe par aur toh nahi kya kab kitna kitne kitni liye "
+    "hota hoti tak aap apko aapko karna karein sakte sakta chahiye wala wali din baje"
+)
+HINGLISH_WORDS = frozenset(_HINGLISH.split())
+_TELUGU = re.compile("[\u0c00-\u0c7f]")
+
+
+def norm(text: str) -> str:
+    text = text.replace("**", "").replace("\u00a0", " ").replace("\u2019", "'")
+    return _SPACES.sub(" ", text.lower()).strip()
+
+
+def has_any(text: str, spec: str) -> bool:
+    """spec: "a|b|c" -> any alternative appears in text (case and spacing ignored)."""
+    body = norm(text)
+    return any(norm(alt) in body for alt in spec.split("|") if alt.strip())
+
+
+def is_relevant(title: str, page: int | None, expect: Expect, *, use_page: bool = True) -> bool:
+    if expect.doc.lower() not in title.lower():
+        return False
+    return not use_page or expect.page is None or page == expect.page
+
+
+def first_rank(
+    hits: Sequence[tuple[str, int | None]], expects: Iterable[Expect], *, use_page: bool = True
+) -> int | None:
+    expects = list(expects)
+    for rank, (title, page) in enumerate(hits, start=1):
+        if any(is_relevant(title, page, e, use_page=use_page) for e in expects):
+            return rank
+    return None
+
+
+def row_expects(row: EvalRow) -> list[Expect]:
+    """Expected sources; list rows without them use their list documents (any page)."""
+    return list(row.expect) or [Expect(doc) for doc in row.list_docs]
+
+
+@dataclass
+class RetrievalRecord:
+    id: str
+    category: str
+    question: str
+    scored: bool
+    answerable: bool
+    weak_expected: bool
+    weak: bool
+    rank: int | None  # page-level
+    doc_rank: int | None  # document-level
+    catalog_hit: bool = False
+    queries: list[str] = field(default_factory=list)
+    top: list[dict] = field(default_factory=list)
+
+    @property
+    def hit(self) -> bool:
+        return self.catalog_hit or (self.rank is not None and self.rank <= TOP_K)
+
+
+def score_retrieval(
+    row: EvalRow,
+    hits: Sequence[tuple[str, int | None]],
+    *,
+    weak: bool,
+    catalog_titles: Sequence[str] = (),
+    queries: Sequence[str] = (),
+) -> RetrievalRecord:
+    expects = row_expects(row)
+    catalog_hit = bool(row.list_docs) and all(
+        any(doc.lower() in t.lower() for t in catalog_titles) for doc in row.list_docs
+    )
+    return RetrievalRecord(
+        id=row.id,
+        category=row.category,
+        question=row.question,
+        scored=row.scored_for_retrieval,
+        answerable=row.answerable,
+        weak_expected=row.weak_expected,
+        weak=weak,
+        rank=first_rank(hits, expects) if expects else None,
+        doc_rank=first_rank(hits, expects, use_page=False) if expects else None,
+        catalog_hit=catalog_hit,
+        queries=list(queries),
+        top=[{"title": t, "page": p} for t, p in hits[:TOP_K]],
+    )
+
+
+def _pct(part: int, whole: int) -> float | None:
+    return round(100 * part / whole, 1) if whole else None
+
+
+def summarize_retrieval(records: Sequence[RetrievalRecord]) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    groups = {c: [r for r in records if r.category == c] for c in CATEGORIES}
+    groups["ALL"] = list(records)
+    for name, rows in groups.items():
+        if not rows:
+            continue
+        scored = [r for r in rows if r.scored]
+        answerable = [r for r in rows if r.answerable]
+        offtopic = [r for r in rows if r.weak_expected]
+        mrr = sum(1 / r.rank for r in scored if r.rank and r.rank <= MRR_DEPTH)
+        out[name] = {
+            "rows": len(rows),
+            "scored": len(scored),
+            "hit@5": _pct(sum(r.hit for r in scored), len(scored)),
+            "doc_hit@5": _pct(
+                sum(r.catalog_hit or bool(r.doc_rank and r.doc_rank <= TOP_K) for r in scored),
+                len(scored),
+            ),
+            "mrr": round(mrr / len(scored), 3) if scored else None,
+            "blocked": sum(r.weak for r in answerable),
+            "answerable": len(answerable),
+            "offtopic_blocked": f"{sum(r.weak for r in offtopic)}/{len(offtopic)}",
+            # not-found rows stopped without an LLM call (good: saves a call)
+            "nf_blocked": f"{sum(r.weak for r in rows if not r.answerable)}/"
+            f"{len(rows) - len(answerable)}",
+        }
+    return out
+
+
+@dataclass
+class AnswerRecord:
+    id: str
+    category: str
+    question: str
+    answer_type: str
+    correct: bool
+    right_page: bool | None
+    lang_ok: bool | None
+    content: str
+    citations: list[dict] = field(default_factory=list)
+    latency_ms: int | None = None
+    model: str | None = None
+    llm_called: bool = True
+
+
+def is_hinglish(text: str) -> bool:
+    words = set(re.findall(r"[a-z]+", text.lower()))
+    return len(words & HINGLISH_WORDS) >= 2
+
+
+def grade_answer(
+    row: EvalRow, answer_type: str, content: str, citations: Sequence[dict]
+) -> tuple[bool, bool | None, bool | None]:
+    """(correct, right_page, lang_ok)."""
+    answered = answer_type in ANSWERED
+    lacks_ok = not any(has_any(content, spec) for spec in row.answer_lacks)
+    if row.expect_not_found:
+        correct = not answered and lacks_ok
+    elif row.answer_has:
+        correct = answered and lacks_ok and all(has_any(content, s) for s in row.answer_has)
+    else:
+        correct = (answered or answer_type == "clarify") and lacks_ok
+
+    right_page: bool | None = None
+    if row.answerable and (row.expect or row.list_docs):
+        cited = [(str(c.get("title") or ""), c.get("page")) for c in citations]
+        if row.expect:
+            right_page = first_rank(cited, row.expect) is not None
+        else:
+            right_page = first_rank(cited, row_expects(row), use_page=False) is not None or any(
+                "catalog" in t.lower() for t, _ in cited
+            )
+
+    lang_ok: bool | None = None
+    if answered and row.lang == "hinglish":
+        lang_ok = is_hinglish(content)
+    elif answered and row.lang == "te":
+        lang_ok = bool(_TELUGU.search(content))
+    return correct, right_page, lang_ok
+
+
+def summarize_answers(records: Sequence[AnswerRecord]) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    groups = {c: [r for r in records if r.category == c] for c in CATEGORIES}
+    groups["ALL"] = list(records)
+    for name, rows in groups.items():
+        if not rows:
+            continue
+        paged = [r for r in rows if r.right_page is not None]
+        lang = [r for r in rows if r.lang_ok is not None]
+        out[name] = {
+            "rows": len(rows),
+            "correct": _pct(sum(r.correct for r in rows), len(rows)),
+            "right_page": _pct(sum(bool(r.right_page) for r in paged), len(paged)),
+            "not_found": sum(r.answer_type == "not_found" for r in rows),
+            "clarify": sum(r.answer_type == "clarify" for r in rows),
+            "lang_ok": f"{sum(bool(r.lang_ok) for r in lang)}/{len(lang)}" if lang else "-",
+            "llm_calls": sum(r.llm_called for r in rows),
+        }
+    return out
+
+
+def as_dicts(records: Iterable) -> list[dict]:
+    return [asdict(r) for r in records]
+
+
+def markdown_table(summary: dict[str, dict]) -> str:
+    if not summary:
+        return "(no rows)"
+    columns = list(next(iter(summary.values())))
+    lines = [
+        "| category | " + " | ".join(columns) + " |",
+        "|---" * (len(columns) + 1) + "|",
+    ]
+    for name, stats in summary.items():
+        cells = ["-" if stats[c] is None else str(stats[c]) for c in columns]
+        lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    return "\n".join(lines)
+
+
+def compare_table(before: dict[str, dict], after: dict[str, dict], metrics: Sequence[str]) -> str:
+    """Before -> after per category for the given metrics."""
+    head = "| category | " + " | ".join(metrics) + " |"
+    lines = [head, "|---" * (len(metrics) + 1) + "|"]
+    for name in after:
+        cells = []
+        for metric in metrics:
+            a = before.get(name, {}).get(metric)
+            b = after[name].get(metric)
+            cells.append(f"{'-' if a is None else a} → {'-' if b is None else b}")
+        lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    return "\n".join(lines)

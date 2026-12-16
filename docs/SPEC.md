@@ -33,6 +33,15 @@ D1 One permission filter for every retrieval path; canary tests prove 0 leaks.
 D2 Vector top 40 + keyword top 40 (websearch_to_tsquery) → RRF (k=60) → top 8.
 D3 Follow-up questions rewritten into standalone ones (falls back to the original on error).
 D4 Context builder: removes duplicates, 6000-token budget, labels each source [S#] with title, date and page or section.
+D5 Keyword fallback: if websearch_to_tsquery (all words) finds nothing, retry with an OR of the words.
+D6 Query rewrite: the LLM turns a messy question into a clean search query + 2-3 variants; all are searched and merged with RRF. Skipped for short clean questions; on error the original is used. Groq when available, else Ollama.
+D7 Typo matching: pg_trgm on a vocabulary built from published chunks (through the permission filter); misspelled words are corrected before keyword search.
+D8 Glossary: staff-editable abbreviations per workspace (OD = on-duty, mid-sem = mid-term, ...) expand queries; a phone-first screen; role-matrix rows.
+D9 Table rows as their own chunks (with the table header and document title). Admins can reprocess a PUBLISHED document in place (audited): it stays published and searchable until the new chunks are ready, then they swap in one transaction.
+D10 Relative dates ("today", "tomorrow", "next week", "next holiday") are resolved with today's date (Asia/Kolkata) before search, and the resolved date is given to the LLM.
+D11 Answers in the asker's language (English, Hinglish, Telugu); citations unchanged.
+D12 A clarifying question when the question is too vague; when nothing is found, "closest documents" (top 3 titles with links) instead of a dead end.
+D13 Document catalog (titles, dates, types of the published documents the asker may see) for list questions, as an extra source the LLM may cite.
 
 E. Answers
 E1 OpenAI-compatible LLM client; providers in order from config; FakeLLM for tests; fakes refused in production.
