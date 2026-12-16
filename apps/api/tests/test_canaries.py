@@ -10,11 +10,11 @@ import json
 import pytest
 from sqlalchemy import select
 
-from app.models import Message
+from app.models import Escalation, Message
 from app.services.permissions import Viewer
 from app.services.search import hybrid_search
 from tests.ask_helpers import ask, use_llm
-from tests.auth_helpers import log_in, make_active_user, make_guest
+from tests.auth_helpers import csrf, log_in, make_active_user, make_guest
 from tests.factories import make_workspace
 from tests.search_helpers import EMBEDDER, make_doc_with_chunks
 
@@ -158,8 +158,21 @@ async def test_ask_never_sends_or_cites_a_canary(app, db_session, logged_in, who
     assert leaked([sources_block(llm)]) == set()  # nothing secret reached the LLM
     answer_events = [data for name, data in events if name in ("token", "citation", "done")]
     assert leaked([json.dumps(answer_events)]) == set()  # nor the browser
-    saved = await db_session.execute(select(Message.citations).where(Message.role == "assistant"))
-    assert leaked([json.dumps(row) for row in saved.scalars()]) == set()  # nor the database
+    saved = await db_session.execute(
+        select(Message.citations, Message.sources_tried).where(Message.role == "assistant")
+    )
+    rows = saved.all()
+    assert rows and leaked([json.dumps(list(row)) for row in rows]) == set()  # nor the database
+    # "Sources tried" are attached to escalations (SPEC F1): the asker's view only.
+    escalation = await client.post(
+        "/escalations", json={"message_id": events[-1][1]["message_id"]}, headers=csrf(client)
+    )
+    if who == "member":
+        assert escalation.status_code == 201
+        stored = (await db_session.execute(select(Escalation.sources_tried))).scalars().all()
+        assert stored[0] and leaked([json.dumps(stored)]) == set()
+    else:
+        assert escalation.status_code == 403  # guests can't escalate
 
 
 @pytest.mark.parametrize("who", ["member", "guest"])

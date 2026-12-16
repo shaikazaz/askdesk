@@ -1,6 +1,10 @@
 # AskDesk Status
 
 ## Current
+Prompt 7 (escalations and verified answers, SPEC F1-F4 + K1 screens): in progress.
+- [x] 7.1 F1: escalations (ask a coordinator with the question + sources tried, staff queue open/in progress/answered oldest first, take, answer, email through Celery, response time; students see only their own); messages.sources_tried; migration 0003
+
+## Prompt 6
 Prompt 6 (web app on phone and PC, SPEC K1, K2): done. Laptop checks passed (2026-12-16); phone checks deferred to Prompt 10 (HTTPS domain).
 - [x] 6.1 API for the web: GET /sources/{chunk_id} through the permission filter (role matrix, canaries), /me example questions, Cache-Control: no-store on every API response
 - [x] 6.2 Typed API client (openapi-typescript + openapi-fetch), CSRF header, single-flight refresh (5 parallel 401s → 1 refresh; fixes the "two refreshes log you out" issue); CI checks the generated types

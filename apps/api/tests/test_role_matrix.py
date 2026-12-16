@@ -15,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from app.models import Escalation
 from tests.auth_helpers import PASSWORD, csrf, log_in, make_active_user, make_guest
 from tests.doc_helpers import fixture_bytes
 from tests.factories import make_document, make_workspace
@@ -31,6 +32,8 @@ def everyone(status: int) -> dict[str, int]:
 
 LOGGED_IN = {"anonymous": 401, "guest": 200, "member": 200, "staff": 200, "admin": 200}
 ADMIN_ONLY = {"anonymous": 401, "guest": 403, "member": 403, "staff": 403, "admin": 200}
+# Logged in with a real account: guests (demo sessions) may only ask (SPEC A8).
+ACCOUNTS = {"anonymous": 401, "guest": 403, "member": 200, "staff": 200, "admin": 200}
 
 
 def staff_only(status: int) -> dict[str, int]:
@@ -99,6 +102,19 @@ MATRIX: dict[tuple[str, str], Row] = {
     ("GET", "/sources/{chunk_id}"): Row(
         {"anonymous": 401, "guest": 404, "member": 200, "staff": 200, "admin": 200}
     ),
+    # Escalations (SPEC F1): accounts ask a coordinator and read their own; staff answer.
+    # {escalation_id} belongs to the member, so the member may read it too.
+    ("POST", "/escalations"): Row(
+        {**ACCOUNTS, "member": 201, "staff": 201, "admin": 201},
+        lambda w: {"question": "Can I change my elective?"},
+    ),
+    ("GET", "/me/escalations"): Row(ACCOUNTS),
+    ("GET", "/escalations"): Row(staff_only(200)),
+    ("GET", "/escalations/{escalation_id}"): Row(ACCOUNTS),
+    ("POST", "/escalations/{escalation_id}/take"): Row(staff_only(200)),
+    ("POST", "/escalations/{escalation_id}/answer"): Row(
+        staff_only(200), lambda w: {"answer": "Yes, until 20 July."}
+    ),
 }
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
@@ -148,10 +164,15 @@ async def world(db_session, settings):
     ws = await make_workspace(db_session, slug="matrix", email_domain="matrix.edu")
     demo = await make_workspace(db_session, slug=settings.DEMO_WORKSPACE_SLUG, is_demo=True)
     published = await make_document(db_session, ws, status="published", doc_date=DAY)
+    member = await make_active_user(db_session, ws, role="member")
+    escalation = Escalation(workspace_id=ws.id, user_id=member.id, question="Elective change?")
+    db_session.add(escalation)
+    await db_session.flush()
     return {
         "ws": ws,
         "demo": demo,
-        "member": await make_active_user(db_session, ws, role="member"),
+        "member": member,
+        "escalation": escalation,
         "staff": await make_active_user(db_session, ws, role="staff"),
         "admin": await make_active_user(db_session, ws, role="admin"),
         "guest": await make_guest(db_session, demo),
@@ -184,6 +205,7 @@ async def test_role_gets_expected_status(
         user_id=world["target"].id,
         document_id=world[row.doc].id,
         chunk_id=world["chunk"].id,
+        escalation_id=world["escalation"].id,
     )
     response = await db_client.request(
         method,

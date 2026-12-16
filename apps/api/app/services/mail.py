@@ -81,3 +81,18 @@ def reset_password_message(settings: Settings, to: str, token: str) -> EmailMess
             "If you did not ask for this, ignore this email: your password stays the same.\n"
         ),
     )
+
+
+def escalation_answered_message(
+    settings: Settings, to: str, question: str, answer: str
+) -> EmailMessage:
+    """A coordinator answered the student's question (SPEC F1)."""
+    link = f"{settings.APP_BASE_URL.rstrip('/')}/my-escalations"
+    return EmailMessage(
+        to=to,
+        subject="A coordinator answered your question",
+        text=(
+            f"Hello,\n\nYou asked:\n{question}\n\nThe coordinator's answer:\n{answer}\n\n"
+            f"You can also read it in AskDesk: {link}\n"
+        ),
+    )

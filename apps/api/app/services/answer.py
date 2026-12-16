@@ -41,7 +41,7 @@ from app.services.grounding import ground_answer
 from app.services.permissions import Viewer
 from app.services.prompts import answer_messages, today_in_kolkata
 from app.services.rewrite import Turn, rewrite_question
-from app.services.search import hybrid_search
+from app.services.search import SearchHit, hybrid_search
 from app.services.verified import find_verified_answer
 
 log = get_logger("app.services.answer")
@@ -84,6 +84,8 @@ class AskContext:
     started: float = field(default_factory=time.perf_counter)
     # Called once, right before the first LLM call of this question (daily cap, E5).
     on_llm_use: Any = None
+    # What search found for this question, saved with the answer (SPEC F1 escalations).
+    sources_tried: list[dict] = field(default_factory=list)
 
 
 @dataclass
@@ -101,6 +103,24 @@ class Outcome:
     error_code: str | None = None
     # Sentences removed by the grounding check (no citation / a number not in its sources).
     checks: dict | None = None
+
+
+TRIED_WHEN_WEAK = 5  # hits listed for staff when search was too weak to call the LLM
+
+
+def tried_sources(hits: list[SearchHit]) -> list[dict]:
+    """Title, date and place of each hit (no chunk text), for the escalation queue."""
+    return [
+        {
+            "chunk_id": str(h.chunk.id),
+            "document_id": str(h.document.id),
+            "title": h.document.title,
+            "doc_date": h.document.doc_date.isoformat() if h.document.doc_date else None,
+            "page": h.chunk.page,
+            "section": h.chunk.section,
+        }
+        for h in hits
+    ]
 
 
 def _ms(ctx: AskContext) -> int:
@@ -122,6 +142,7 @@ async def _save(ctx: AskContext, outcome: Outcome) -> Message:
         model=outcome.model,
         prompt_version=outcome.prompt_version,
         verified_answer_id=outcome.verified_answer_id,
+        sources_tried=ctx.sources_tried,
         created_at=utcnow(),  # not now(): that is the transaction start, before the question
     )
     ctx.session.add(message)
@@ -256,6 +277,12 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         budget=s.CONTEXT_TOKEN_BUDGET,
         max_sources=s.SEARCH_TOP_N,
         max_per_document=s.CONTEXT_MAX_CHUNKS_PER_DOC,
+    )
+    chosen = {src.chunk_id for src in context.sources}
+    ctx.sources_tried = tried_sources(
+        [h for h in result.candidates if h.chunk.id in chosen]
+        if chosen
+        else result.hits[:TRIED_WHEN_WEAK]
     )
     if result.is_weak(s.SEARCH_MIN_SIMILARITY) or not context.sources:
         log.info(

@@ -10,7 +10,8 @@ from app.db.base import Base, CreatedAt, Timestamps, UUIDPk, WorkspaceScoped, ch
 MESSAGE_ROLES = ("user", "assistant")
 ANSWER_TYPES = ("answer", "not_found", "verified", "error")
 RATINGS = ("up", "down")
-ESCALATION_STATUSES = ("open", "answered", "closed")
+# SPEC F1: the staff queue shows open -> in_progress (a staff member took it) -> answered.
+ESCALATION_STATUSES = ("open", "in_progress", "answered")
 
 
 class Conversation(UUIDPk, WorkspaceScoped, Timestamps, Base):
@@ -47,6 +48,10 @@ class Message(UUIDPk, WorkspaceScoped, CreatedAt, Base):
     provider: Mapped[str | None] = mapped_column(String(30))
     model: Mapped[str | None] = mapped_column(String(100))
     prompt_version: Mapped[str | None] = mapped_column(String(30))
+    # The search hits the answer was built from (or that were too weak): title, date, page,
+    # chunk id. An escalation copies them so staff see what was tried (SPEC F1). Only
+    # documents this asker could see are listed (the one permission filter).
+    sources_tried: Mapped[list[Any]] = mapped_column(server_default=text("'[]'::jsonb"))
     # messages -> verified_answers -> escalations -> messages is a cycle, so this FK is
     # added after the tables exist (use_alter).
     verified_answer_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -74,6 +79,14 @@ class Escalation(UUIDPk, WorkspaceScoped, Timestamps, Base):
         Index(
             "ix_escalations_workspace_id_status_created_at", "workspace_id", "status", "created_at"
         ),
+        Index("ix_escalations_user_id_created_at", "user_id", "created_at"),
+        # One escalation per answer: pressing the button twice must not queue it twice.
+        Index(
+            "uq_escalations_message_id",
+            "message_id",
+            unique=True,
+            postgresql_where=text("message_id IS NOT NULL"),
+        ),
     )
 
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
@@ -81,7 +94,11 @@ class Escalation(UUIDPk, WorkspaceScoped, Timestamps, Base):
         ForeignKey("messages.id", ondelete="SET NULL")
     )
     question: Mapped[str] = mapped_column(Text)
-    status: Mapped[str] = mapped_column(String(10), server_default=text("'open'"))
+    note: Mapped[str | None] = mapped_column(Text)  # extra details from the student
+    sources_tried: Mapped[list[Any]] = mapped_column(server_default=text("'[]'::jsonb"))
+    status: Mapped[str] = mapped_column(String(15), server_default=text("'open'"))
+    taken_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    taken_at: Mapped[dt.datetime | None]
     answer: Mapped[str | None] = mapped_column(Text)
     answered_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")

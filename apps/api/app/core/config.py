@@ -93,6 +93,8 @@ class Settings(BaseSettings):
     GUEST_ASK_PER_DAY: int = 30  # per IP
     # Verified answers served when the LLM can't be used (daily cap, outage: SPEC E5, E6).
     VERIFIED_MATCH_MIN_SIMILARITY: float = Field(default=0.92, ge=0, le=1)
+    # "Ask a coordinator" per user per day (SPEC F1): staff time is the scarce resource.
+    ESCALATIONS_PER_DAY: int = 10
 
     # Email
     SMTP_HOST: str = "localhost"
