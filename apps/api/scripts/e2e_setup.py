@@ -39,6 +39,10 @@ E2E_SLUG = "e2e"
 E2E_DOMAIN = "e2e.test"
 STAFF_EMAIL = f"staff@{E2E_DOMAIN}"
 ADMIN_EMAIL = f"admin@{E2E_DOMAIN}"
+# SPEC F2 needs two different staff members (proposer and approver); F1 a student.
+STAFF_B_EMAIL = f"staff2@{E2E_DOMAIN}"
+STUDENT_EMAIL = f"student@{E2E_DOMAIN}"
+ACCOUNTS = ((STAFF_EMAIL, "staff"), (STAFF_B_EMAIL, "staff"), (STUDENT_EMAIL, "member"))
 
 
 class E2ESetupError(Exception):
@@ -111,18 +115,20 @@ async def seed(settings, password: str) -> list[str]:
             admin = (
                 await session.execute(select(User).where(User.email == ADMIN_EMAIL))
             ).scalar_one()
-            session.add(
-                User(
-                    workspace_id=admin.workspace_id,
-                    email=STAFF_EMAIL,
-                    password_hash=hash_password(password),
-                    role="staff",
-                    is_active=True,
-                    email_verified_at=utcnow(),
+            password_hash = hash_password(password)
+            for email, role in ACCOUNTS:
+                session.add(
+                    User(
+                        workspace_id=admin.workspace_id,
+                        email=email,
+                        password_hash=password_hash,
+                        role=role,
+                        is_active=True,
+                        email_verified_at=utcnow(),
+                    )
                 )
-            )
+                report.append(f"Created {role} {email}.")
             await session.commit()
-            report.append(f"Created staff {STAFF_EMAIL}.")
             for slug, require_demo in ((settings.DEMO_WORKSPACE_SLUG, True), (E2E_SLUG, False)):
                 report += await run_seed_demo(
                     session,

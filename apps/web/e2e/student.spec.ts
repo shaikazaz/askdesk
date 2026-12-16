@@ -30,7 +30,7 @@ test('a student signs up, confirms the email, logs in, asks and opens a citation
   await expectNoSideScroll(page)
 
   await page.getByLabel('Your question').fill('What time should I reach the examination hall before the exam?')
-  await page.getByRole('button', { name: 'Ask' }).click()
+  await page.getByRole('button', { name: 'Ask', exact: true }).click()
   const answer = page.getByRole('article', { name: 'Answer' })
   await expect(answer.getByText('This is a fake answer')).toBeVisible()
   await expect(answer.getByText('Sources')).toBeVisible()

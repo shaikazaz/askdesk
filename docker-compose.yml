@@ -175,6 +175,7 @@ services:
       GUEST_ASK_PER_MINUTE: "100"
       GUEST_ASK_PER_DAY: "1000"
       MEMBER_ASK_PER_MINUTE: "100"
+      ESCALATIONS_PER_DAY: "1000"
       # Throwaway password for the seeded e2e accounts (test data only, not a secret).
       E2E_PASSWORD: e2e-only-password-123
     command: >-

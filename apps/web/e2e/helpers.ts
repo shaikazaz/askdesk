@@ -2,6 +2,8 @@ import { type Page, expect } from '@playwright/test'
 
 export const PASSWORD = process.env.E2E_PASSWORD ?? 'e2e-only-password-123'
 export const STAFF_EMAIL = 'staff@e2e.test'
+export const STAFF_B_EMAIL = 'staff2@e2e.test' // a second staff member (SPEC F2)
+export const STUDENT_EMAIL = 'student@e2e.test'
 const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:8025'
 
 // Letters only: a unique word can never look like a phone number (personal-data check).
@@ -67,4 +69,36 @@ export async function expectTouchTargets(page: Page) {
 export async function expectNoSideScroll(page: Page) {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)
   expect(overflow, 'page is wider than the screen').toBeLessThanOrEqual(0)
+}
+
+// Open a main-menu item on a phone (behind the Menu button) or a PC (sidebar).
+export async function openMenu(page: Page, name: string) {
+  const menuButton = page.getByRole('button', { name: 'Menu' })
+  if (await menuButton.isVisible()) await menuButton.click()
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name, exact: true }).first().click()
+}
+
+// Log in as someone else in the same browser (cookies cleared: a fresh session).
+export async function switchUser(page: Page, email: string) {
+  await page.context().clearCookies()
+  await logIn(page, email)
+}
+
+// The text of the newest email to `address` that contains `word` (Mailpit's API).
+export async function emailText(address: string, word: string): Promise<string> {
+  let text = ''
+  await expect
+    .poll(
+      async () => {
+        const query = encodeURIComponent(`to:"${address}" ${word}`)
+        const found = (await (await fetch(`${MAILPIT}/api/v1/search?query=${query}`)).json()) as { messages?: { ID: string }[] }
+        const id = found.messages?.[0]?.ID
+        if (!id) return ''
+        text = ((await (await fetch(`${MAILPIT}/api/v1/message/${id}`)).json()) as { Text: string }).Text
+        return text
+      },
+      { timeout: 30_000, message: `no email to ${address} containing ${word}` },
+    )
+    .toContain(word)
+  return text
 }
