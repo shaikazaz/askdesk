@@ -53,7 +53,7 @@ export async function expectTouchTargets(page: Page) {
       const box = el.getBoundingClientRect()
       const style = getComputedStyle(el)
       if (!box.width || !box.height || style.visibility === 'hidden') continue
-      if (el instanceof HTMLInputElement && el.type === 'checkbox') {
+      if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) {
         const label = el.closest('label')?.getBoundingClientRect()
         if (label && label.height >= 44) continue
       }

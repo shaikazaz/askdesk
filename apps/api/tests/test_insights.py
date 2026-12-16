@@ -307,8 +307,11 @@ async def test_only_admins_get_the_key(db_client, db_session, settings, review_w
     response = await db_client.get(f"/reviews/{review['id']}/key.csv")
     assert response.status_code == 200
     rows = read_csv(response)
-    assert len(rows) == 20 and rows[0]["model"] == "openai/gpt-oss-20b"
-    assert rows[0]["prompt_version"] == "answer-v4" and rows[0]["provider"] == "groq"
+    # the sample is random: the world's 4 answers have no model, the other 22 do
+    assert len(rows) == 20
+    with_model = [r for r in rows if r["model"]]
+    assert with_model and {r["model"] for r in with_model} == {"openai/gpt-oss-20b"}
+    assert {(r["prompt_version"], r["provider"]) for r in with_model} == {("answer-v4", "groq")}
 
 
 async def test_another_workspaces_review_is_404(db_client, db_session, settings, review_world):
