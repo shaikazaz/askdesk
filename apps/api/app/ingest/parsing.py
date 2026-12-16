@@ -20,6 +20,7 @@ import re
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 
 import docx
 import pdfplumber
@@ -43,6 +44,15 @@ _MAX_HEADING_CHARS = 120
 _MAX_OCR_HEADING_CHARS = 80
 _DIGITS = re.compile(r"\d+")
 _ALNUM = re.compile(r"[A-Za-z0-9]")
+# Rulings and specks around OCR lines: dashes (em, en, hyphen), underscore, tilde, equals,
+# bar, bullet, middle dot, asterisk, not-sign.
+_EDGE_JUNK = "\u2014\u2013-_~=|\u2022\u00b7*\u00ac"
+_OCR_NUMBERED_HEADING = re.compile(r"^\d{1,2}\.\s+[A-Z]")  # "12. Ragging", not "12.1 ..."
+_REAL_WORD = re.compile(r"[a-z]{3,}|[A-Z][a-z]{2,}")  # "rules", "Pradesh"; not "VV", "CRN"
+_LETTERHEAD_MAX_LETTERS = 40  # longer OCR lines are body text, never letterhead
+_SIMILAR = 0.75  # letters similarity for two OCR reads of the same letterhead line
+_MIN_OCR_BLOCK_WORDS = 20
+_WORD_PUNCTUATION = ".,;:!?()[]\"'\u201c\u201d\u2018\u2019"  # incl. curly quotes
 
 OcrEngine = Callable[[object], str]  # a pdfplumber page -> its text
 
@@ -199,15 +209,28 @@ def _outside(boxes: list[tuple]) -> Callable[[dict], bool]:
     return keep
 
 
+def _clean_ocr_line(raw: str) -> str:
+    """One OCR line without its ruling marks, or "" if it is noise:
+    - runs of dashes, underscores or bars at either end are rulings ("--_--Andhra Pradesh");
+    - fewer than 2 letters/digits, or mostly symbols: specks and rulings;
+    - a lone number such as "13.21": the clause-number column, read apart from its text."""
+    line = " ".join(raw.split()).strip(_EDGE_JUNK + " ")
+    alnum = len(_ALNUM.findall(line))
+    visible = len(line.replace(" ", ""))
+    if alnum < 2 or alnum < visible * 0.5:
+        return ""
+    if not any(ch.isalpha() for ch in line) and len(line) <= 10:
+        return ""
+    return line
+
+
 def _ocr_lines(text: str) -> list[_Line]:
-    """OCR text as lines; a blank line becomes an empty _Line (a paragraph break).
-    Lines with fewer than 2 letters or digits are OCR noise (specks, rulings) and dropped."""
+    """OCR text as clean lines; a blank line becomes an empty _Line (a paragraph break)."""
     lines = []
     for i, raw in enumerate(text.splitlines()):
-        line = " ".join(raw.split())
-        if not line:
+        if not raw.strip():
             lines.append(_Line("", float(i)))
-        elif len(_ALNUM.findall(line)) >= 2:
+        elif line := _clean_ocr_line(raw):
             lines.append(_Line(line, float(i)))
     return lines
 
@@ -228,13 +251,25 @@ def _read_page(page, ocr: OcrEngine | None) -> _Page:
     return _Page(_ocr_lines(text), is_ocr=True, had_text=False)
 
 
+def _is_ocr_heading(text: str) -> bool:
+    """OCR has no font sizes. A heading is a short line that is numbered ("12. Ragging",
+    up to 7 words) or ALL CAPS, made of real words: "VV VV VV" or "a" AP" are not."""
+    if len(text) > _MAX_OCR_HEADING_CHARS:
+        return False
+    words = re.findall(r"[A-Za-z]+", text)
+    if not words or max(map(len, words)) < 4 or sum(map(len, words)) / len(words) < 3:
+        return False
+    if _OCR_NUMBERED_HEADING.match(text) and len(text.split()) <= 7:
+        return True
+    return text.upper() == text
+
+
 def _is_heading(line: _Line, body_size: float, is_ocr: bool) -> bool:
     text = line.text
     if not any(ch.isalpha() for ch in text) or text.endswith((".", ",", ";", ":")):
         return False
-    if is_ocr:  # no font sizes in OCR text: only short ALL-CAPS lines count as headings
-        letters = [ch for ch in text if ch.isalpha()]
-        return len(text) <= _MAX_OCR_HEADING_CHARS and len(letters) >= 4 and text.upper() == text
+    if is_ocr:
+        return _is_ocr_heading(text)
     if len(text) > _MAX_HEADING_CHARS:
         return False
     bigger = line.size >= body_size * 1.15
@@ -242,21 +277,89 @@ def _is_heading(line: _Line, body_size: float, is_ocr: bool) -> bool:
     return bigger or short_bold
 
 
-def _repeated_edge_lines(pages: list[_Page]) -> set[str]:
-    """Lines (digits ignored) found at the top or bottom of at least half of the pages."""
-    if len(pages) < 3:
-        return set()
-    seen: Counter[str] = Counter()
-    for page in pages:
-        lines = [ln for ln in page.lines if ln.text]
-        seen.update({_DIGITS.sub("#", ln.text) for ln in (lines[:1] + lines[-1:])})
-    return {text for text, n in seen.items() if n >= max(3, len(pages) / 2)}
+def _letters(text: str) -> str:
+    return "".join(ch for ch in text.lower() if ch.isalpha())
+
+
+def _similar(a: str, b: str) -> bool:
+    if a == b:
+        return True
+    if min(len(a), len(b)) < 0.6 * max(len(a), len(b)):
+        return False
+    return SequenceMatcher(None, a, b).ratio() >= _SIMILAR
+
+
+class _RepeatedLines:
+    """Headers, footers and letterheads: lines found on at least half of the pages (3+).
+
+    - Text pages: the first and the last line, compared exactly (digits ignored).
+    - OCR pages: every short line, compared by its letters with a similarity score, because
+      OCR misreads the letterhead differently on each page ("Andhra Pradesh", "Andhrm
+      Pendesh") and puts it in a different place (often after the clause-number column).
+    """
+
+    def __init__(self, pages: list[_Page]) -> None:
+        self.positions: set[tuple[int, float]] = set()  # (page index, line top)
+        self.words: set[str] = set()  # letterhead words, e.g. {"university", "pradesh"}
+        if len(pages) < 3:
+            return
+        need = max(3, len(pages) / 2)
+        exact: dict[str, list[tuple[int, _Line]]] = {}
+        fuzzy: list[tuple[str, list[tuple[int, _Line]]]] = []
+        for i, page in enumerate(pages):
+            lines = [ln for ln in page.lines if ln.text]
+            if not page.is_ocr:
+                for ln in {id(x): x for x in lines[:1] + lines[-1:]}.values():
+                    exact.setdefault(_DIGITS.sub("#", ln.text), []).append((i, ln))
+                continue
+            for ln in lines:
+                key = _letters(ln.text)
+                if not 3 <= len(key) <= _LETTERHEAD_MAX_LETTERS:
+                    continue
+                group = next((members for rep, members in fuzzy if _similar(rep, key)), None)
+                if group is None:
+                    fuzzy.append((key, [(i, ln)]))
+                else:
+                    group.append((i, ln))
+        for members in [*exact.values(), *(m for _, m in fuzzy)]:
+            if len({i for i, _ in members}) >= need:
+                for i, ln in members:
+                    self.positions.add((i, ln.top))
+                    self.words.update(
+                        w for w in re.findall(r"[a-z]+", ln.text.lower()) if len(w) > 1
+                    )
+
+    def __contains__(self, place: tuple[int, float]) -> bool:
+        return place in self.positions
+
+
+def _is_junk_ocr_block(text: str, letterhead_words: set[str]) -> bool:
+    """A short OCR block (under 20 words) with fewer than 2 real words or numbers, not
+    counting letterhead words: a logo, a stamp or a signature ("CRN DARWN Ww N")."""
+    words = [w.strip(_WORD_PUNCTUATION) for w in text.split()]
+    if len(words) >= _MIN_OCR_BLOCK_WORDS:
+        return False
+    meaningful = [
+        w
+        for w in words
+        if any(ch.isdigit() for ch in w)
+        or (_REAL_WORD.fullmatch(w) and w.lower() not in letterhead_words)
+    ]
+    return len(meaningful) < 2
 
 
 def _flush(
-    blocks: list[Block], buffer: list[str], page: int, section: str | None, is_ocr: bool
+    blocks: list[Block],
+    buffer: list[str],
+    page: int,
+    section: str | None,
+    is_ocr: bool,
+    letterhead_words: set[str] = frozenset(),  # type: ignore[assignment]
 ) -> None:
-    """Turn the collected lines into one block and empty the buffer."""
+    """Turn the collected lines into one block and empty the buffer. A tiny OCR block that
+    is only a logo, stamp or letterhead is dropped."""
+    if buffer and is_ocr and _is_junk_ocr_block(" ".join(buffer), letterhead_words):
+        buffer.clear()
     if buffer:
         blocks.append(Block("\n".join(buffer), page, section, is_ocr))
         buffer.clear()
@@ -280,7 +383,8 @@ def parse_pdf(data: bytes, *, ocr: OcrEngine | None = None) -> ParsedDocument:
         raise ParseError(UNREADABLE) from exc
 
     body_size = sizes.most_common(1)[0][0] if sizes else 11.0
-    noise = _repeated_edge_lines(pages)
+    repeated = _RepeatedLines(pages)
+    junk_words = repeated.words
     blocks: list[Block] = []
     section: str | None = None
     for number, page in enumerate(pages, start=1):
@@ -290,18 +394,18 @@ def parse_pdf(data: bytes, *, ocr: OcrEngine | None = None) -> ParsedDocument:
         buffer: list[str] = []
         for _top, item in items:
             if isinstance(item, list):  # a table: one block per row
-                _flush(blocks, buffer, number, section, page.is_ocr)
+                _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
                 blocks.extend(Block(row, number, section, page.is_ocr) for row in item)
             elif not item.text:  # paragraph break in OCR text
-                _flush(blocks, buffer, number, section, page.is_ocr)
-            elif _DIGITS.sub("#", item.text) in noise:
+                _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
+            elif (number - 1, item.top) in repeated:  # header, footer or letterhead
                 continue
             elif _is_heading(item, body_size, page.is_ocr):
-                _flush(blocks, buffer, number, section, page.is_ocr)
+                _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
                 section = item.text[:300]
             else:
                 buffer.append(item.text)
-        _flush(blocks, buffer, number, section, page.is_ocr)
+        _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
     return ParsedDocument(
         blocks=blocks,
         page_count=len(pages),
