@@ -1,7 +1,20 @@
 # AskDesk Status
 
 ## Current
-Prompt 4 (documents and ingestion, SPEC B1–B7, C1–C6): done. Human checks passed (2026-12-16); C6 added.
+Prompt 5 (search and AI answers, SPEC D1–D4, E1–E6): built and tested; waiting for the owner's 10 questions (HUMAN STOP).
+- [x] 5.1 E1: OpenAI-compatible client (Ollama, Groq, Gemini), provider chain with retries and fallback; Gemini only for the public demo workspace (enforced twice in code, 9 privacy tests)
+- [x] 5.2 D2: hybrid search (vector 40 + keyword 40, RRF k=60, top 8); D1 canary tests (draft, staff-only, replaced): 0 leaks for member and guest
+- [x] 5.3 D4 + E2: context builder ([S#] labels, 6000-token budget, OCR note), versioned prompt files
+- [x] 5.4 D3: follow-up rewrite, original question on any error
+- [x] 5.5 E3: NOT_FOUND detected across stream pieces; zero valid citations → not found; weak search → no LLM call
+- [x] 5.6 E4: POST /ask (SSE: meta, token, citation, done, error), answers saved with type, citations, tokens, latency, provider, model, prompt version; GET /search; both in the role matrix; canaries through the API
+- [x] 5.7 E5 + E6: limits (members 10/min, 100/day; guests per IP 5/min, 30/day; 500 characters), daily workspace cap → verified answers only; outage → verified answer or a friendly message
+- [x] 5.8 CLI `scripts/ask_client.py` (ask, chat, search, batch table)
+- [x] Live check: right document on top for 10/10 test questions; weak-search threshold tuned to 0.50; Ollama prompt truncation found (needs OLLAMA_CONTEXT_LENGTH=8192)
+- [ ] HUMAN: 10 real questions; publish drafts (ask first for the 2 with personal-data flags)
+- [ ] Real-model run of the 10 questions on qwen2.5:3b, table, CI green
+
+## Prompt 4 (documents and ingestion, SPEC B1–B7, C1–C6): done. Human checks passed (2026-12-16); C6 added.
 - [x] 4.1 Disk storage + upload checks: magic bytes, 20 MB, 300 pages, SHA-256 duplicates, random key (B1)
 - [x] 4.2 Parsing (pdfplumber per page, python-docx by section), chunker 400/60, header "Title · date · Section" (C2–C4)
 - [x] 4.3 Personal-data warning, masked; blocks publishing until staff confirm (B7)
@@ -67,7 +80,13 @@ Prompt 4 (documents and ingestion, SPEC B1–B7, C1–C6): done. Human checks pa
 - Published documents can't be reprocessed; flags from the old rule stay until a new version. (Academic Calendar 2025-26 v1 and v2 keep 7 old false phone flags each, already confirmed; v2 also keeps 1 chunk under 12 real words and has no "Header: value" table rows.)
 - OCR: numbered penalty items (for example "17. Leaving the hostel ...") are read as section headings, which gives some short sections in the Code of Conduct.
 - OCR: superscripts are lost ("6th" becomes "6").
-- OCR text can have small errors; `chunks.is_ocr` marks it, but nothing uses the flag yet (the answer step, Prompt 5/6, should).
+- OCR text can have small errors; `chunks.is_ocr` marks it, and the answer prompt labels such sources "(scanned text, may contain small errors)" (Prompt 5).
+- Ollama's OpenAI endpoint silently cuts prompts longer than its context window (2,050 tokens used by default here). Set the Windows environment variable OLLAMA_CONTEXT_LENGTH=8192 and restart Ollama. The API logs `llm_prompt_truncated` when it happens.
+- Keyword search uses websearch_to_tsquery as the spec says: every word must match, so natural questions rarely get keyword hits (4 of 18 in the live check). Vector search carries most questions.
+- When an answer has zero valid citations, its tokens were already streamed; the `done` event carries the not-found message and the web page must replace the shown text (Prompt 7 chat page).
+- If the browser disconnects in the middle of an answer, the question is saved but the answer is not.
+- Verified answers are only served when the LLM can't be used (daily cap, outage). Matching before every answer, the feature flag and the near-miss rule come with SPEC F3 (Prompt 6).
+- The weak-search threshold (0.50) was tuned on 18 questions; re-check it with the eval set (SPEC H).
 
 ## Next
-- Prompt 5 (search).
+- Finish Prompt 5 (owner's 10-question run), then Prompt 6.

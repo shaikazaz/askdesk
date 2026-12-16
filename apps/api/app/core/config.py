@@ -66,8 +66,10 @@ class Settings(BaseSettings):
     SEARCH_RRF_K: int = 60
     SEARCH_TOP_N: int = 8
     # Weak search = no keyword match and the best vector match is below this cosine
-    # similarity: the LLM is not called (SPEC E3). Tuned on the pilot documents (bge-m3).
-    SEARCH_MIN_SIMILARITY: float = Field(default=0.45, ge=0, le=1)
+    # similarity: the LLM is not called (SPEC E3). Tuned on the pilot drafts with bge-m3:
+    # 10 answerable questions scored 0.58-0.71, 8 off-topic ones 0.29-0.56. 0.50 blocks the
+    # clearly off-topic ones; borderline ones go to the LLM, whose NOT_FOUND is the 2nd gate.
+    SEARCH_MIN_SIMILARITY: float = Field(default=0.50, ge=0, le=1)
     HNSW_EF_SEARCH: int = 100
     CONTEXT_TOKEN_BUDGET: int = 6000
     REWRITE_HISTORY_MESSAGES: int = 6  # earlier messages shown to the follow-up rewrite
