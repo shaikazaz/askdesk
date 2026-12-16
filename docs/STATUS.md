@@ -1,7 +1,7 @@
 # AskDesk Status
 
 ## Current
-Prompt 6 (web app on phone and PC, SPEC K1, K2): built; waiting for the owner's laptop + phone checks.
+Prompt 6 (web app on phone and PC, SPEC K1, K2): done. Laptop checks passed (2026-12-16); phone checks deferred to Prompt 10 (HTTPS domain).
 - [x] 6.1 API for the web: GET /sources/{chunk_id} through the permission filter (role matrix, canaries), /me example questions, Cache-Control: no-store on every API response
 - [x] 6.2 Typed API client (openapi-typescript + openapi-fetch), CSRF header, single-flight refresh (5 parallel 401s → 1 refresh; fixes the "two refreshes log you out" issue); CI checks the generated types
 - [x] 6.3 Auth pages (start, login, sign-up, forgot password, /verify-email#token, /reset-password#token: token read from the fragment, removed from the URL, never logged), app shell with role menu (Escalations/Approvals/Insights disabled), route guards
@@ -15,7 +15,8 @@ Prompt 6 (web app on phone and PC, SPEC K1, K2): built; waiting for the owner's 
 - [x] Live check (dev stack, real qwen2.5:3b): a guest asking "What time should I reach the exam hall?" got "45 minutes" citing Examination Rules 2026 (Revised), never the replaced v1
 - [x] Tests: 1101 API (Docker), 76 web unit (web container), 32 Playwright (e2e profile)
 - [x] CI green (run 49822431945): API, Web and E2E jobs passed; Playwright on the runner 32 passed (job 3.5 min)
-- [ ] HUMAN: open the app on the laptop and the phone, log in, ask, open a citation, upload + publish a PDF from the phone, install to the home screen
+- [x] HUMAN (laptop, 2026-12-16): 1 log in + ask + open a citation; 2 "Try the demo" answers 45 minutes citing Examination Rules 2026 (Revised); 7 still logged in after 15+ minutes (single-flight refresh); 9 GROQ_MODEL=openai/gpt-oss-20b is set in .env
+- [ ] DEFERRED to Prompt 10 (owner's decision): phone checks 3-6 (open on the phone, log in, ask, open a citation; upload + publish a PDF from the phone; install to the home screen on iPhone and Android). Reason: the owner's Wi-Fi is a shared hostel network, so port 5173 is not opened on it; the checks run on the real HTTPS domain instead. .env keeps the safe defaults (no WEB_BIND, COOKIE_SECURE not set = true).
 
 ## Prompt 5 (search and AI answers): done.
 Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Groq gpt-oss-20b 10/10.
@@ -96,7 +97,8 @@ Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Gro
 - Private GitHub repo created: https://github.com/shaikazaz/askdesk
 
 ## Known issues
-- Phone testing over plain http needs WEB_BIND=0.0.0.0 and COOKIE_SECURE=false in .env (dev only; set them back afterwards). Android Chrome installs a real app only over HTTPS (or with the "insecure origins treated as secure" flag); full install comes with the HTTPS deploy (SPEC J1).
+- DEFERRED HUMAN CHECKS (Prompt 6 → Prompt 10): the phone checks were not done on the laptop's network (shared hostel Wi-Fi). Do them on the HTTPS domain: open on a phone, log in, ask, open a citation, upload + publish a PDF from the phone, install to the home screen (iPhone Safari and Android Chrome). Playwright already covers the phone size (375×812) in Chromium and WebKit, but not a real device.
+- Phone testing over plain http on the laptop would need WEB_BIND=0.0.0.0 and COOKIE_SECURE=false in .env and an open port; not used (see the deferred checks above). Android Chrome installs a real app only over HTTPS.
 - The source viewer shows the chunk text with the PDF's own line breaks.
 - The Playwright image (askdesk-playwright) uses about 4 GB of disk.
 - Client IP comes from the direct connection. Behind the Vite proxy (dev) and Caddy (prod) every visitor looks like one IP, so per-IP limits are shared. Fix with the trusted proxy header in SPEC J1, before going live.
@@ -124,10 +126,10 @@ Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Gro
 - qwen2.5:3b fails the Q4 version test (cites Circular 13 or last year's calendar for "02 December 2026"); the grounding check turns it into "not found". The 2-per-document cap and 4 prompt variants did not change that. Groq gpt-oss-20b passes. Local Ollama is for development; the server answers through Groq (SPEC J2).
 - An uncited list followed by a blank line and a separately cited sentence is dropped (the cover works only inside a paragraph). Seen once on Groq (Q7), not in the final run.
 - The citation move needs a near-quote (4+ words in a row, 60% of the sentence); a paraphrase citing the wrong page is not corrected.
-- The owner's .env still names the retired Groq model: change GROQ_MODEL to openai/gpt-oss-20b. The running api container must be recreated to see .env changes (`docker compose up -d api`).
+- The running api container must be recreated to see .env changes (`docker compose up -d api`).
 - Feedback buttons (G1) and "Ask a coordinator" (F1) are hidden on the chat page until their APIs exist (Prompts 7–8).
 - The Academic Calendar AY 2025-26 (last year) is still published and competes with this year's circulars.
 - Memory: qwen2.5:3b (8k context) + bge-m3 + Docker + VS Code briefly used up the 8 GB RAM during the run; it recovered when Ollama unloaded the idle models.
 
 ## Next
-- Owner: Prompt 6 human checks. Then Prompt 7.
+- Prompt 7. (Prompt 10: run the deferred Prompt 6 phone checks on the HTTPS domain.)
