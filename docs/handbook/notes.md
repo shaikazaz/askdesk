@@ -386,3 +386,12 @@
 **Interview Qs:**
 1. *Why number sources per answer instead of using document ids?* Short markers like [S1] are easy for a small model to copy correctly; our code maps them back to the real chunk and document.
 2. *Why version the prompt file instead of editing it?* Each saved answer records its prompt version, so evals and the weekly review can compare v1 and v2 answers fairly.
+
+## P5 D3: Follow-up rewrite (SPEC D3)
+**Why:** search needs a full question. "And the lab one?" finds nothing; "When is the DBMS lab exam?" does.
+**How it works:** only when the conversation already has messages. The last 6 messages (each cut to 400 characters) and the follow-up go to the provider chain with `rewrite_v1.txt` (temperature 0, max 120 tokens). The reply is cleaned: first line only, "Standalone question:" and quotes removed. Empty, longer than 500 characters or containing NOT_FOUND → the original question. Any error (all providers down, no provider allowed) → the original question, so a rewrite problem never blocks an answer. The chain is called with the workspace's DataScope, so the Gemini rule holds here too; a `PrivacyRuleViolation` is re-raised, never swallowed.
+**Files:** `app/services/rewrite.py` (`rewrite_question`, `clean_reply`, `format_history`), `app/prompts/rewrite_v1.txt`.
+**Tests:** `test_rewrite.py` (14: rewrite used, first question makes no LLM call, failures and odd replies fall back, private workspace never reaches Gemini, cleaning, history trimming).
+**Interview Qs:**
+1. *Why rewrite before search instead of sending the whole chat to the answer model?* Search needs one clear query, and the answer prompt stays short and focused on the sources.
+2. *What is the risk of rewriting?* The model can change the meaning. We save the standalone question with the message so staff can see what was really searched.
