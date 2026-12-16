@@ -96,6 +96,10 @@ async def test_vector_search_finds_the_right_chunk(staff_client, db_session, sto
     embedder = FakeEmbedder()
     await ingest(db_session, storage, settings, doc_id, embedder)
     query = embedder.vector("mobile phones smart watches examination hall")
+    # Exact scan: this test checks cosine ordering, not the HNSW index. Rolled-back chunks of
+    # earlier tests (many with this very vector) stay in the index until VACUUM and can hide
+    # the live row from an index scan (see test_search_dead_rows.py).
+    await db_session.execute(text("SET LOCAL enable_indexscan = off"))
     best = await db_session.scalar(
         select(Chunk.content)
         .where(Chunk.document_id == uuid.UUID(doc_id))

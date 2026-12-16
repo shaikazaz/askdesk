@@ -133,3 +133,16 @@ async def test_limit_counter_expires_with_its_window(redis):
         await ratelimit.hit(redis, "unit", "ip-1", limit=2, window_seconds=60)
     keys = [k async for k in redis.scan_iter("rl:unit:*")]
     assert len(keys) == 1 and 0 < await redis.ttl(keys[0]) <= 60
+
+
+async def test_window_boundary_starts_a_new_count(redis, monkeypatch):
+    """Why the clock is pinned in tests: a new minute window starts a new count."""
+    from app.core import ratelimit
+
+    monkeypatch.setattr(ratelimit, "_clock", lambda: 1_800_000_059.9)
+    await ratelimit.hit(redis, "edge", "ip", 1, 60)
+    with pytest.raises(ratelimit.RateLimited) as info:
+        await ratelimit.hit(redis, "edge", "ip", 1, 60)
+    assert info.value.retry_after == 1
+    monkeypatch.setattr(ratelimit, "_clock", lambda: 1_800_000_060.1)  # next minute
+    await ratelimit.hit(redis, "edge", "ip", 1, 60)  # allowed again

@@ -26,20 +26,27 @@ def client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def _clock() -> float:
+    """Seconds since the epoch. Tests pin it so a fixed one-minute window can't roll over
+    in the middle of a test."""
+    return time.time()
+
+
 def _key_part(*parts: str) -> str:
     return hashlib.sha256("|".join(parts).encode()).hexdigest()[:32]
 
 
 async def hit(redis: Redis, name: str, ident: str, limit: int, window_seconds: int) -> None:
     """Count one request; raise 429 with Retry-After once `limit` is passed in the window."""
-    window = int(time.time() // window_seconds)
+    now = _clock()
+    window = int(now // window_seconds)
     key = f"rl:{name}:{_key_part(ident)}:{window}"
     async with redis.pipeline(transaction=True) as pipe:
         pipe.incr(key)
         pipe.expire(key, window_seconds)
         count, _ = await pipe.execute()
     if count > limit:
-        retry_after = window_seconds - int(time.time()) % window_seconds
+        retry_after = window_seconds - int(now) % window_seconds
         raise RateLimited(retry_after)
 
 

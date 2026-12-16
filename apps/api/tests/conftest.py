@@ -213,3 +213,13 @@ async def make_client(app, db_client):
     yield _make
     for c in clients:
         await c.aclose()
+
+
+@pytest.fixture(autouse=True)
+def fixed_rate_limit_clock(monkeypatch):
+    """Rate limits use fixed one-minute windows. With the real clock, a test that makes 11
+    requests can cross a minute boundary, the counter starts again and the expected 429
+    never comes (a flaky failure). Every test sees the same moment: 30 s into a minute."""
+    from app.core import ratelimit
+
+    monkeypatch.setattr(ratelimit, "_clock", lambda: 1_800_000_030.0)

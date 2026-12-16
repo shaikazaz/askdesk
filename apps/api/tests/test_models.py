@@ -75,6 +75,10 @@ async def test_vector_cosine_search_returns_nearest_first(db_session):
             )
         )
     await db_session.flush()
+    # Exact scan: this test checks cosine ordering, not the HNSW index. Rolled-back chunks of
+    # earlier tests (many with this very vector) stay in the index until VACUUM and can hide
+    # the live row from an index scan (see test_search_dead_rows.py).
+    await db_session.execute(text("SET LOCAL enable_indexscan = off"))
     nearest = await db_session.scalars(
         select(Chunk.chunk_index).order_by(Chunk.embedding.cosine_distance(_unit(2))).limit(1)
     )
