@@ -47,7 +47,9 @@ class Settings(BaseSettings):
     OLLAMA_EMBED_MODEL: str = "bge-m3"
     EMBED_DIM: int = 1024
     GROQ_API_KEY: SecretStr | None = None
-    GROQ_MODEL: str = "llama-3.1-8b-instant"
+    # llama-3.1-8b-instant was retired (HTTP 404 model_not_found, 2026-12-16). gpt-oss-20b
+    # answered the owner's 10 questions correctly, Q4 (version test) included.
+    GROQ_MODEL: str = "openai/gpt-oss-20b"
     GEMINI_API_KEY: SecretStr | None = None
     GEMINI_MODEL: str = "gemini-2.0-flash"
     # OpenAI-compatible endpoints (SPEC E1). Ollama's is OLLAMA_BASE_URL + "/v1".
