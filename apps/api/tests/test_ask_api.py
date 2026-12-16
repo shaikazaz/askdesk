@@ -1,0 +1,355 @@
+"""POST /ask: streamed answers with citations, not-found rules and saved messages
+(SPEC D2-D4, E1-E4)."""
+
+import uuid
+
+import pytest
+from sqlalchemy import select
+
+from app.models import Conversation, Message
+from app.providers.base import EmbeddingError
+from app.providers.fakes import FakeLLM
+from app.services.answer import LLM_DOWN_MESSAGE, NOT_FOUND_MESSAGE, STREAM_BROKEN_MESSAGE
+from tests.ask_helpers import (
+    all_prompt_text,
+    ask,
+    last,
+    names,
+    shown_text,
+    use_llm,
+    use_llms,
+)
+from tests.auth_helpers import log_in, make_active_user, make_guest
+from tests.factories import make_workspace
+from tests.search_helpers import make_doc_with_chunks
+
+EXAM = "The DBMS end semester exam is on 12 November 2025 in hall B."
+LAB = "The DBMS lab exam is on 5 November 2025 in lab 3."
+ANSWER = "The DBMS exam is on 12 November 2025 [S1]. It is in hall B [S1]."
+
+
+@pytest.fixture
+async def ws(db_session):
+    workspace = await make_workspace(db_session, name="CSE Department")
+    await make_doc_with_chunks(db_session, workspace, [EXAM, LAB], title="Exam rules")
+    return workspace
+
+
+@pytest.fixture
+async def member(db_client, db_session, settings, ws):
+    user = await make_active_user(db_session, ws)
+    await log_in(db_client, db_session, settings, user)
+    return user
+
+
+async def messages_of(session, conversation_id) -> list[Message]:
+    rows = await session.execute(
+        select(Message)
+        .where(Message.conversation_id == uuid.UUID(conversation_id))
+        .order_by(Message.created_at)
+        .execution_options(populate_existing=True)
+    )
+    return list(rows.scalars())
+
+
+async def test_answer_streams_meta_tokens_citations_done(app, db_client, member):
+    use_llm(app, ANSWER, stream_chunk_size=5)
+    response, events = await ask(db_client, "When is the DBMS exam?")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert "no-cache" in response.headers["cache-control"]
+    assert names(events)[0] == "meta" and names(events)[-1] == "done"
+    assert set(names(events)) == {"meta", "token", "citation", "done"}
+    assert shown_text(events) == ANSWER
+    citations = [data for name, data in events if name == "citation"]
+    assert len(citations) == 1  # S1 is reported once, as soon as it appears
+    assert citations[0]["marker"] == "S1" and citations[0]["title"] == "Exam rules"
+    done = last(events)
+    assert done["answer_type"] == "answer"
+    assert done["content"] == ANSWER
+    assert done["citations"] == citations
+    assert (done["provider"], done["model"], done["prompt_version"]) == (
+        "ollama",
+        "qwen-fake",
+        "answer-v1",
+    )
+
+
+async def test_the_answer_and_question_are_saved(app, db_client, db_session, member):
+    use_llm(app, ANSWER)
+    _, events = await ask(db_client, "  When is the DBMS exam?  ")
+    meta, done = events[0][1], last(events)
+    question, answer = await messages_of(db_session, done["conversation_id"])
+    assert (question.role, question.content) == ("user", "When is the DBMS exam?")
+    assert question.standalone_question == "When is the DBMS exam?"
+    assert str(question.id) == meta["user_message_id"]
+    assert str(answer.id) == done["message_id"]
+    assert answer.role == "assistant" and answer.answer_type == "answer"
+    assert answer.content == ANSWER
+    assert answer.citations == done["citations"]
+    assert answer.prompt_tokens > 50 and answer.completion_tokens > 5
+    assert answer.latency_ms is not None and answer.latency_ms >= 0
+    assert (answer.provider, answer.model, answer.prompt_version) == (
+        "ollama",
+        "qwen-fake",
+        "answer-v1",
+    )
+    conversation = await db_session.get(Conversation, uuid.UUID(done["conversation_id"]))
+    assert conversation.user_id == member.id
+    assert conversation.title == "When is the DBMS exam?"
+
+
+async def test_prompt_has_labelled_sources_date_and_question(app, db_client, member):
+    llm = use_llm(app, ANSWER)
+    await ask(db_client, "When is the DBMS exam?")
+    system, user = llm.calls[0]
+    assert "CSE Department" in system["content"]
+    assert "[S1] Exam rules · 2025-07-16 · page 1\n" + EXAM in user["content"]
+    assert "Today's date: " in user["content"] and "(Asia/Kolkata)" in user["content"]
+    assert user["content"].rstrip().endswith("Question: When is the DBMS exam?")
+
+
+async def test_ocr_sources_carry_the_scanned_text_note(app, db_client, db_session, ws, member):
+    await make_doc_with_chunks(
+        db_session, ws, ["Diwali holiday is on 20 October 2025."], title="Holidays", is_ocr=True
+    )
+    llm = use_llm(app, "Diwali is on 20 October 2025 [S1].")
+    _, events = await ask(db_client, "When is the Diwali holiday?")
+    assert "(scanned text, may contain small errors)" in all_prompt_text(llm)
+    assert last(events)["citations"][0]["is_ocr"] is True
+
+
+# --- not found (E3) ------------------------------------------------------------------------
+
+
+async def test_weak_search_gives_not_found_without_an_llm_call(app, db_client, member):
+    llm = use_llm(app, ANSWER)
+    _, events = await ask(db_client, "Who won the cricket world cup?")
+    assert names(events) == ["meta", "done"]
+    assert last(events)["answer_type"] == "not_found"
+    assert last(events)["content"] == NOT_FOUND_MESSAGE
+    assert llm.calls == []
+
+
+async def test_not_found_split_across_pieces_never_shows(app, db_client, db_session, member):
+    use_llm(app, "NOT_FOUND", stream_chunk_size=2)  # "NO", "T_", "FO", "UN", "D"
+    _, events = await ask(db_client, "When is the DBMS exam?")
+    assert shown_text(events) == ""
+    done = last(events)
+    assert done["answer_type"] == "not_found" and done["content"] == NOT_FOUND_MESSAGE
+    (_, saved) = await messages_of(db_session, done["conversation_id"])
+    assert saved.answer_type == "not_found"
+    assert saved.provider == "ollama"  # the LLM was called, so it is recorded
+
+
+async def test_answer_with_zero_valid_citations_is_not_found(app, db_client, member):
+    use_llm(app, "The DBMS exam is on Monday [S7].")  # S7 was never shown
+    _, events = await ask(db_client, "When is the DBMS exam?")
+    assert [d for n, d in events if n == "citation"] == []
+    done = last(events)
+    assert done["answer_type"] == "not_found"
+    assert done["content"] == NOT_FOUND_MESSAGE  # the browser replaces the streamed text
+
+
+async def test_invalid_markers_are_removed_from_the_saved_answer(app, db_client, member):
+    use_llm(app, "It is on 12 November [S1][S9].")
+    _, events = await ask(db_client, "When is the DBMS exam?")
+    assert last(events)["content"] == "It is on 12 November [S1]."
+    assert [c["marker"] for c in last(events)["citations"]] == ["S1"]
+
+
+# --- follow-ups (D3) -----------------------------------------------------------------------
+
+
+async def test_follow_up_is_rewritten_and_searched(app, db_client, db_session, member):
+    use_llm(app, ANSWER)
+    _, first = await ask(db_client, "When is the DBMS exam?")
+    conversation_id = last(first)["conversation_id"]
+    llm = use_llm(app, "When is the DBMS lab exam?", "The lab exam is on 5 November [S1].")
+    _, events = await ask(db_client, "and the lab one?", conversation_id=conversation_id)
+    assert events[0][1]["standalone_question"] == "When is the DBMS lab exam?"
+    rewrite_prompt = llm.calls[0][1]["content"]
+    assert "User: When is the DBMS exam?" in rewrite_prompt
+    assert "Assistant: " + ANSWER in rewrite_prompt
+    assert llm.calls[1][1]["content"].rstrip().endswith("Question: When is the DBMS lab exam?")
+    assert last(events)["conversation_id"] == conversation_id
+    saved = await messages_of(db_session, conversation_id)
+    assert [m.role for m in saved] == ["user", "assistant", "user", "assistant"]
+    assert saved[2].content == "and the lab one?"
+    assert saved[2].standalone_question == "When is the DBMS lab exam?"
+
+
+async def test_rewrite_failure_uses_the_original_question(app, db_client, member):
+    use_llm(app, ANSWER)
+    _, first = await ask(db_client, "When is the DBMS exam?")
+    broken = FakeLLM(["The lab exam is on 5 November [S1]."], provider="ollama", fail_times=1)
+    use_llms(app, broken)
+    _, events = await ask(
+        db_client, "When is the DBMS lab exam?", conversation_id=last(first)["conversation_id"]
+    )
+    assert events[0][1]["standalone_question"] == "When is the DBMS lab exam?"
+    assert last(events)["answer_type"] == "answer"
+
+
+async def test_someone_elses_conversation_is_404(
+    app, db_client, db_session, settings, ws, member, make_client
+):
+    use_llm(app, ANSWER, ANSWER)
+    _, first = await ask(db_client, "When is the DBMS exam?")
+    other = make_client()
+    await log_in(other, db_session, settings, await make_active_user(db_session, ws))
+    response, _ = await ask(other, "and the lab?", conversation_id=last(first)["conversation_id"])
+    assert response.status_code == 404
+    response, _ = await ask(db_client, "x", conversation_id=str(uuid.uuid4()))
+    assert response.status_code == 404
+
+
+# --- validation ----------------------------------------------------------------------------
+
+
+BAD_QUESTIONS = [("", "validation_error"), ("   ", "validation_error"),
+                 ("x" * 501, "question_too_long")]  # fmt: skip
+
+
+@pytest.mark.parametrize(("question", "code"), BAD_QUESTIONS)
+async def test_bad_questions_are_refused_before_streaming(app, db_client, member, question, code):
+    llm = use_llm(app, ANSWER)
+    response, _ = await ask(db_client, question)
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == code
+    assert llm.calls == []
+
+
+async def test_500_characters_is_allowed(app, db_client, member):
+    use_llm(app, ANSWER)
+    response, events = await ask(db_client, "DBMS exam " + "x" * 490)
+    assert response.status_code == 200 and names(events)[-1] == "done"
+
+
+async def test_anonymous_and_missing_csrf_are_refused(app, db_client, member):
+    response = await db_client.post("/ask", json={"question": "When is the DBMS exam?"})
+    assert response.status_code == 403  # no CSRF header
+    db_client.cookies.clear()
+    response, _ = await ask(db_client, "When is the DBMS exam?")
+    assert response.status_code in (401, 403)
+
+
+# --- providers failing (E1, E6) ------------------------------------------------------------
+
+
+async def test_all_providers_failing_gives_a_friendly_error(app, db_client, db_session, member):
+    use_llms(app, FakeLLM(provider="ollama", fail_times=9), FakeLLM(provider="groq", fail_times=9))
+    _, events = await ask(db_client, "When is the DBMS exam?")
+    assert names(events) == ["meta", "error"]
+    error = last(events)
+    assert (error["code"], error["message"]) == ("llm_unavailable", LLM_DOWN_MESSAGE)
+    (_, saved) = await messages_of(db_session, error["conversation_id"])
+    assert saved.answer_type == "error" and saved.content == LLM_DOWN_MESSAGE
+
+
+async def test_fallback_provider_answers_when_the_first_fails(app, db_client, member):
+    use_llms(
+        app,
+        FakeLLM(provider="ollama", fail_times=9),
+        FakeLLM([ANSWER], provider="groq", model="llama-3.1-8b-instant"),
+        retries=1,
+    )
+    _, events = await ask(db_client, "When is the DBMS exam?")
+    assert (last(events)["provider"], last(events)["model"]) == ("groq", "llama-3.1-8b-instant")
+
+
+async def test_stream_breaking_halfway_ends_with_an_error(app, db_client, member):
+    use_llm(app, ANSWER, stream_chunk_size=4, fail_after_pieces=3)
+    _, events = await ask(db_client, "When is the DBMS exam?")
+    assert shown_text(events) == ANSWER[:12]
+    assert names(events)[-1] == "error"
+    assert (last(events)["code"], last(events)["message"]) == (
+        "stream_broken",
+        STREAM_BROKEN_MESSAGE,
+    )
+
+
+async def test_unexpected_failure_ends_with_an_error_event(app, db_client, member, monkeypatch):
+    import app.services.answer as answer_module
+
+    async def broken_search(*a, **kw):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(answer_module, "hybrid_search", broken_search)
+    use_llm(app, ANSWER)
+    response, events = await ask(db_client, "When is the DBMS exam?")
+    assert response.status_code == 200
+    assert names(events)[-1] == "error" and last(events)["code"] == "internal"
+    assert "boom" not in response.text  # no internal details to the client
+
+
+async def test_embedding_failure_falls_back_to_keyword_search(app, db_client, member):
+    class DownEmbedder:
+        dim = 1024
+
+        async def embed(self, texts):
+            raise EmbeddingError("ollama down")
+
+    app.state.embedder = DownEmbedder()
+    use_llm(app, ANSWER)
+    _, events = await ask(db_client, "DBMS exam hall")  # every word is in the chunk
+    assert last(events)["answer_type"] == "answer"
+
+
+# --- who sees what -------------------------------------------------------------------------
+
+
+async def test_staff_preview_answers_from_drafts_members_cannot(
+    app, db_client, db_session, settings, ws, make_client
+):
+    await make_doc_with_chunks(
+        db_session, ws, ["Draft: the DBMS viva is on 20 November 2025."], status="draft"
+    )
+    staff_client = make_client()
+    staff = await make_active_user(db_session, ws, role="staff")
+    await log_in(staff_client, db_session, settings, staff)
+    llm = use_llm(app, "The viva is on 20 November [S1].")
+    _, events = await ask(staff_client, "When is the DBMS viva?", preview_drafts=True)
+    assert "viva" in all_prompt_text(llm)
+    assert last(events)["answer_type"] == "answer"
+
+    await log_in(db_client, db_session, settings, await make_active_user(db_session, ws))
+    llm = use_llm(app, "The viva is on 20 November [S1].")
+    await ask(db_client, "When is the DBMS viva?", preview_drafts=True)
+    assert "Draft: the DBMS viva" not in all_prompt_text(llm)
+
+
+async def test_guest_can_ask_in_the_demo_workspace(app, db_client, db_session, settings):
+    demo = await make_workspace(db_session, is_demo=True, name="Demo College")
+    await make_doc_with_chunks(db_session, demo, [EXAM], title="Demo exam rules")
+    await log_in(db_client, db_session, settings, await make_guest(db_session, demo))
+    use_llm(app, ANSWER)
+    _, events = await ask(db_client, "When is the DBMS exam?")
+    assert last(events)["answer_type"] == "answer"
+    assert last(events)["citations"][0]["title"] == "Demo exam rules"
+
+
+# --- PRIVACY RULE at the API level (E1) ----------------------------------------------------
+
+
+async def test_private_workspace_never_reaches_gemini_through_ask(app, db_client, member):
+    gemini = FakeLLM([ANSWER, ANSWER], provider="gemini")
+    use_llms(app, FakeLLM(provider="ollama", fail_times=99), gemini)
+    _, first = await ask(db_client, "When is the DBMS exam?")
+    _, follow = await ask(
+        db_client, "and the lab?", conversation_id=last(first)["conversation_id"]
+    )  # the rewrite step too
+    assert last(first)["code"] == "llm_unavailable"
+    assert last(follow)["code"] == "llm_unavailable"
+    assert gemini.calls == []
+
+
+async def test_demo_workspace_may_use_gemini_as_fallback(app, db_client, db_session, settings):
+    demo = await make_workspace(db_session, is_demo=True)
+    await make_doc_with_chunks(db_session, demo, [EXAM])
+    await log_in(db_client, db_session, settings, await make_guest(db_session, demo))
+    gemini = FakeLLM([ANSWER], provider="gemini", model="gemini-2.0-flash")
+    use_llms(app, FakeLLM(provider="ollama", fail_times=99), gemini)
+    _, events = await ask(db_client, "When is the DBMS exam?")
+    assert last(events)["provider"] == "gemini"
+    assert len(gemini.calls) == 1

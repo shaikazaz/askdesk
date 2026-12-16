@@ -5,10 +5,16 @@ guests search for each secret word in every way we have; none may ever come back
 (Guests live in the public demo workspace, so the canaries are planted there too.)
 """
 
-import pytest
+import json
 
+import pytest
+from sqlalchemy import select
+
+from app.models import Message
 from app.services.permissions import Viewer
 from app.services.search import hybrid_search
+from tests.ask_helpers import ask, use_llm
+from tests.auth_helpers import log_in, make_active_user, make_guest
 from tests.factories import make_workspace
 from tests.search_helpers import EMBEDDER, make_doc_with_chunks
 
@@ -99,3 +105,63 @@ async def test_staff_do_see_the_staff_only_canary(db_session, settings, canaries
         settings=settings,
     )  # fmt: skip
     assert leaked([h.chunk.content for h in result.hits]) == {"otterstaffcanary"}
+
+
+# --- the same canaries through the API: /search and /ask -----------------------------------
+
+
+def sources_block(llm) -> str:
+    """Only the <sources> part of every prompt (the question itself may hold the word)."""
+    blocks = []
+    for call in llm.calls:
+        for message in call:
+            text = message["content"]
+            if "<sources>" in text:
+                blocks.append(text.split("<sources>", 1)[1].split("</sources>", 1)[0])
+    return "\n".join(blocks)
+
+
+@pytest.fixture
+async def logged_in(db_client, db_session, settings, canaries):
+    async def _as(who: str):
+        ws = canaries[who]
+        user = await make_guest(db_session, ws) if who == "guest" else (
+            await make_active_user(db_session, ws)
+        )  # fmt: skip
+        await log_in(db_client, db_session, settings, user)
+        return db_client
+
+    return _as
+
+
+@pytest.mark.parametrize("question", QUESTIONS)
+async def test_search_api_never_returns_a_canary(logged_in, question):
+    client = await logged_in("member")
+    for preview in ("false", "true"):
+        response = await client.get("/search", params={"q": question, "preview_drafts": preview})
+        assert response.status_code == 200
+        assert leaked([json.dumps(response.json()["hits"])]) == set()
+
+
+@pytest.mark.parametrize("who", ["member", "guest"])
+@pytest.mark.parametrize("question", QUESTIONS)
+async def test_ask_never_sends_or_cites_a_canary(app, db_session, logged_in, who, question):
+    client = await logged_in(who)
+    llm = use_llm(app, *["The answer is in the notice [S1]."] * 2)
+    response, events = await ask(client, question, preview_drafts=True)
+    assert response.status_code == 200
+    assert leaked([sources_block(llm)]) == set()  # nothing secret reached the LLM
+    answer_events = [data for name, data in events if name in ("token", "citation", "done")]
+    assert leaked([json.dumps(answer_events)]) == set()  # nor the browser
+    saved = await db_session.execute(select(Message.citations).where(Message.role == "assistant"))
+    assert leaked([json.dumps(row) for row in saved.scalars()]) == set()  # nor the database
+
+
+@pytest.mark.parametrize("who", ["member", "guest"])
+async def test_ask_does_use_the_public_canary(app, logged_in, who):
+    """Control: the same path really retrieves and cites visible documents."""
+    client = await logged_in(who)
+    llm = use_llm(app, "The public word is here [S1].")
+    _, events = await ask(client, PUBLIC_WORD)
+    assert PUBLIC_WORD in sources_block(llm)
+    assert events[-1][1]["citations"][0]["title"] == "Public notice"

@@ -408,3 +408,22 @@
 **Interview Qs:**
 1. *Why not just check the full text at the end?* The answer streams to the screen. Without the gate, a student would briefly see "NOT_FOU" before it is replaced.
 2. *Why treat an uncited answer as not found?* An answer without a valid source can't be checked and is likely made up; the rule turns the model's mistake into a safe "not found" instead of a confident wrong answer.
+
+## P5 E4: POST /ask with Server-Sent Events, saved messages; GET /search; D1 canaries through the API (SPEC E4, D1, D2)
+**Why:** streaming shows the first words in about a second instead of a blank screen for the whole answer; saving every answer with its provider, model and prompt version makes answers traceable and comparable.
+**How it works:**
+- `POST /ask {question, conversation_id?, preview_drafts?}`. Before the stream starts (so errors are normal HTTP errors): question trimmed, empty → 422, over 500 characters → 422 `question_too_long`; the conversation must be the caller's own in the caller's workspace (else 404); the question is saved as a user message and committed.
+- Then `answer_events()` (`app/services/answer.py`) yields events, sent as `event: <name>` + `data: <json>`:
+  `meta` (conversation id, standalone question, prompt version) → `token` pieces (through the NOT_FOUND gate) → `citation` (each valid [S#] once, as soon as it is complete: title, date, page, section, OCR flag) → exactly one `done` or `error`.
+- Steps: rewrite (D3) → embed (if the embedder is down, keyword search only) → hybrid search (D2) → weak search or no source → `not_found` without any LLM call → context (D4) → prompt (E2) → provider chain stream (E1) → citation check (E3) → save.
+- `done` carries the final text: invalid markers removed, or the not-found message when the reply was NOT_FOUND or had zero valid citations (the browser replaces the streamed text with it).
+- Every outcome is saved as an assistant message: `answer_type` (answer, not_found, error), citations (JSON, no chunk text), prompt/completion tokens (from the provider, else our estimate), latency, provider, model, prompt version. All providers down → `error` event `llm_unavailable` with a friendly message; a stream that breaks halfway → `stream_broken`; any unexpected crash → `internal` with no details sent.
+- `created_at` of messages is set in Python: Postgres `now()` is the transaction start, which would sort an answer before its question.
+- `GET /search?q=&preview_drafts=` shows the ranked hits (members, staff, admins; guests may only ask), 30 per minute per user.
+- FastAPI closes `yield` dependencies after the response is sent, so the request's database session stays open while the answer streams.
+- D1 canaries through the API: for members and guests, the secret words never reach the LLM's `<sources>`, the stream, the `done` event or the saved citations, even with `preview_drafts=true`. Both new endpoints are in the role matrix.
+**Files:** `app/api/ask.py`, `app/services/answer.py`, `app/main.py` (`app.state.llm_chain`, `app.state.embedder`), `tests/ask_helpers.py`.
+**Tests:** `test_ask_api.py` (25), `test_search_api.py` (8), `test_canaries.py` (+42 API cases), role matrix (+10).
+**Interview Qs:**
+1. *Why validate and save the question before the stream starts?* Once a 200 streaming response has begun, you can't change the status code. Errors the client must handle (422, 429, 404) have to be decided first.
+2. *How do you stop a hidden document from leaking through the answer?* There is only one way to read chunks (`visible_chunks`), and canary tests plant secret words in drafts, staff-only and replaced documents and check the LLM prompt, the stream and the database for them.

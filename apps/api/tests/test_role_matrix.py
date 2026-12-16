@@ -46,6 +46,7 @@ class Row:
     body: Callable[[dict], Any] | None = None
     note: str = field(default="")
     files: Callable[[dict], dict] | None = None  # multipart upload instead of a JSON body
+    params: dict | None = None  # query string
     doc: str = "doc"  # which world document fills {document_id}
 
 
@@ -86,6 +87,12 @@ MATRIX: dict[tuple[str, str], Row] = {
     ("POST", "/documents/{document_id}/publish"): Row(staff_only(200), doc="draft"),
     ("POST", "/documents/{document_id}/unpublish"): Row(staff_only(200)),
     ("DELETE", "/documents/{document_id}"): Row(staff_only(204)),
+    # Ask and search (SPEC D, E): everyone logged in may ask; guests may not search.
+    ("POST", "/ask"): Row(LOGGED_IN, lambda w: {"question": "When is the DBMS exam?"}),
+    ("GET", "/search"): Row(
+        {"anonymous": 401, "guest": 403, "member": 200, "staff": 200, "admin": 200},
+        params={"q": "DBMS exam"},
+    ),
 }
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
@@ -172,6 +179,7 @@ async def test_role_gets_expected_status(
         url,
         json=row.body(world) if row.body else None,
         files=row.files(world) if row.files else None,
+        params=row.params,
         headers=csrf(db_client),
     )
     assert response.status_code == row.expected[role], response.text

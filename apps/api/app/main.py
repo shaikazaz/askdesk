@@ -6,14 +6,14 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from redis.asyncio import Redis
 
-from app.api import admin, auth, documents, health
+from app.api import admin, ask, auth, documents, health
 from app.core.config import Settings, get_settings
 from app.core.csrf import CSRFMiddleware
 from app.core.errors import register_error_handlers
 from app.core.logging import configure_logging, get_logger
 from app.core.request_context import RequestContextMiddleware
 from app.db.session import make_engine, make_sessionmaker
-from app.providers.factory import ensure_no_fakes_in_production
+from app.providers.factory import ensure_no_fakes_in_production, get_embedder, get_llm_chain
 from app.services.ingest_queue import CeleryIngestQueue
 from app.services.mail import make_mailer
 from app.services.storage import DiskStorage
@@ -53,6 +53,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Uploaded files (SPEC B1). No folder is created until the first upload.
     app.state.storage = DiskStorage(settings.STORAGE_DIR)
     app.state.ingest_queue = CeleryIngestQueue()
+    # Answers (SPEC E1): providers in LLM_PROVIDERS order; embeddings for question search.
+    # Building them opens no connection.
+    app.state.llm_chain = get_llm_chain(settings)
+    app.state.embedder = get_embedder(settings)
 
     register_error_handlers(app)
     # The last middleware added runs first: request IDs are set before the CSRF check.
@@ -63,4 +67,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth.router)
     app.include_router(admin.router)
     app.include_router(documents.router)
+    app.include_router(ask.router)
     return app

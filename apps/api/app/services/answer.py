@@ -1,0 +1,281 @@
+"""Answer one question as a stream of events (SPEC D2-D4, E1-E6).
+
+Steps: follow-up rewrite (D3) -> embed -> hybrid search (D2) -> weak? not found without an
+LLM call (E3) -> context (D4) -> prompt (E2) -> stream through the provider chain (E1)
+-> NOT_FOUND gate and live citations (E3) -> save the answer (E4) -> done.
+
+Events (E4): meta, token, citation, done, error. Exactly one of done / error ends a stream.
+Every outcome is saved as an assistant message: answer_type, citations, tokens, latency,
+provider, model and prompt_version.
+"""
+
+import time
+import uuid
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from typing import Any
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import Settings
+from app.core.logging import get_logger
+from app.core.security import utcnow
+from app.ingest.chunking import count_tokens
+from app.models import Conversation, Message, Workspace
+from app.providers.base import Embedder, EmbeddingError, LLMUsage
+from app.providers.chain import (
+    AllProvidersFailed,
+    DataScope,
+    LLMChain,
+    StreamBroken,
+    StreamStarted,
+)
+from app.providers.openai_compat import estimate_tokens
+from app.services.citations import NotFoundGate, check_citations, new_valid_citations
+from app.services.context import build_context
+from app.services.permissions import Viewer
+from app.services.prompts import ANSWER_PROMPT_VERSION, answer_messages, today_in_kolkata
+from app.services.rewrite import Turn, rewrite_question
+from app.services.search import hybrid_search
+
+log = get_logger("app.services.answer")
+
+NOT_FOUND_MESSAGE = (
+    "I couldn't find this in the published documents. "
+    "Try asking with other words, or ask a coordinator."
+)
+LLM_DOWN_MESSAGE = "The AI helper is not available right now. Please try again in a few minutes."
+STREAM_BROKEN_MESSAGE = "The answer stopped halfway. Please ask again."
+INTERNAL_MESSAGE = "Something went wrong while answering. Please try again."
+
+
+@dataclass(frozen=True)
+class Event:
+    name: str  # meta | token | citation | done | error
+    data: dict[str, Any]
+
+
+@dataclass
+class AskContext:
+    """Everything the stream needs, prepared by the endpoint before streaming starts."""
+
+    session: AsyncSession
+    settings: Settings
+    chain: LLMChain
+    embedder: Embedder
+    viewer: Viewer
+    workspace: Workspace
+    conversation: Conversation
+    user_message: Message
+    history: list[Turn]
+    preview_drafts: bool = False
+    started: float = field(default_factory=time.perf_counter)
+    # Called once, right before the first LLM call of this question (daily cap, E5).
+    on_llm_use: Any = None
+
+
+@dataclass
+class Outcome:
+    answer_type: str  # answer | not_found | verified | error
+    content: str
+    citations: list[dict] = field(default_factory=list)
+    provider: str | None = None
+    model: str | None = None
+    prompt_version: str | None = None
+    prompt_tokens: int | None = None
+    completion_tokens: int | None = None
+    verified_answer_id: uuid.UUID | None = None
+    error_code: str | None = None
+
+
+def _ms(ctx: AskContext) -> int:
+    return int((time.perf_counter() - ctx.started) * 1000)
+
+
+async def _save(ctx: AskContext, outcome: Outcome) -> Message:
+    message = Message(
+        workspace_id=ctx.workspace.id,
+        conversation_id=ctx.conversation.id,
+        role="assistant",
+        content=outcome.content,
+        answer_type=outcome.answer_type,
+        citations=outcome.citations,
+        prompt_tokens=outcome.prompt_tokens,
+        completion_tokens=outcome.completion_tokens,
+        latency_ms=_ms(ctx),
+        provider=outcome.provider,
+        model=outcome.model,
+        prompt_version=outcome.prompt_version,
+        verified_answer_id=outcome.verified_answer_id,
+        created_at=utcnow(),  # not now(): that is the transaction start, before the question
+    )
+    ctx.session.add(message)
+    await ctx.session.commit()
+    return message
+
+
+async def _finish(ctx: AskContext, outcome: Outcome) -> Event:
+    message = await _save(ctx, outcome)
+    log.info(
+        "answer_done",
+        answer_type=outcome.answer_type,
+        provider=outcome.provider,
+        model=outcome.model,
+        latency_ms=message.latency_ms,
+        citations=len(outcome.citations),
+    )
+    data = {
+        "message_id": str(message.id),
+        "conversation_id": str(ctx.conversation.id),
+        "answer_type": outcome.answer_type,
+        "content": outcome.content,
+        "citations": outcome.citations,
+        "latency_ms": message.latency_ms,
+        "provider": outcome.provider,
+        "model": outcome.model,
+        "prompt_version": outcome.prompt_version,
+    }
+    if outcome.answer_type == "error":
+        return Event("error", {**data, "code": outcome.error_code, "message": outcome.content})
+    return Event("done", data)
+
+
+async def _embed(ctx: AskContext, text: str) -> list[float] | None:
+    try:
+        (vector,) = await ctx.embedder.embed([text])
+        return vector
+    except EmbeddingError as exc:  # search still runs on keywords
+        log.warning("question_embedding_failed", error=str(exc))
+        return None
+
+
+async def _use_llm(ctx: AskContext) -> None:
+    if ctx.on_llm_use is not None:
+        callback, ctx.on_llm_use = ctx.on_llm_use, None  # once per question
+        await callback()
+
+
+async def answer_events(ctx: AskContext) -> AsyncIterator[Event]:
+    try:
+        async for event in _answer(ctx):
+            yield event
+    except Exception:
+        log.exception("answer_failed")
+        await ctx.session.rollback()
+        try:
+            yield await _finish(ctx, Outcome("error", INTERNAL_MESSAGE, error_code="internal"))
+        except Exception:
+            log.exception("answer_error_not_saved")
+            yield Event("error", {"code": "internal", "message": INTERNAL_MESSAGE})
+
+
+async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
+    s = ctx.settings
+    scope = DataScope.of(ctx.workspace)
+    question = ctx.user_message.content
+
+    # D3: follow-up -> standalone question
+    if ctx.history:
+        await _use_llm(ctx)
+    rewrite = await rewrite_question(
+        ctx.chain, scope, ctx.history, question, history_limit=s.REWRITE_HISTORY_MESSAGES
+    )
+    standalone = rewrite.question
+    ctx.user_message.standalone_question = standalone
+    yield Event(
+        "meta",
+        {
+            "conversation_id": str(ctx.conversation.id),
+            "user_message_id": str(ctx.user_message.id),
+            "standalone_question": standalone,
+            "prompt_version": ANSWER_PROMPT_VERSION,
+        },
+    )
+
+    # D2: hybrid search through the one permission filter
+    vector = await _embed(ctx, standalone)
+    result = await hybrid_search(
+        ctx.session, ctx.viewer, standalone, vector, settings=s, preview_drafts=ctx.preview_drafts
+    )
+    context = build_context(result.hits, budget=s.CONTEXT_TOKEN_BUDGET)
+    if result.is_weak(s.SEARCH_MIN_SIMILARITY) or not context.sources:
+        log.info(
+            "weak_search",
+            best_similarity=result.best_similarity,
+            keyword_hits=result.keyword_count,
+        )
+        yield await _finish(ctx, Outcome("not_found", NOT_FOUND_MESSAGE))  # E3: no LLM call
+        return
+
+    # E2 + E1: prompt and streamed answer
+    messages = answer_messages(
+        workspace_name=ctx.workspace.name,
+        question=standalone,
+        sources_text=context.text,
+        today=today_in_kolkata(),
+    )
+    sources = context.by_number()
+    allowed = set(sources)
+    usage: list[LLMUsage] = []
+    gate = NotFoundGate()
+    full = ""
+    cited: set[int] = set()
+    provider = model = None
+
+    def citation_events() -> list[Event]:
+        found = new_valid_citations(full, allowed, cited)
+        cited.update(found)
+        return [Event("citation", sources[n].citation()) for n in found]
+
+    await _use_llm(ctx)
+    try:
+        async for item in ctx.chain.stream(messages, scope=scope, on_usage=usage.append):
+            if isinstance(item, StreamStarted):
+                provider, model = item.provider, item.model
+                continue
+            full += item
+            shown = gate.feed(item)
+            if shown:
+                yield Event("token", {"text": shown})
+            if not gate.not_found:
+                for event in citation_events():
+                    yield event
+        tail = gate.finish()
+        if tail:
+            yield Event("token", {"text": tail})
+            for event in citation_events():
+                yield event
+    except AllProvidersFailed as exc:
+        log.warning("all_llm_providers_failed", error=str(exc)[:300])
+        yield await _finish(ctx, Outcome("error", LLM_DOWN_MESSAGE, error_code="llm_unavailable"))
+        return
+    except StreamBroken:
+        yield await _finish(
+            ctx,
+            Outcome(
+                "error",
+                STREAM_BROKEN_MESSAGE,
+                provider=provider,
+                model=model,
+                prompt_version=ANSWER_PROMPT_VERSION,
+                error_code="stream_broken",
+            ),
+        )
+        return
+
+    tokens = usage[-1] if usage else LLMUsage(None, None)
+    common = {
+        "provider": provider,
+        "model": model,
+        "prompt_version": ANSWER_PROMPT_VERSION,
+        "prompt_tokens": tokens.prompt_tokens or estimate_tokens(messages),
+        "completion_tokens": tokens.completion_tokens or count_tokens(full),
+    }
+    check = check_citations(full, allowed)
+    if gate.not_found or not check.has_citations:
+        if not gate.not_found:
+            log.info("answer_without_valid_citations", invalid=check.invalid)
+        yield await _finish(ctx, Outcome("not_found", NOT_FOUND_MESSAGE, **common))
+        return
+    citations = [sources[n].citation() for n in check.valid]
+    yield await _finish(ctx, Outcome("answer", check.text, citations=citations, **common))
