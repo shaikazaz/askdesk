@@ -5,7 +5,7 @@ import math
 import re
 from collections.abc import AsyncIterator, Sequence
 
-from app.providers.base import ChatMessage, EmailMessage, LLMError, LLMResult
+from app.providers.base import ChatMessage, EmailMessage, LLMError, LLMResult, LLMUsage
 
 DEFAULT_FAKE_ANSWER = "This is a fake answer [S1]."
 _WORD = re.compile(r"[a-z0-9]+")
@@ -17,19 +17,23 @@ class FakeLLM:
     - responses: replies to return, one per call.
     - stream_chunk_size: how many characters each streamed piece has.
     - fail_times: the first N calls raise LLMError (to test retries and fallback).
+    - fail_after_pieces: a stream raises LLMError after sending this many pieces.
+    - provider: the name it reports (tests use "gemini" to check the privacy rule).
     """
-
-    provider = "fake"
 
     def __init__(
         self,
         responses: Sequence[str] = (),
         *,
         model: str = "fake-chat",
+        provider: str = "fake",
         stream_chunk_size: int = 4,
         fail_times: int = 0,
+        fail_after_pieces: int | None = None,
     ) -> None:
+        self.provider = provider
         self.model = model
+        self._fail_after_pieces = fail_after_pieces
         self._responses = list(responses)
         self._chunk = max(1, stream_chunk_size)
         self._fail_times = fail_times
@@ -55,8 +59,14 @@ class FakeLLM:
 
     async def stream(self, messages: Sequence[ChatMessage], **options) -> AsyncIterator[str]:
         text = self._next_reply(messages)
-        for start in range(0, len(text), self._chunk):
+        for index, start in enumerate(range(0, len(text), self._chunk)):
+            if self._fail_after_pieces is not None and index >= self._fail_after_pieces:
+                raise LLMError("fake stream broke")
             yield text[start : start + self._chunk]
+        on_usage = options.get("on_usage")
+        if on_usage:
+            prompt_words = sum(len(m["content"].split()) for m in messages)
+            on_usage(LLMUsage(prompt_words, len(text.split())))
 
 
 class FakeEmbedder:

@@ -1,0 +1,226 @@
+"""Provider chain: fallback order, retries and the Gemini privacy rule (SPEC E1, E6, D4).
+
+PRIVACY RULE: a private workspace must never reach the Gemini client, even when Gemini is
+in LLM_PROVIDERS and every other provider fails. The "gemini" clients here are spies
+(FakeLLM with provider="gemini"): their .calls list must stay empty.
+"""
+
+import uuid
+
+import pytest
+from pydantic import SecretStr
+
+from app.core.config import Settings
+from app.providers.base import LLMError
+from app.providers.chain import (
+    AllProvidersFailed,
+    DataScope,
+    LLMChain,
+    PrivacyRuleViolation,
+    StreamBroken,
+    StreamStarted,
+    _guard,
+    is_public_demo_only,
+)
+from app.providers.factory import get_llm_chain
+from app.providers.fakes import FakeLLM
+from app.providers.openai_compat import OpenAICompatibleLLM
+
+MESSAGES = [{"role": "user", "content": "q"}]
+PRIVATE = DataScope(workspace_id=uuid.uuid4(), is_public_demo=False)
+DEMO = DataScope(workspace_id=uuid.uuid4(), is_public_demo=True)
+ALWAYS_FAILS = 99
+
+
+def chain(*clients, retries=1) -> LLMChain:
+    return LLMChain(clients, retries=retries, backoff_seconds=0)
+
+
+async def collect(stream) -> list:
+    return [item async for item in stream]
+
+
+# --- fallback and retries ------------------------------------------------------------------
+
+
+async def test_first_provider_answers():
+    first, second = FakeLLM(["one"], provider="ollama"), FakeLLM(["two"], provider="groq")
+    result = await chain(first, second).complete(MESSAGES, scope=PRIVATE)
+    assert result.text == "one"
+    assert second.calls == []
+
+
+async def test_retry_then_success_on_the_same_provider():
+    first = FakeLLM(["one"], provider="ollama", fail_times=1)
+    second = FakeLLM(["two"], provider="groq")
+    result = await chain(first, second, retries=1).complete(MESSAGES, scope=PRIVATE)
+    assert result.text == "one"
+    assert len(first.calls) == 2 and second.calls == []
+
+
+async def test_fallback_after_retries_in_order():
+    first = FakeLLM(provider="ollama", fail_times=ALWAYS_FAILS)
+    second = FakeLLM(["two"], provider="groq")
+    result = await chain(first, second, retries=2).complete(MESSAGES, scope=PRIVATE)
+    assert result.text == "two"
+    assert len(first.calls) == 3  # 1 try + 2 retries
+
+
+async def test_all_failing_raises_all_providers_failed():
+    first = FakeLLM(provider="ollama", fail_times=ALWAYS_FAILS)
+    with pytest.raises(AllProvidersFailed):
+        await chain(first).complete(MESSAGES, scope=PRIVATE)
+
+
+async def test_backoff_waits_grow():
+    waits: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    llm = FakeLLM(provider="ollama", fail_times=ALWAYS_FAILS)
+    c = LLMChain([llm], retries=2, backoff_seconds=0.5, sleep=fake_sleep)
+    with pytest.raises(AllProvidersFailed):
+        await c.complete(MESSAGES, scope=PRIVATE)
+    assert waits == [0.5, 1.0]
+
+
+async def test_stream_reports_the_provider_then_text():
+    first = FakeLLM(provider="ollama", fail_times=ALWAYS_FAILS)
+    second = FakeLLM(["Hi [S1]."], provider="groq", model="llama", stream_chunk_size=3)
+    items = await collect(chain(first, second).stream(MESSAGES, scope=PRIVATE))
+    assert items[0] == StreamStarted("groq", "llama")
+    assert "".join(items[1:]) == "Hi [S1]."
+
+
+async def test_stream_broken_after_text_is_not_retried():
+    first = FakeLLM(["abcdefgh"], provider="ollama", stream_chunk_size=2, fail_after_pieces=2)
+    second = FakeLLM(["never"], provider="groq")
+    got = []
+    with pytest.raises(StreamBroken):
+        async for item in chain(first, second).stream(MESSAGES, scope=PRIVATE):
+            got.append(item)
+    assert got[1:] == ["ab", "cd"]
+    assert len(first.calls) == 1 and second.calls == []
+
+
+async def test_empty_stream_still_reports_the_provider():
+    items = await collect(chain(FakeLLM([""], provider="ollama")).stream(MESSAGES, scope=PRIVATE))
+    assert items == [StreamStarted("ollama", "fake-chat")]
+
+
+# --- PRIVACY RULE: Gemini only for the public demo workspace -------------------------------
+
+
+async def test_private_workspace_skips_gemini_even_when_it_is_listed_first():
+    gemini = FakeLLM(["from gemini"], provider="gemini")
+    ollama = FakeLLM(["from ollama"], provider="ollama")
+    result = await chain(gemini, ollama).complete(MESSAGES, scope=PRIVATE)
+    assert result.text == "from ollama"
+    assert gemini.calls == []
+
+
+async def test_private_workspace_never_falls_back_to_gemini_complete():
+    ollama = FakeLLM(provider="ollama", fail_times=ALWAYS_FAILS)
+    groq = FakeLLM(provider="groq", fail_times=ALWAYS_FAILS)
+    gemini = FakeLLM(["leak"], provider="gemini")
+    with pytest.raises(AllProvidersFailed):
+        await chain(ollama, groq, gemini).complete(MESSAGES, scope=PRIVATE)
+    assert gemini.calls == []
+    assert len(ollama.calls) == 2 and len(groq.calls) == 2
+
+
+async def test_private_workspace_never_falls_back_to_gemini_stream():
+    ollama = FakeLLM(provider="ollama", fail_times=ALWAYS_FAILS)
+    gemini = FakeLLM(["leak"], provider="gemini")
+    with pytest.raises(AllProvidersFailed):
+        await collect(chain(ollama, gemini).stream(MESSAGES, scope=PRIVATE))
+    assert gemini.calls == []
+
+
+async def test_private_workspace_with_only_gemini_gets_no_provider():
+    gemini = FakeLLM(["leak"], provider="gemini")
+    with pytest.raises(AllProvidersFailed, match="no provider"):
+        await chain(gemini).complete(MESSAGES, scope=PRIVATE)
+    with pytest.raises(AllProvidersFailed, match="no provider"):
+        await collect(chain(gemini).stream(MESSAGES, scope=PRIVATE))
+    assert gemini.calls == []
+
+
+async def test_public_demo_workspace_may_fall_back_to_gemini():
+    ollama = FakeLLM(provider="ollama", fail_times=ALWAYS_FAILS)
+    gemini = FakeLLM(["demo answer"], provider="gemini")
+    result = await chain(ollama, gemini).complete(MESSAGES, scope=DEMO)
+    assert result.text == "demo answer"
+    items = await collect(
+        chain(FakeLLM(provider="ollama", fail_times=9), gemini).stream(MESSAGES, scope=DEMO)
+    )
+    assert items[0].provider == "gemini"
+
+
+def test_clients_for_filters_gemini_only_for_private_workspaces():
+    ollama, gemini = FakeLLM(provider="ollama"), FakeLLM(provider="gemini")
+    c = chain(ollama, gemini)
+    assert c.clients_for(PRIVATE) == [ollama]
+    assert c.clients_for(DEMO) == [ollama, gemini]
+
+
+def test_guard_blocks_gemini_for_private_data_as_a_second_check():
+    with pytest.raises(PrivacyRuleViolation):
+        _guard(FakeLLM(provider="gemini"), PRIVATE)
+    _guard(FakeLLM(provider="gemini"), DEMO)  # allowed
+    _guard(FakeLLM(provider="ollama"), PRIVATE)  # allowed
+
+
+async def test_guard_runs_even_if_the_filter_is_bypassed():
+    """If someone breaks clients_for(), the guard still stops the call."""
+    gemini = FakeLLM(["leak"], provider="gemini")
+    c = chain(gemini)
+    c.clients_for = lambda scope: [gemini]  # type: ignore[method-assign]
+    with pytest.raises(PrivacyRuleViolation):
+        await c.complete(MESSAGES, scope=PRIVATE)
+    with pytest.raises(PrivacyRuleViolation):
+        await collect(c.stream(MESSAGES, scope=PRIVATE))
+    assert gemini.calls == []
+
+
+def test_a_client_pointing_at_googles_api_counts_as_gemini_whatever_its_name():
+    disguised = OpenAICompatibleLLM(
+        provider="groq",
+        base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+        model="m",
+    )
+    assert is_public_demo_only(disguised)
+    assert not is_public_demo_only(FakeLLM(provider="ollama"))
+
+
+def test_scope_comes_from_the_workspace_flag():
+    class Ws:
+        id = uuid.uuid4()
+        is_demo = False
+
+    assert DataScope.of(Ws()).is_public_demo is False
+    Ws.is_demo = True
+    assert DataScope.of(Ws()).is_public_demo is True
+
+
+def test_real_chain_from_settings_keeps_the_order_and_the_rule():
+    settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        DATABASE_URL="postgresql+asyncpg://u:p@db/x",
+        REDIS_URL="redis://r:6379/0",
+        JWT_SECRET="p" * 40,
+        LLM_PROVIDERS="gemini,ollama,groq",
+        GROQ_API_KEY=SecretStr("g" * 20),
+        GEMINI_API_KEY=SecretStr("x" * 20),
+    )
+    c = get_llm_chain(settings)
+    assert [x.provider for x in c.clients] == ["gemini", "ollama", "groq"]
+    assert [x.provider for x in c.clients_for(PRIVATE)] == ["ollama", "groq"]
+    assert c.retries == settings.LLM_RETRIES
+
+
+def test_llm_error_is_the_base_of_chain_errors():
+    assert issubclass(AllProvidersFailed, LLMError)
+    assert issubclass(StreamBroken, LLMError)
+    assert not issubclass(PrivacyRuleViolation, LLMError)  # never caught as a fallback

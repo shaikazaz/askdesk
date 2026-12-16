@@ -50,6 +50,36 @@ class Settings(BaseSettings):
     GROQ_MODEL: str = "llama-3.1-8b-instant"
     GEMINI_API_KEY: SecretStr | None = None
     GEMINI_MODEL: str = "gemini-2.0-flash"
+    # OpenAI-compatible endpoints (SPEC E1). Ollama's is OLLAMA_BASE_URL + "/v1".
+    GROQ_BASE_URL: str = "https://api.groq.com/openai/v1"
+    GEMINI_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+    # Answer generation (SPEC E1, E6)
+    LLM_TIMEOUT_SECONDS: float = 180  # a cold local model can take a while to load
+    LLM_MAX_TOKENS: int = 700
+    LLM_TEMPERATURE: float = 0.1
+    LLM_RETRIES: int = Field(default=1, ge=0, le=3)  # extra tries per provider, then fallback
+    LLM_RETRY_BACKOFF_SECONDS: float = 1.0
+
+    # Search and context (SPEC D2-D4, E3)
+    SEARCH_VECTOR_TOP_K: int = 40
+    SEARCH_KEYWORD_TOP_K: int = 40
+    SEARCH_RRF_K: int = 60
+    SEARCH_TOP_N: int = 8
+    # Weak search = no keyword match and the best vector match is below this cosine
+    # similarity: the LLM is not called (SPEC E3). Tuned on the pilot documents (bge-m3).
+    SEARCH_MIN_SIMILARITY: float = Field(default=0.45, ge=0, le=1)
+    HNSW_EF_SEARCH: int = 100
+    CONTEXT_TOKEN_BUDGET: int = 6000
+    REWRITE_HISTORY_MESSAGES: int = 6  # earlier messages shown to the follow-up rewrite
+
+    # Question limits (SPEC E5). Days are counted in Asia/Kolkata.
+    QUESTION_MAX_CHARS: int = 500
+    MEMBER_ASK_PER_MINUTE: int = 10
+    MEMBER_ASK_PER_DAY: int = 100
+    GUEST_ASK_PER_MINUTE: int = 5  # per IP
+    GUEST_ASK_PER_DAY: int = 30  # per IP
+    # Verified answers served when the LLM can't be used (daily cap, outage: SPEC E5, E6).
+    VERIFIED_MATCH_MIN_SIMILARITY: float = Field(default=0.92, ge=0, le=1)
 
     # Email
     SMTP_HOST: str = "localhost"
@@ -62,6 +92,7 @@ class Settings(BaseSettings):
     EMAIL_FROM: str = "AskDesk <no-reply@askdesk.local>"
 
     APP_BASE_URL: str = "http://localhost:5173"
+    # LLM questions per workspace per day; after that only verified answers (SPEC E5).
     DAILY_REQUEST_CAP: int = 500
 
     # Accounts and sessions (SPEC A2-A8)

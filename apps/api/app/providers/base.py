@@ -19,11 +19,27 @@ class LLMResult:
     completion_tokens: int | None = None
 
 
+@dataclass(frozen=True)
+class LLMUsage:
+    prompt_tokens: int | None
+    completion_tokens: int | None
+
+
+class ProviderNotAvailableError(RuntimeError):
+    """A provider named in the settings can't be built (unknown name or missing API key)."""
+
+
 class LLMError(Exception):
     """A provider call failed (timeout, HTTP error, bad reply). Callers may fall back."""
 
 
 class LLMClient(Protocol):
+    """An OpenAI-compatible chat model.
+
+    stream() yields text pieces. If the provider reports token usage, it is passed to the
+    optional `on_usage` callback option (a client may never call it).
+    """
+
     provider: str
     model: str
 

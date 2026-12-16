@@ -1,0 +1,238 @@
+"""One client for every OpenAI-compatible chat API: Ollama, Groq and Gemini (SPEC E1).
+
+- complete(): POST {base_url}/chat/completions, one JSON reply.
+- stream(): the same with "stream": true; the reply is Server-Sent Events ("data: {...}"
+  lines, ending with "data: [DONE]"). Token usage comes in the last event when the
+  provider supports stream_options.include_usage.
+Every failure (no connection, timeout, HTTP error, broken reply) raises LLMError, so the
+provider chain can retry or fall back. API keys are sent in a header and never logged.
+"""
+
+import json
+from collections.abc import AsyncIterator, Callable, Sequence
+from typing import Any
+
+import httpx
+
+from app.core.config import Settings
+from app.core.logging import get_logger
+from app.providers.base import (
+    ChatMessage,
+    LLMError,
+    LLMResult,
+    LLMUsage,
+    ProviderNotAvailableError,
+)
+
+log = get_logger("app.providers.llm")
+
+# Ollama's OpenAI endpoint silently cuts prompts longer than its context window
+# (OLLAMA_CONTEXT_LENGTH). If it reports far fewer prompt tokens than we sent, say so.
+TRUNCATION_RATIO = 0.8
+
+
+def estimate_tokens(messages: Sequence[ChatMessage]) -> int:
+    from app.ingest.chunking import count_tokens  # same estimate as the chunker
+
+    return sum(count_tokens(m["content"]) for m in messages)
+
+
+class OpenAICompatibleLLM:
+    def __init__(
+        self,
+        *,
+        provider: str,
+        base_url: str,
+        model: str,
+        api_key: str | None = None,
+        timeout: float = 180,
+        max_tokens: int = 700,
+        temperature: float = 0.1,
+        warn_on_truncation: bool = False,
+        transport: httpx.AsyncBaseTransport | None = None,  # tests pass a mock transport
+    ) -> None:
+        self.provider = provider
+        self.base_url = base_url.rstrip("/")
+        self.model = model
+        self._api_key = api_key
+        self.timeout = timeout
+        self.max_tokens = max_tokens
+        self.temperature = temperature
+        self.warn_on_truncation = warn_on_truncation
+        self._transport = transport
+
+    def _client(self) -> httpx.AsyncClient:
+        headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
+        return httpx.AsyncClient(
+            base_url=self.base_url,
+            timeout=httpx.Timeout(self.timeout, connect=10),
+            headers=headers,
+            transport=self._transport,
+        )
+
+    def _body(self, messages: Sequence[ChatMessage], stream: bool, options: dict) -> dict:
+        body: dict[str, Any] = {
+            "model": self.model,
+            "messages": list(messages),
+            "temperature": options.get("temperature", self.temperature),
+            "max_tokens": options.get("max_tokens", self.max_tokens),
+            "stream": stream,
+        }
+        if stream:
+            body["stream_options"] = {"include_usage": True}
+        return body
+
+    def _check_usage(self, messages: Sequence[ChatMessage], usage: LLMUsage) -> None:
+        if not self.warn_on_truncation or usage.prompt_tokens is None:
+            return
+        sent = estimate_tokens(messages)
+        if usage.prompt_tokens < sent * TRUNCATION_RATIO:
+            log.warning(
+                "llm_prompt_truncated",
+                provider=self.provider,
+                model=self.model,
+                prompt_tokens=usage.prompt_tokens,
+                estimated_tokens=sent,
+                hint="Set OLLAMA_CONTEXT_LENGTH=8192 for Ollama and restart it.",
+            )
+
+    async def complete(self, messages: Sequence[ChatMessage], **options) -> LLMResult:
+        async with self._client() as client:
+            try:
+                response = await client.post(
+                    "/chat/completions", json=self._body(messages, False, options)
+                )
+            except httpx.TransportError as exc:
+                raise LLMError(f"{self.provider}: could not reach the API ({_name(exc)})") from exc
+            _raise_for_status(self.provider, response)
+            try:
+                data = response.json()
+                text = data["choices"][0]["message"]["content"] or ""
+            except (ValueError, KeyError, IndexError, TypeError) as exc:
+                raise LLMError(f"{self.provider}: reply without an answer") from exc
+        usage = _usage(data.get("usage"))
+        self._check_usage(messages, usage)
+        return LLMResult(
+            text=text,
+            provider=self.provider,
+            model=self.model,
+            prompt_tokens=usage.prompt_tokens,
+            completion_tokens=usage.completion_tokens,
+        )
+
+    async def stream(self, messages: Sequence[ChatMessage], **options) -> AsyncIterator[str]:
+        on_usage: Callable[[LLMUsage], None] | None = options.pop("on_usage", None)
+        body = self._body(messages, True, options)
+        async with self._client() as client:
+            try:
+                async with client.stream("POST", "/chat/completions", json=body) as response:
+                    if response.status_code >= 400:
+                        await response.aread()
+                    _raise_for_status(self.provider, response)
+                    async for line in response.aiter_lines():
+                        event = _parse_sse_line(self.provider, line)
+                        if event is None:
+                            continue
+                        if event == "[DONE]":
+                            break
+                        if event.get("usage"):
+                            usage = _usage(event["usage"])
+                            self._check_usage(messages, usage)
+                            if on_usage:
+                                on_usage(usage)
+                        for choice in event.get("choices") or []:
+                            piece = (choice.get("delta") or {}).get("content")
+                            if piece:
+                                yield piece
+            except httpx.TransportError as exc:  # also a timeout in the middle of the stream
+                raise LLMError(f"{self.provider}: connection failed ({_name(exc)})") from exc
+
+
+def _name(exc: Exception) -> str:
+    return type(exc).__name__
+
+
+def _raise_for_status(provider: str, response: httpx.Response) -> None:
+    if response.status_code < 400:
+        return
+    if response.status_code == 429:
+        raise LLMError(f"{provider}: rate limited (HTTP 429)")
+    if response.status_code >= 500:
+        raise LLMError(f"{provider}: server error (HTTP {response.status_code})")
+    # 4xx: wrong model name, bad key, ... The provider's message never holds our key.
+    try:
+        detail = str(response.json().get("error", ""))[:200]
+    except ValueError:
+        detail = response.text[:200]
+    raise LLMError(f"{provider}: request refused (HTTP {response.status_code}) {detail}")
+
+
+def _parse_sse_line(provider: str, line: str) -> dict | str | None:
+    line = line.strip()
+    if not line.startswith("data:"):
+        return None  # blank lines, comments (": keep-alive") and other fields
+    payload = line[len("data:") :].strip()
+    if payload == "[DONE]":
+        return "[DONE]"
+    try:
+        event = json.loads(payload)
+    except ValueError as exc:
+        raise LLMError(f"{provider}: broken stream event") from exc
+    if isinstance(event, dict) and event.get("error"):
+        raise LLMError(f"{provider}: error in stream: {str(event['error'])[:200]}")
+    return event if isinstance(event, dict) else None
+
+
+def _usage(raw: Any) -> LLMUsage:
+    if not isinstance(raw, dict):
+        return LLMUsage(None, None)
+    return LLMUsage(raw.get("prompt_tokens"), raw.get("completion_tokens"))
+
+
+# --- builders (registered in providers.factory) --------------------------------------------
+
+
+def _common(s: Settings) -> dict:
+    return {
+        "timeout": s.LLM_TIMEOUT_SECONDS,
+        "max_tokens": s.LLM_MAX_TOKENS,
+        "temperature": s.LLM_TEMPERATURE,
+    }
+
+
+def _key(s: Settings, name: str) -> str:
+    secret = getattr(s, name)
+    value = secret.get_secret_value() if secret is not None else ""
+    if not value or value.startswith("your-"):
+        raise ProviderNotAvailableError(f"{name} is not set: put it in .env to use this provider")
+    return value
+
+
+def build_ollama(s: Settings) -> OpenAICompatibleLLM:
+    return OpenAICompatibleLLM(
+        provider="ollama",
+        base_url=s.OLLAMA_BASE_URL.rstrip("/") + "/v1",
+        model=s.OLLAMA_CHAT_MODEL,
+        warn_on_truncation=True,
+        **_common(s),
+    )
+
+
+def build_groq(s: Settings) -> OpenAICompatibleLLM:
+    return OpenAICompatibleLLM(
+        provider="groq",
+        base_url=s.GROQ_BASE_URL,
+        model=s.GROQ_MODEL,
+        api_key=_key(s, "GROQ_API_KEY"),
+        **_common(s),
+    )
+
+
+def build_gemini(s: Settings) -> OpenAICompatibleLLM:
+    return OpenAICompatibleLLM(
+        provider="gemini",
+        base_url=s.GEMINI_BASE_URL,
+        model=s.GEMINI_MODEL,
+        api_key=_key(s, "GEMINI_API_KEY"),
+        **_common(s),
+    )

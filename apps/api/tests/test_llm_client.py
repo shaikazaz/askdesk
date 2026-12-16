@@ -1,0 +1,234 @@
+"""The OpenAI-compatible client (SPEC E1), tested against a mock HTTP server (offline)."""
+
+import json
+
+import httpx
+import pytest
+import structlog
+from pydantic import SecretStr
+
+from app.core.config import Settings
+from app.providers.base import LLMError, ProviderNotAvailableError
+from app.providers.openai_compat import (
+    OpenAICompatibleLLM,
+    build_gemini,
+    build_groq,
+    build_ollama,
+)
+
+MESSAGES = [{"role": "user", "content": "When is the DBMS exam?"}]
+
+
+def sse(*events: dict | str) -> bytes:
+    lines = []
+    for e in events:
+        if isinstance(e, str) and e.startswith(":"):
+            lines.append(e)  # an SSE comment line, not data
+        else:
+            lines.append("data: " + (e if isinstance(e, str) else json.dumps(e)))
+        lines.append("")
+    return ("\n".join(lines) + "\n").encode()
+
+
+def delta(text: str) -> dict:
+    return {"choices": [{"index": 0, "delta": {"content": text}}]}
+
+
+def client_for(handler, **kw) -> OpenAICompatibleLLM:
+    defaults = {"provider": "groq", "base_url": "https://llm.test/v1", "model": "m1"}
+    return OpenAICompatibleLLM(**{**defaults, **kw}, transport=httpx.MockTransport(handler))
+
+
+async def test_complete_sends_an_openai_request_and_reads_the_reply():
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "Monday [S1]."}}],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 4},
+            },
+        )
+
+    llm = client_for(handler, api_key="k-123", max_tokens=50, temperature=0.0)
+    result = await llm.complete(MESSAGES)
+    assert (result.text, result.provider, result.model) == ("Monday [S1].", "groq", "m1")
+    assert (result.prompt_tokens, result.completion_tokens) == (12, 4)
+    request = seen[0]
+    assert str(request.url) == "https://llm.test/v1/chat/completions"
+    assert request.headers["authorization"] == "Bearer k-123"
+    body = json.loads(request.content)
+    assert body == {
+        "model": "m1",
+        "messages": MESSAGES,
+        "temperature": 0.0,
+        "max_tokens": 50,
+        "stream": False,
+    }
+
+
+async def test_no_key_means_no_authorization_header():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    await client_for(handler).complete(MESSAGES)
+    assert "authorization" not in seen[0].headers
+
+
+async def test_stream_yields_pieces_and_reports_usage():
+    def handler(request):
+        body = json.loads(request.content)
+        assert body["stream"] is True
+        assert body["stream_options"] == {"include_usage": True}
+        return httpx.Response(
+            200,
+            content=sse(
+                delta("NOT"),
+                ": keep-alive comment",
+                delta("_FOUND"),
+                {"choices": [], "usage": {"prompt_tokens": 30, "completion_tokens": 3}},
+                "[DONE]",
+            ),
+            headers={"content-type": "text/event-stream"},
+        )
+
+    usage = []
+    pieces = [p async for p in client_for(handler).stream(MESSAGES, on_usage=usage.append)]
+    assert pieces == ["NOT", "_FOUND"]
+    assert (usage[0].prompt_tokens, usage[0].completion_tokens) == (30, 3)
+
+
+@pytest.mark.parametrize("status", [429, 500, 503])
+async def test_busy_or_failing_server_raises_llm_error(status):
+    llm = client_for(lambda r: httpx.Response(status, json={"error": "busy"}))
+    with pytest.raises(LLMError, match=str(status)):
+        await llm.complete(MESSAGES)
+    with pytest.raises(LLMError, match=str(status)):
+        [p async for p in llm.stream(MESSAGES)]
+
+
+async def test_refused_request_raises_with_the_provider_message():
+    llm = client_for(lambda r: httpx.Response(404, json={"error": "model 'x' not found"}))
+    with pytest.raises(LLMError, match="model 'x' not found"):
+        await llm.complete(MESSAGES)
+
+
+async def test_connection_failure_raises_llm_error():
+    def handler(request):
+        raise httpx.ConnectError("refused")
+
+    with pytest.raises(LLMError, match="could not reach"):
+        await client_for(handler).complete(MESSAGES)
+    with pytest.raises(LLMError, match="connection failed"):
+        [p async for p in client_for(handler).stream(MESSAGES)]
+
+
+async def test_timeout_in_the_middle_of_a_stream_raises_llm_error():
+    class Broken(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield sse(delta("Mon"))
+            raise httpx.ReadTimeout("slow")
+
+    llm = client_for(lambda r: httpx.Response(200, stream=Broken()))
+    got = []
+    with pytest.raises(LLMError):
+        async for piece in llm.stream(MESSAGES):
+            got.append(piece)
+    assert got == ["Mon"]
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [{"choices": []}, {"nothing": 1}],
+)
+async def test_reply_without_an_answer_raises(reply):
+    with pytest.raises(LLMError, match="without an answer"):
+        await client_for(lambda r: httpx.Response(200, json=reply)).complete(MESSAGES)
+
+
+async def test_broken_stream_event_raises():
+    llm = client_for(lambda r: httpx.Response(200, content=b"data: {not json\n\n"))
+    with pytest.raises(LLMError, match="broken"):
+        [p async for p in llm.stream(MESSAGES)]
+
+
+async def test_error_event_inside_a_stream_raises():
+    llm = client_for(lambda r: httpx.Response(200, content=sse({"error": "overloaded"})))
+    with pytest.raises(LLMError, match="overloaded"):
+        [p async for p in llm.stream(MESSAGES)]
+
+
+async def test_truncated_prompt_is_logged():
+    long_messages = [{"role": "user", "content": "word " * 1000}]
+
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "ok"}}],
+                "usage": {"prompt_tokens": 200, "completion_tokens": 1},
+            },
+        )
+
+    with structlog.testing.capture_logs() as logs:
+        await client_for(handler, provider="ollama", warn_on_truncation=True).complete(
+            long_messages
+        )
+    (warning,) = [x for x in logs if x["event"] == "llm_prompt_truncated"]
+    assert (warning["prompt_tokens"], warning["estimated_tokens"]) == (200, 1000)
+    assert "OLLAMA_CONTEXT_LENGTH" in warning["hint"]
+
+
+async def test_full_prompt_is_not_logged_as_truncated():
+    def handler(request):
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "ok"}}], "usage": {"prompt_tokens": 50}},
+        )
+
+    with structlog.testing.capture_logs() as logs:
+        await client_for(handler, warn_on_truncation=True).complete(MESSAGES)
+    assert [x for x in logs if x["event"] == "llm_prompt_truncated"] == []
+
+
+# --- builders ------------------------------------------------------------------------------
+
+BASE = {
+    "DATABASE_URL": "postgresql+asyncpg://u:p@db/x",
+    "REDIS_URL": "redis://r:6379/0",
+    "JWT_SECRET": "p" * 40,
+}
+
+
+def make_settings(**kw) -> Settings:
+    return Settings(_env_file=None, **{**BASE, **kw})  # type: ignore[call-arg]
+
+
+def test_ollama_uses_its_openai_endpoint_and_chat_model():
+    llm = build_ollama(make_settings(OLLAMA_BASE_URL="http://ollama:11434/"))
+    assert (llm.provider, llm.base_url, llm.model) == (
+        "ollama",
+        "http://ollama:11434/v1",
+        "qwen2.5:3b",
+    )
+    assert llm.warn_on_truncation is True
+
+
+def test_groq_and_gemini_need_their_keys():
+    with pytest.raises(ProviderNotAvailableError, match="GROQ_API_KEY"):
+        build_groq(make_settings())
+    with pytest.raises(ProviderNotAvailableError, match="GEMINI_API_KEY"):
+        build_gemini(make_settings(GEMINI_API_KEY="your-gemini-api-key"))  # the .env example
+
+
+def test_groq_and_gemini_builders_with_keys():
+    groq = build_groq(make_settings(GROQ_API_KEY=SecretStr("g" * 20)))
+    gemini = build_gemini(make_settings(GEMINI_API_KEY=SecretStr("x" * 20)))
+    assert (groq.provider, groq.base_url) == ("groq", "https://api.groq.com/openai/v1")
+    assert gemini.provider == "gemini"
+    assert "generativelanguage.googleapis.com" in gemini.base_url

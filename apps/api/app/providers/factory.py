@@ -1,4 +1,4 @@
-"""Builds providers from settings. Real providers register here in later prompts.
+"""Builds providers from settings.
 
 Fake providers are refused when ENV=production. Settings validation already blocks that;
 this second check also covers settings built or changed without validation.
@@ -7,9 +7,11 @@ this second check also covers settings built or changed without validation.
 from collections.abc import Callable
 
 from app.core.config import FAKE, Settings
-from app.providers.base import EmailSender, Embedder, LLMClient
+from app.providers.base import EmailSender, Embedder, LLMClient, ProviderNotAvailableError
+from app.providers.chain import LLMChain
 from app.providers.fakes import FakeEmailSender, FakeEmbedder, FakeLLM
 from app.providers.ollama import OllamaEmbedder
+from app.providers.openai_compat import build_gemini, build_groq, build_ollama
 from app.providers.smtp import SmtpEmailSender
 
 
@@ -17,11 +19,12 @@ class FakeProviderInProductionError(RuntimeError):
     pass
 
 
-class ProviderNotAvailableError(RuntimeError):
-    pass
-
-
-LLM_BUILDERS: dict[str, Callable[[Settings], LLMClient]] = {FAKE: lambda s: FakeLLM()}
+LLM_BUILDERS: dict[str, Callable[[Settings], LLMClient]] = {
+    FAKE: lambda s: FakeLLM(),
+    "ollama": build_ollama,
+    "groq": build_groq,
+    "gemini": build_gemini,
+}
 EMBEDDER_BUILDERS: dict[str, Callable[[Settings], Embedder]] = {
     FAKE: lambda s: FakeEmbedder(dim=s.EMBED_DIM),
     "ollama": OllamaEmbedder.from_settings,
@@ -52,6 +55,11 @@ def _build[T](kind: str, name: str, builders: dict[str, Callable[[Settings], T]]
 def get_llm_clients(settings: Settings) -> list[LLMClient]:
     """LLM clients in the fallback order given by LLM_PROVIDERS."""
     return [_build("LLM", name, LLM_BUILDERS, settings) for name in settings.LLM_PROVIDERS]
+
+
+def get_llm_chain(settings: Settings) -> LLMChain:
+    """The provider chain with retries, fallback and the Gemini privacy rule (SPEC E1, E6)."""
+    return LLMChain.from_settings(settings, get_llm_clients(settings))
 
 
 def get_embedder(settings: Settings) -> Embedder:

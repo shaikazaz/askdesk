@@ -73,6 +73,11 @@ def test_test_env_builds_fakes(settings):
     assert isinstance(get_email_sender(settings), FakeEmailSender)
 
 
-def test_unregistered_real_provider_gives_a_clear_error():
-    with pytest.raises(ProviderNotAvailableError, match="ollama"):
+def test_real_provider_without_its_key_gives_a_clear_error():
+    with pytest.raises(ProviderNotAvailableError, match="GROQ_API_KEY"):
         get_llm_clients(prod())
+
+
+def test_production_builds_real_llm_clients():
+    clients = get_llm_clients(prod(LLM_PROVIDERS="ollama"))
+    assert [(c.provider, c.model) for c in clients] == [("ollama", "qwen2.5:3b")]

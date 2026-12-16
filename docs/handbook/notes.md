@@ -342,3 +342,17 @@
 **Files:** `app/ingest/chunking.py` (`merge_small_chunks`, `count_real_words`), `app/services/ingest.py` (`TOO_LITTLE_TEXT`), setting `CHUNK_MIN_WORDS`.
 **Tests:** 7 in `test_chunking.py`, 3 in `test_ocr.py` (1-page scan with a letterhead line, page with only a logo, real Tesseract scan), 1 in `test_ingest.py` (a document that is only a logo fails clearly).
 **Interview Q:** *Why merge small chunks instead of deleting them?* A short chunk might be real ("Holiday on 19 Oct 2026."). Merging keeps every word searchable but stops a 2-word chunk from winning a search on its own; only a whole page with almost no words is dropped.
+
+## P5 E1: OpenAI-compatible LLM client, provider chain, Gemini privacy rule (SPEC E1, E6; DECISIONS D4)
+**Why:** one client for Ollama, Groq and Gemini keeps the code small; the chain gives retries and fallback; private college data must never reach Gemini.
+**How it works:**
+- `OpenAICompatibleLLM` calls `POST {base_url}/chat/completions` (Ollama: `OLLAMA_BASE_URL/v1`, Groq, Gemini's OpenAI endpoint). `stream()` reads Server-Sent Events (`data: {...}` lines up to `data: [DONE]`) and reports token usage through an `on_usage` callback. Every failure (no connection, timeout, 429, 5xx, refused request, broken event) becomes `LLMError`.
+- Ollama's OpenAI endpoint silently cuts a prompt longer than its context window (we measured: 10,000 tokens sent, 2,050 used; `options.num_ctx` is ignored there). So the client compares the reported prompt tokens with our estimate and logs `llm_prompt_truncated` with the fix (`OLLAMA_CONTEXT_LENGTH=8192`).
+- `LLMChain`: providers in `LLM_PROVIDERS` order; each gets 1 + `LLM_RETRIES` tries with doubling backoff, then the next provider, then `AllProvidersFailed`. A stream that breaks after sending text is not retried (`StreamBroken`): the reader already saw part of an answer.
+- PRIVACY RULE in code: `DataScope.of(workspace)` comes from the workspace row (`is_demo`), never from user input. `clients_for()` removes Gemini for every non-demo workspace, and `_guard()` checks again right before each call and raises `PrivacyRuleViolation` (not an `LLMError`, so it is never swallowed as a fallback). A client whose URL is Google's API counts as Gemini whatever its name.
+- Groq and Gemini need their API keys; a missing key (or the `.env.example` placeholder) stops startup with a clear error.
+**Files:** `app/providers/openai_compat.py`, `app/providers/chain.py`, `app/providers/factory.py` (`get_llm_chain`), `app/providers/fakes.py` (FakeLLM: `provider`, `fail_after_pieces`, usage).
+**Tests:** `test_llm_client.py` (18, mock HTTP server: request body, key header, SSE with comments and usage, 429/5xx/404, connection loss mid-stream, truncation warning), `test_llm_chain.py` (21: order, retries, backoff, fallback, stream broken after text, and 9 privacy tests: private workspace never reaches Gemini even when it is listed first, when every other provider fails, in streams, when it is the only provider, and when the filter is bypassed).
+**Interview Qs:**
+1. *Why check the privacy rule twice?* The filter decides which providers are tried; the guard sits next to the actual call. If someone later changes the filter or adds a new code path, the guard still blocks the call, and a test proves it by bypassing the filter.
+2. *Why not retry a stream that failed halfway?* The student has already seen half an answer. Starting again with another model could give a different answer glued onto the first half, so we stop and show a clear error instead.
