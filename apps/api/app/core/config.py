@@ -89,6 +89,7 @@ class Settings(BaseSettings):
     # similarity for 2-edit corrections of 7+ letter words; 1 edit is always allowed).
     TYPO_CORRECTION: bool = True
     TYPO_MIN_SIMILARITY: float = Field(default=0.45, ge=0, le=1)
+    GLOSSARY_EXPANSION: bool = True  # SPEC D8: also search with the meanings of abbreviations
     HNSW_EF_SEARCH: int = 100
     CONTEXT_TOKEN_BUDGET: int = 6000
     # At most this many chunks of one document in the answer context (owner, 2026-12-16):

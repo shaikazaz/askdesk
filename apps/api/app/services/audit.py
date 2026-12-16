@@ -28,6 +28,11 @@ AUDIT_ACTIONS = (
     "archive",
     "knowledge_gap",
     "feature_flag",  # SPEC F3: verified matching on/off per workspace
+    # Search (SPEC D8, D9)
+    "glossary_add",
+    "glossary_edit",
+    "glossary_delete",
+    "reprocess_published",
 )
 
 

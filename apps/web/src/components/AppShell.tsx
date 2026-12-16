@@ -15,6 +15,7 @@ export const MENU: Item[] = [
   { label: 'Documents', to: '/documents', show: isStaff },
   { label: 'Escalations', to: '/escalations', show: isStaff },
   { label: 'Approvals', to: '/approvals', show: isStaff },
+  { label: 'Glossary', to: '/glossary', show: isStaff },
   { label: 'Insights', show: isStaff, soon: true },
   { label: 'Users', to: '/admin/users', show: isAdmin },
 ]

@@ -1,9 +1,9 @@
 import uuid
 
-from sqlalchemy import ForeignKey, Index, String
+from sqlalchemy import ForeignKey, Index, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.db.base import Base
+from app.db.base import Base, Timestamps, UUIDPk, WorkspaceScoped
 
 
 class SearchTerm(Base):
@@ -26,3 +26,18 @@ class SearchTerm(Base):
     )
     term: Mapped[str] = mapped_column(String(40), primary_key=True)
     frequency: Mapped[int]
+
+
+class GlossaryTerm(UUIDPk, WorkspaceScoped, Timestamps, Base):
+    """A staff-editable abbreviation or local word and what it means (SPEC D8), e.g.
+    "OD" = "on-duty". Questions that use the term are also searched with its meaning."""
+
+    __tablename__ = "glossary_terms"
+    __table_args__ = (UniqueConstraint("workspace_id", "term_key"),)
+
+    term: Mapped[str] = mapped_column(String(40))  # as staff typed it: "OD", "mid-sem"
+    term_key: Mapped[str] = mapped_column(String(40))  # lower case, for uniqueness
+    expansion: Mapped[str] = mapped_column(String(200))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )

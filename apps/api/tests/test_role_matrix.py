@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from app.models import Escalation, VerifiedAnswer, VerifiedAnswerSource
+from app.models import Escalation, GlossaryTerm, VerifiedAnswer, VerifiedAnswerSource
 from tests.auth_helpers import PASSWORD, csrf, log_in, make_active_user, make_guest
 from tests.doc_helpers import fixture_bytes
 from tests.factories import make_document, make_workspace
@@ -132,6 +132,11 @@ MATRIX: dict[tuple[str, str], Row] = {
     ("POST", "/verified-answers/{answer_id}/approve"): Row(staff_only(200)),
     ("POST", "/verified-answers/{answer_id}/reject"): Row(staff_only(200)),
     ("POST", "/verified-answers/{answer_id}/archive"): Row(staff_only(200)),
+    # SPEC D8: glossary (staff and admins of the workspace)
+    ("GET", "/glossary"): Row(staff_only(200)),
+    ("POST", "/glossary"): Row(staff_only(201), lambda w: {"term": "CGPA", "expansion": "grade"}),
+    ("PATCH", "/glossary/{term_id}"): Row(staff_only(200), lambda w: {"expansion": "on duty"}),
+    ("DELETE", "/glossary/{term_id}"): Row(staff_only(204)),
 }
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
@@ -215,7 +220,15 @@ async def world(db_session, settings):
             db_session, ws, status="draft", doc_date=DAY, pii_findings={"counts": {"phone": 1}}
         ),
         "failed": await make_document(db_session, ws, status="failed"),
+        "term": await _glossary_term(db_session, ws),
     }
+
+
+async def _glossary_term(session, ws) -> GlossaryTerm:
+    term = GlossaryTerm(workspace_id=ws.id, term="OD", term_key="od", expansion="on-duty")
+    session.add(term)
+    await session.flush()
+    return term
 
 
 @pytest.mark.parametrize("role", ROLES)
@@ -237,6 +250,7 @@ async def test_role_gets_expected_status(
         escalation_id=world["escalation"].id,
         answer_id=world["proposal"].id,
         key="verified_matching",
+        term_id=world["term"].id,
     )
     response = await db_client.request(
         method,

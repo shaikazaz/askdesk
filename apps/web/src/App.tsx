@@ -20,6 +20,7 @@ import { DocumentsPage } from './pages/Documents'
 import { EscalationDetailPage } from './pages/EscalationDetail'
 import { EscalationQueuePage } from './pages/EscalationQueue'
 import { KnowledgeGapsPage } from './pages/KnowledgeGaps'
+import { GlossaryPage } from './pages/Glossary'
 import { MyEscalationsPage } from './pages/MyEscalations'
 import { VerifiedAnswersPage } from './pages/VerifiedAnswers'
 
@@ -57,6 +58,7 @@ export function AppRoutes() {
         <Route path="/approvals" element={<ApprovalsPage />} />
         <Route path="/verified-answers" element={<VerifiedAnswersPage />} />
         <Route path="/knowledge-gaps" element={<KnowledgeGapsPage />} />
+        <Route path="/glossary" element={<GlossaryPage />} />
       </Route>
       <Route element={<RequireAuth allow={isAdmin} />}>
         <Route path="/admin/users" element={<AdminUsersPage />} />

@@ -34,6 +34,11 @@ def test_spec_actions_are_all_allowed():  # A9 + F2
         "archive",
         "knowledge_gap",
         "feature_flag",
+        # SPEC D8, D9: glossary changes and reprocessing a published document
+        "glossary_add",
+        "glossary_edit",
+        "glossary_delete",
+        "reprocess_published",
     }
 
 

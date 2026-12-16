@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.core.logging import get_logger
 from app.providers.base import Embedder, EmbeddingError
+from app.services.glossary import expand, load_terms, unused_terms
 from app.services.permissions import Viewer
 from app.services.search import SearchResult, hybrid_search, merge_results
 from app.services.vocabulary import correct_typos
@@ -30,6 +31,7 @@ class Retrieval:
     weak: bool  # too weak to call the LLM (SPEC E3)
     queries: list[str] = field(default_factory=list)  # the texts that were searched
     corrections: dict[str, str] = field(default_factory=dict)  # D7: wrong -> right
+    glossary: list[tuple[str, str]] = field(default_factory=list)  # D8: (term, meaning) used
 
 
 async def embed_one(embedder: Embedder, text: str) -> list[float] | None:
@@ -70,20 +72,34 @@ async def retrieve(
 ) -> Retrieval:
     """vector: the question's embedding if the caller already has it (None: embed here).
 
-    Searches the question as typed, plus a typo-corrected copy (D7). The rankings are
-    merged with RRF; the question is weak only if every search is weak."""
+    Searches the question as typed, plus a typo-corrected copy (D7) and a copy with the
+    glossary meanings of its abbreviations (D8). The rankings are merged with RRF; the
+    question is weak only if every search is weak."""
     queries = [question]
     corrections: dict[str, str] = {}
+    glossary: list[tuple[str, str]] = []
+    terms = await load_terms(session, viewer.workspace_id) if settings.GLOSSARY_EXPANSION else []
+    text = question
     if settings.TYPO_CORRECTION:
+        known = {w for term, _ in terms for w in term.split()}
         fix = await correct_typos(
             session,
             viewer.workspace_id,
             question,
             min_similarity=settings.TYPO_MIN_SIMILARITY,
+            known=known,
         )
         if fix.corrections:
-            queries.append(fix.text)
+            text = fix.text
             corrections = fix.corrections
+            queries.append(text)
+    if terms:
+        found = expand(text, terms)  # which terms the question uses
+        useful = await unused_terms(session, viewer, found.used, preview_drafts=preview_drafts)
+        expansion = expand(text, useful)
+        glossary = found.used  # the LLM is told every meaning (SPEC D8)
+        if expansion.used:
+            queries.append(expansion.text)
     if vector is None:
         vectors = await embed_many(embedder, queries)
     else:
@@ -100,4 +116,5 @@ async def retrieve(
         weak=all(_is_weak(r, settings) for r in results),
         queries=queries,
         corrections=corrections,
+        glossary=glossary,
     )
