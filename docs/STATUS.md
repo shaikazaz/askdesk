@@ -1,7 +1,7 @@
 # AskDesk Status
 
 ## Current
-Prompt 7 (escalations and verified answers, SPEC F1-F4 + K1 screens): done. Manual loop passed (2026-12-16).
+Prompt 7 (escalations and verified answers, SPEC F1-F4 + K1 screens): built and tested; the manual loop was not done by hand (covered by Playwright, 40 passed).
 - [x] 7.1 F1: escalations (ask a coordinator with the question + sources tried, staff queue open/in progress/answered oldest first, take, answer, email through Celery, response time; students see only their own); messages.sources_tried; migration 0003
 - [x] 7.2 F2: verified answers (propose with published sources or a knowledge gap, approval by a different staff member: self-approval 403 in code + DB, reject, archive, edit = new revision that needs approval again, audit for each); migration 0004
 - [x] 7.3 F3: verified answer before normal search for a near-identical question ("Verified answer to: '…'"), "Not my question" → normal search, flag verified_matching per workspace (default on, admin endpoints); threshold 0.965 + same-numbers guard tuned on 20 real bge-m3 pairs (12 near-miss incl. DBMS exam / DBMS lab exam): 0 wrong (DECISIONS D11)
@@ -12,7 +12,8 @@ Prompt 7 (escalations and verified answers, SPEC F1-F4 + K1 screens): done. Manu
 - [x] Tests: 1288 API (Docker), 90 web unit (web container, exit 0), 40 Playwright (e2e profile)
 - [x] CI green (runs 49839032933 and 49841159865): API, Web and E2E jobs passed
 - [x] 7.7 Fix: re-approval without a published source says to edit the answer (Approvals has no source picker)
-- [x] HUMAN (2026-12-16): second staff account (college email, verified in Mailpit, promoted by the admin) + test student; all 13 checks of the manual loop passed (escalation + email, knowledge gap, four-eyes approval, verified answer, 5th vs 6th convocation near-miss, Not my question, flag off/on, unpublish → needs review → not served)
+- [x] HUMAN (2026-12-16): the owner signed up the college account (the second staff account). Promoting it to staff and creating a test student were not reported as done.
+- [ ] HUMAN manual loop (13 checks): not done by hand; covered by Playwright (40 passed: escalate → staff answer → reply + Mailpit email; A proposes → A can't approve → B approves → student gets the verified answer → new version → needs review → not served). Not covered by any run on the real pilot documents: the 5th vs 6th convocation near-miss with real bge-m3 by hand (the tuning script measured it), the admin on/off switch in the browser, unpublish → needs review on a real document.
 - [x] Owner approved DECISIONS D11 (threshold 0.965 + same numbers, flag default on) and D12 (revisions, re-approval rules)
 
 ## Prompt 6
