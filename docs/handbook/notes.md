@@ -517,3 +517,49 @@
 **Q4:** retrieval is right: Circular 10 (02 December 2026) is [S2], Circular 06 (01 December) is [S1]. But 5 of the 8 sources are the AY 2025-26 calendar, and one row reads "Last Teaching Day 02.12.2025 Tuesday". The model writes "02 December 2026 (Tuesday)" and cites that calendar (v1, and v2 without the example) or the newest document, Circular 13 (answer-v2). Neither source holds "02 … 2026", so the grounding check drops the sentence and the answer is "not found". Three prompt variants (stricter rule 5, no example, no "name the changer" rule) changed nothing.
 **Lesson:** a 3B model links a citation to the source whose wording looks most like the question, not to the newest one. The grounding check turns a wrong citation into an honest "not found".
 **Interview Q:** *Is "not found" a better result than a right date with the wrong citation?* Yes for a helpdesk: the student is sent to a coordinator instead of trusting a citation that does not say what the answer says. But it is still a miss, so it stays on the failure list.
+
+## P5 D4: at most 2 chunks per document in the answer context (owner's decision for Q4)
+**Why:** in Q4 the AY 2025-26 calendar filled 5 of the 8 sources, so short circulars had less room and the small model had more chances to cite the wrong row.
+**How:** `hybrid_search` now returns `candidates` (the whole RRF list, best first) next to `hits` (the top 8, unchanged for GET /search). `build_context(candidates, max_sources=8, max_per_document=2)` keeps a document's 2 best-ranked chunks, skips the rest and fills the freed places with the next documents. Duplicates and chunks that don't fit the token budget don't use up a document's places. Setting: `CONTEXT_MAX_CHUNKS_PER_DOC` (default 2).
+**Files:** `app/services/search.py` (`SearchResult.candidates`, `rrf_merge(top_n=None)`), `app/services/context.py` (`build_context`), `app/services/answer.py`, `app/core/config.py`.
+**Tests:** `test_context.py` (+5), `test_search.py` (+2), `test_ask_api.py` (+2: a long calendar can't crowd out a circular; the cap comes from settings).
+**Interview Q:** *Why cap per document instead of lowering top-k?* Lowering k drops good sources from every document; the cap only stops one long document from taking all the places, so different documents (often the newer circular) get in.
+
+## P5 Fix: tests could see real third-party secrets
+**Problem:** after the owner put a real GROQ_API_KEY in .env, `test_real_provider_without_its_key_gives_a_clear_error` failed. **Cause:** Docker passes the real .env to the container; `conftest.py` forced fake providers but left real keys in the environment, so a test could even have reached Groq. **Fix:** conftest sets GROQ_API_KEY, GEMINI_API_KEY, SMTP_PASSWORD and SENTRY_DSN to "" before any app import (an empty environment variable also wins over the repo .env file). **Test:** `test_tests_never_see_real_third_party_secrets`.
+**Interview Q:** *Why blank the variables instead of deleting them?* Settings also read the repo .env file on a host; a deleted variable would fall back to the file's real value, an empty one wins over it.
+
+## P5 E3: a closing citation covers its paragraph (owner's Q8 decision)
+**Why:** in Q8 the dropped uncited sentence was the actual answer ("The B. Tech 7th Semester exams were not postponed"), and only "They will proceed as scheduled [S1]." was left.
+**Rule:** the [S#] of a paragraph's last sentence also covers the earlier sentences of that paragraph. Their numbers are still checked against that source. The cover counts only if the last sentence is kept, so a kept sentence is never left without a marker after it. A paragraph ends at a blank line (Markdown); a single line break (Groq's "  \n" hard break) stays inside it; a list is its own paragraph.
+**Bug found on the way (rule 9):** the first version treated every line as a paragraph. Groq gpt-oss answered Q4 correctly, wrote a hard break, then the cited sentence, and the check dropped the answer sentence. Fixed with the blank-line rule; test with the exact text.
+**Files:** `app/services/grounding.py` (`_paragraphs` returns a paragraph number, `ground_answer` computes covers), `scripts/ask_client.py` (scorer uses the same rule).
+**Tests:** `test_grounding.py` (+8), `test_ask_api.py` (+1, 1 changed), `test_ask_client.py` (cases updated).
+**Interview Q:** *Doesn't this weaken "cite every sentence"?* Slightly, inside one paragraph only, and the numbers are still checked. Models often cite once per paragraph; dropping the first sentence removed the real answer, which is worse for the student than a paragraph-level citation.
+
+## P5 E3: the citation follows the words (owner's Q2: page 2 vs page 4)
+**Root cause:** chunks never span pages and the labels are right. The model got [S1] page 2 ("at least a week in advance … Post the event") and [S2] page 4 ("submit the ODs latest by one week post the event"), wrote page 4's words and attached [S1]. Our code checked numbers, not words, and this answer had no number.
+**Fix:** for a sentence with one citation, count the longest run of words it shares with each source. The marker moves to another source only if that one source shares at least 4 words in a row, the run covers at least 60% of the sentence (it is really quoted from there), and it is 2 words longer than the cited source's run; ties never move. The number check then runs against the new source. `done.checks.moved_citations` and the log line `answer_checked` count moves.
+**Bug found on the way (rule 9):** without the 60% rule, Groq's own-words answer "You must submit your OD claim within one week after the event [S2]" (right page) was moved to the Attendance Policy, which shares only "within one week after" (4 of 12 words). Test with the exact case.
+**Files:** `app/services/grounding.py` (`shared_run`, `better_source`, `repoint`), `app/services/answer.py`, `scripts/ask_client.py` (shows "1 citation moved").
+**Tests:** `test_grounding.py` (+11), `test_ask_api.py` (+1: a fake model cites page 1 with page 2's words; the saved citation is page 2).
+**Interview Q:** *Why not ask the model to fix its own citations?* Another LLM call costs time and can make the same mistake; a verbatim word match is cheap, explainable and only acts when the evidence is strong.
+
+## P5 Groq run and the retired model
+**Finding:** the configured `GROQ_MODEL=llama-3.1-8b-instant` no longer exists (HTTP 404 `model_not_found`); the key itself works. The chain fell back correctly: the student saw "The AI helper is not available right now". The default is now `openai/gpt-oss-20b` (listed by GET /models for the key; tested on the 10 questions). The owner must change the GROQ_MODEL line in their own .env.
+**How it was run:** a one-off API container with `LLM_PROVIDERS=groq` on port 8001 (the dev API and .env unchanged), a temporary member account, 35 s between questions for the free-tier per-minute token limit.
+**Interview Q:** *How do you notice a provider retiring a model?* The 404 shows in the log line `llm_stream_failed`; Sentry and the uptime check (Prompt 10) should alert on a run of `llm_unavailable` answers.
+
+## P5 Fix: reasoning models need a bigger answer budget (SPEC E1)
+**Problem:** in the full Groq run Q4 came back "not found" with exactly 700 completion tokens. **Cause:** gpt-oss is a reasoning model; its hidden reasoning tokens come from the same `max_tokens` budget, and this time it used all 700, so no answer text was sent (`finish_reason: "length"`). **Fix:** `LLM_MAX_TOKENS` 700 → 2000 (qwen2.5:3b stops after ~50 tokens, so it costs nothing there), and the client logs `llm_answer_cut` whenever a provider reports `finish_reason: "length"`. **Check:** Q4 asked 3 more times on Groq: right 3/3, using 766, 778 and 1532 completion tokens. **Tests:** `test_llm_client.py` (+4).
+**Interview Q:** *Why did the answer become "not found" and not an error?* The stream ended normally with no text, so there were no valid citations, and the not-found rule applied. The new warning makes this kind of silent failure visible in the logs.
+
+## P5 Final run (owner's 10 questions)
+| | Ollama qwen2.5:3b | Groq openai/gpt-oss-20b |
+|---|---|---|
+| Answered / not found | 7 / 3 | 8 / 2 |
+| All answers fully cited | yes | yes |
+| Right document and page | 9/10 (Q4 fails safely) | 10/10 (Q4 3/3 after the token fix) |
+| Latency per answer | 9–18 s | 1–2.5 s |
+v1 → final on Ollama: Q2 page fixed (citation moved), Q8 whole answer kept and cited, Q4 changed from a wrong citation to an honest "not found".
+**Interview Q:** *What did the real-model runs find that unit tests did not?* Every shape of model output that broke a rule: lists without bullet marks, Markdown hard breaks, paraphrases sharing a stock phrase, reasoning tokens eating the budget, and a retired model name. Each became a test with the exact text.

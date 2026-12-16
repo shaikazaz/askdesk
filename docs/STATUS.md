@@ -1,7 +1,7 @@
 # AskDesk Status
 
 ## Current
-Prompt 5 (search and AI answers, SPEC D1–D4, E1–E6): done; answer-v2 run shown (v1 vs v2); Q4 still fails (safely: not found), next step waits for the owner.
+Prompt 5 (search and AI answers, SPEC D1–D4, E1–E6): done. Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Groq gpt-oss-20b 10/10.
 - [x] 5.1 E1: OpenAI-compatible client (Ollama, Groq, Gemini), provider chain with retries and fallback; Gemini only for the public demo workspace (enforced twice in code, 9 privacy tests)
 - [x] 5.2 D2: hybrid search (vector 40 + keyword 40, RRF k=60, top 8); D1 canary tests (draft, staff-only, replaced): 0 leaks for member and guest
 - [x] 5.3 D4 + E2: context builder ([S#] labels, 6000-token budget, OCR note), versioned prompt files
@@ -21,7 +21,13 @@ Prompt 5 (search and AI answers, SPEC D1–D4, E1–E6): done; answer-v2 run sho
 - [x] 5.14 Fix: flaky tests (rate-limit clock pinned; HNSW dead rows → exact scan in two old tests; iterative scan proven safe)
 - [x] 5.15 Fix: grounding kept only the last line of a list written without bullet marks (Q7), and list numbers ("2)") were checked as facts; ask_client now prints the server's final text when sentences were dropped
 - [x] answer-v2 run (qwen2.5:3b, member view): 7 answered + 3 not found; citations valid on all 7 answers; correct page 8/10. Results v1 vs v2 in private/p5_results.md
-- [ ] Q4 (version test) still FAILS: the model writes 02 December 2026 but cites the AY 2025-26 calendar (or Circular 13); the grounding check turns it into not found. Prompt variants tried: no change. Next step waits for the owner
+- [x] 5.16 D4: at most 2 chunks per document in the answer context (CONTEXT_MAX_CHUNKS_PER_DOC); freed places go to the next documents
+- [x] 5.17 E3: a citation closing a paragraph covers its earlier sentences (owner's Q8 decision); a paragraph ends at a blank line
+- [x] 5.18 E3: the citation follows the words (owner's Q2): a sentence quoted from another source gets that source's marker; Q2 now cites page 4
+- [x] 5.19 Fix: tests blank real third-party secrets (a real GROQ_API_KEY broke a test and could have reached Groq)
+- [x] 5.20 E1: Groq default model openai/gpt-oss-20b (llama-3.1-8b-instant retired); LLM_MAX_TOKENS 2000 + `llm_answer_cut` warning (reasoning used all 700 tokens)
+- [x] Final run (member view): Ollama 7 answered + 3 not found, all cited, right page 9/10, 9–18 s; Groq gpt-oss-20b 8 answered + 2 not found, all cited, right page 10/10 (Q4 3/3 after the token fix), 1–2.5 s. Results in private/p5_results.md
+- [x] Q4 (version test): passes on Groq; on qwen2.5:3b it still fails safely (the grounding check turns its wrong citation into not found)
 
 ## Prompt 4 (documents and ingestion, SPEC B1–B7, C1–C6): done. Human checks passed (2026-12-16); C6 added.
 - [x] 4.1 Disk storage + upload checks: magic bytes, 20 MB, 300 pages, SHA-256 duplicates, random key (B1)
@@ -97,12 +103,13 @@ Prompt 5 (search and AI answers, SPEC D1–D4, E1–E6): done; answer-v2 run sho
 - Verified answers are only served when the LLM can't be used (daily cap, outage). Matching before every answer, the feature flag and the near-miss rule come with SPEC F3 (Prompt 6).
 - The weak-search threshold (0.50) was tuned on 18 questions; re-check it with the eval set (SPEC H).
 - OCR read superscript ordinals as junk (`02"4 December`); fixed for new uploads (5.11). Other stored scans had no such misreads.
-- qwen2.5:3b attaches a citation to the source whose wording looks most like the question (Q4: the 2025-26 calendar row "Last Teaching Day 02.12.2025 Tuesday"), even when a newer circular states the answer. The grounding check stops the wrong citation, so the student gets "not found" instead.
-- The grounding check drops an uncited first sentence even when it carries the answer (Q8: "The B. Tech 7th Semester exams were not postponed." dropped; only "They will proceed as scheduled [S1]." remains).
+- qwen2.5:3b fails the Q4 version test (cites Circular 13 or last year's calendar for "02 December 2026"); the grounding check turns it into "not found". The 2-per-document cap and 4 prompt variants did not change that. Groq gpt-oss-20b passes. Local Ollama is for development; the server answers through Groq (SPEC J2).
+- An uncited list followed by a blank line and a separately cited sentence is dropped (the cover works only inside a paragraph). Seen once on Groq (Q7), not in the final run.
+- The citation move needs a near-quote (4+ words in a row, 60% of the sentence); a paraphrase citing the wrong page is not corrected.
+- The owner's .env still names the retired Groq model: change GROQ_MODEL to openai/gpt-oss-20b. The running api container must be recreated to see .env changes (`docker compose up -d api`).
 - The web chat page (Prompt 7) must show `done.content`, not the streamed tokens: the server can drop sentences after streaming.
 - The Academic Calendar AY 2025-26 (last year) is still published and competes with this year's circulars.
-- qwen2.5:3b sometimes cites the wrong one of two similar sources (Q2: page 2 instead of page 4).
 - Memory: qwen2.5:3b (8k context) + bge-m3 + Docker + VS Code briefly used up the 8 GB RAM during the run; it recovered when Ollama unloaded the idle models.
 
 ## Next
-- Owner's choice on Q4 / Q8, then Prompt 6.
+- Prompt 6.
