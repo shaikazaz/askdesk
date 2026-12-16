@@ -1,0 +1,135 @@
+"""Cheap grounding check on a finished answer (SPEC E2, E3; owner's rule D, 2026-12-16).
+
+1. Markers written after the full stop ("75%. [S1]") are moved before it ("75% [S1].") so
+   each marker belongs to its sentence.
+2. The answer is split into units: sentences, or a whole list (with its "... used for:"
+   line), so one citation at the end of a list covers the list.
+3. A unit without a valid [S#] is dropped (E2: cite after every sentence).
+4. Every number in a unit (days, years, amounts, percentages) must appear in the text or
+   label of a source that unit cites; otherwise the unit is dropped. The label counts, so
+   "changed by Circular 10 dated 18 Nov 2026" is grounded by "[S2] ... Circular 10 ·
+   2026-11-18".
+If no unit is left, the caller turns the answer into "not found".
+"""
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+
+from app.services.context import Source
+
+_MARKER = re.compile(r"\[S(\d+)\]")
+_MARKERS_AFTER_STOP = re.compile(r"([.!?])((?:\s*\[S\d+\])+)")
+_SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(\"'*" + "\u201c\u2018" + "])")
+# "B.", "B.Sc.", "Dr." at the end of a piece: an abbreviation, not the end of a sentence.
+_ABBREVIATION_END = re.compile(
+    r"(?:\b[A-Z](?:\.[A-Za-z]{1,3})*|\b(?:Dr|Mr|Mrs|Ms|Prof|No|St|Sr|Jr|vs|approx))\.$"
+)
+_LIST_ITEM = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s+")
+_NUMBER = re.compile(r"\d+")
+_THOUSANDS = re.compile(r"(?<=\d),(?=\d)")
+
+
+@dataclass(frozen=True)
+class Grounded:
+    text: str
+    kept: int
+    dropped_uncited: int = 0
+    dropped_ungrounded: int = 0
+    unsupported_numbers: list[int] = field(default_factory=list)
+
+    @property
+    def changed(self) -> bool:
+        return bool(self.dropped_uncited or self.dropped_ungrounded)
+
+
+def move_markers_before_stop(text: str) -> str:
+    return _MARKERS_AFTER_STOP.sub(lambda m: f" {m.group(2).strip()}{m.group(1)}", text)
+
+
+def split_sentences(line: str) -> list[str]:
+    pieces: list[str] = []
+    for piece in _SENTENCE_BREAK.split(line.strip()):
+        if pieces and _ABBREVIATION_END.search(pieces[-1]):
+            pieces[-1] += " " + piece
+        else:
+            pieces.append(piece)
+    return [p for p in pieces if p.strip()]
+
+
+def _paragraphs(text: str) -> list[tuple[str, list[str]]]:
+    """[("list", [unit]) | ("text", [sentence, ...])] in order."""
+    out: list[tuple[str, list[str]]] = []
+    lines = text.splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i].rstrip()
+        if not line.strip():
+            i += 1
+            continue
+        starts_list = _LIST_ITEM.match(line) or (
+            line.endswith(":") and i + 1 < len(lines) and _LIST_ITEM.match(lines[i + 1])
+        )
+        if starts_list:
+            block = [line]
+            i += 1
+            while i < len(lines) and _LIST_ITEM.match(lines[i]):
+                block.append(lines[i].rstrip())
+                i += 1
+            out.append(("list", ["\n".join(block)]))
+            continue
+        out.append(("text", split_sentences(line)))
+        i += 1
+    return out
+
+
+def numbers_in(text: str) -> set[int]:
+    return {int(n) for n in _NUMBER.findall(_THOUSANDS.sub("", text))}
+
+
+def _supported(n: int, allowed: set[int]) -> bool:
+    """A full year must appear as written: "AY 2025-26" does not ground "2026" (owner's Q4
+    mistake came from exactly that calendar)."""
+    if n == 0 or n in allowed:  # "11:00" -> 0 says nothing
+        return True
+    if n < 100:  # "2027-28" when the source writes "2027-2028"
+        return any(a >= 1900 and a % 100 == n for a in allowed)
+    return False
+
+
+def ground_answer(text: str, sources: Mapping[int, Source]) -> Grounded:
+    text = move_markers_before_stop(text)
+    kept_paragraphs: list[tuple[str, list[str]]] = []
+    kept = uncited = ungrounded = 0
+    unsupported: list[int] = []
+    for kind, units in _paragraphs(text):
+        kept_units = []
+        for unit in units:
+            cited = [int(n) for n in _MARKER.findall(unit) if int(n) in sources]
+            if not cited:
+                uncited += 1
+                continue
+            allowed: set[int] = set()
+            for n in cited:
+                allowed |= numbers_in(sources[n].label) | numbers_in(sources[n].content)
+            missing = sorted(
+                n for n in numbers_in(_MARKER.sub("", unit)) if not _supported(n, allowed)
+            )
+            if missing:
+                ungrounded += 1
+                unsupported.extend(missing)
+                continue
+            kept_units.append(unit)
+            kept += 1
+        if kept_units:
+            kept_paragraphs.append((kind, kept_units))
+    final = "\n".join(
+        units[0] if kind == "list" else " ".join(units) for kind, units in kept_paragraphs
+    )
+    return Grounded(
+        text=final,
+        kept=kept,
+        dropped_uncited=uncited,
+        dropped_ungrounded=ungrounded,
+        unsupported_numbers=unsupported,
+    )

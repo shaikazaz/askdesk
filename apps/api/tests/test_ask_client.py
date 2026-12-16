@@ -198,13 +198,21 @@ def test_batch_prints_and_saves_a_table(tmp_path, capsys):
     args = type("A", (), {"command": "batch", "file": str(questions), "out": str(out)})()
     assert run(args, client) == 0
     text = out.read_text(encoding="utf-8")
-    assert "| 1 | When is the exam? | answer | yes | yes | S1 p2 | 1.5 s |" in text
+    assert "| 1 | When is the exam? | answer | yes | yes | S1 p2 | - | 1.5 s |" in text
     assert "S1] Exam rules 2025 · 2025-07-16 · page 2" in capsys.readouterr().out
 
 
 def test_table_handles_errors_and_pipes():
     row = table([(Expected("a | b"), Result("a | b", "error", "down"))])
-    assert "| 1 | a / b | error | - | ? | - | - |" in row
+    assert "| 1 | a / b | error | - | ? | - | - | - |" in row
+
+
+def test_dropped_sentences_are_shown():
+    from scripts.ask_client import dropped
+
+    checks = {"dropped_uncited": 1, "dropped_ungrounded": 2}
+    assert dropped(Result("q", "answer", checks=checks)) == "1 uncited, 2 ungrounded"
+    assert dropped(Result("q", "answer")) == "-"
 
 
 def test_email_or_guest_is_required(monkeypatch, capsys):

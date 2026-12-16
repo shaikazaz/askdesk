@@ -484,3 +484,16 @@
 **How the version is chosen:** setting `ANSWER_PROMPT_VERSION` (default `answer-v2`, must match `answer-v<N>`). `create_app` loads the file at startup, so a missing or broken prompt stops the app instead of failing on the first question. The version is saved with every answer.
 **Tests:** `test_prompts.py` (+6: v1 still loads, v2 rules, the label format in the prompt matches `make_label`, settings validation, startup refuses a missing prompt), `test_ask_api.py` (+1: the setting decides which prompt is sent and saved).
 **Interview Q:** *Why make the prompt version a setting instead of a code constant?* You can switch back to v1 without a deploy if v2 turns out worse, and evals can run the same questions on both.
+
+## P5 D: Grounding check (owner's rule) and dropping uncited sentences (SPEC E2, E3)
+**Why:** a small model can copy a wrong year (Q4) or leave a sentence without a source (Q8). A cheap check in code catches both without another LLM call.
+**How it works (`app/services/grounding.py`), after the citation check:**
+1. Markers written after the full stop are moved before it ("75%. [S1]" → "75% [S1]."), so each marker belongs to its sentence.
+2. The answer is split into units: sentences (not at "B.", "B.Sc.", "Dr."), or a whole bullet list with its "… used for:" line, so one citation at the end of a list covers the list.
+3. A unit without a valid [S#] is dropped (the E2 rule "cite after every sentence").
+4. Every number in a unit must appear in the text or label of a source *that unit cites*. The label counts, so "changed by Circular 10 dated 18 Nov 2026" is grounded by `[S2] … Circular 10 · 2026-11-18`. Leading zeros don't matter (07th = 7), Indian digit grouping is ignored (1,00,000 = 100000), ":00" is ignored, and "2027-28" matches "2027-2028". A full year must be written as in the source: "AY 2025-26" does **not** ground "2026" (exactly the Q4 mistake).
+5. Nothing left → `not_found`. The `done` event carries `checks: {dropped_uncited, dropped_ungrounded}`; the log line `answer_sentences_dropped` has counts only (dropped text may hold personal data). The saved answer is the checked text.
+**Known limit:** "hall B. It is…" is read as one unit (the "B." abbreviation rule needed for "B. Tech"); that only makes the check more lenient, never drops a good sentence.
+**CLI:** the batch table has a "Dropped" column ("1 uncited, 0 ungrounded").
+**Tests:** `test_grounding.py` (24, built from the real run's answers: Q4's mistake dropped, Q8's uncited sentence dropped, Q7's list kept, numbers only from the sentence's own sources), `test_ask_api.py` (+4).
+**Interview Q:** *Why check numbers and not words?* Dates, amounts and percentages are the facts students act on and the easiest for a model to change; words are paraphrased all the time, so a word check would drop good answers.

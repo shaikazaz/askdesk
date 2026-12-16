@@ -1,0 +1,159 @@
+"""Grounding check (owner's rule D): uncited sentences and numbers that are not in the cited
+sources are dropped; nothing left -> not found. Examples come from the owner's 10-question run."""
+
+import uuid
+
+import pytest
+
+from app.services.context import Source, make_label
+from app.services.grounding import (
+    ground_answer,
+    move_markers_before_stop,
+    numbers_in,
+    split_sentences,
+)
+
+
+def src(n, content, title="Circular", date="2026-11-18", page=1) -> Source:
+    return Source(
+        n=n,
+        chunk_id=uuid.uuid4(),
+        document_id=uuid.uuid4(),
+        title=title,
+        doc_date=date,
+        page=page,
+        section=None,
+        is_ocr=False,
+        content=content,
+        label=make_label(n, title, date, page, None, False),
+    )
+
+
+CIRCULAR_10 = src(
+    2,
+    "Accordingly, the last teaching day will now be 02 December 2026 (Wednesday) instead "
+    "of 01st December 2026 (Tuesday).",
+    title="2026-11-18 Circular 10 - Compensatory Teaching Day 2 Dec",
+)
+CALENDAR = src(
+    3,
+    "18. Last Teaching Day 02.12.2025 Tuesday",
+    title="Academic Calendar AY 2025-26",
+    date="2025-10-14",
+)
+SOURCES = {2: CIRCULAR_10, 3: CALENDAR}
+
+
+def test_a_grounded_answer_is_kept_whole():
+    text = (
+        "The last teaching day is 02 December 2026, changed by Circular 10 dated 18 Nov 2026 [S2]."
+    )
+    result = ground_answer(text, SOURCES)
+    assert result.text == text and result.kept == 1 and not result.changed
+
+
+def test_the_q4_mistake_is_dropped():
+    """v1 answered '02 December 2026 (Tuesday) [S3]': 2026 is not in the 2025 calendar."""
+    result = ground_answer("The last teaching day is 02 December 2026 (Tuesday) [S3].", SOURCES)
+    assert (result.kept, result.dropped_ungrounded, result.unsupported_numbers) == (0, 1, [2026])
+    assert result.text == ""
+
+
+def test_numbers_count_only_from_the_sources_a_sentence_cites():
+    # 2026 is in S2, but this sentence cites only S3
+    assert ground_answer("It ends on 2 December 2026 [S3].", SOURCES).kept == 0
+    assert ground_answer("It ends on 2 December 2026 [S3][S2].", SOURCES).kept == 1
+
+
+def test_uncited_sentences_are_dropped_and_counted():
+    """Q8 of the run: the first sentence had no citation."""
+    text = (
+        "The B. Tech 7th Semester Regular examinations were not postponed in December 2026. "
+        "They will proceed as originally scheduled (07th December 2026 onwards). [S1]"
+    )
+    source = src(1, "Except B. Tech 7th Semester Regular, which continue from 07th December 2026.")
+    result = ground_answer(text, {1: source})
+    assert (result.kept, result.dropped_uncited) == (1, 1)
+    assert result.text == (
+        "They will proceed as originally scheduled (07th December 2026 onwards) [S1]."
+    )
+
+
+def test_markers_after_the_full_stop_belong_to_their_sentence():
+    assert move_markers_before_stop("It is 75%. [S1] Fees are due. [S1][S2]") == (
+        "It is 75% [S1]. Fees are due [S1][S2]."
+    )
+    source = src(1, "A minimum of 75% attendance is required.")
+    assert ground_answer("The minimum attendance is 75%. [S1]", {1: source}).text == (
+        "The minimum attendance is 75% [S1]."
+    )
+
+
+def test_a_list_is_one_unit_covered_by_its_citation():
+    """Q7 of the run: one [S1] at the end of a bullet list."""
+    text = (
+        "The SEED grant money can be used for:\n- Field data collection\n"
+        "- Laboratory chemicals and consumables\n- Small electronic equipment/sensors etc. [S1]"
+    )
+    result = ground_answer(text, {1: src(1, "Field data collection, chemicals, sensors")})
+    assert result.kept == 1
+    assert result.text == text.replace("etc. [S1]", "etc [S1].")  # marker before the stop
+
+
+def test_a_list_with_an_unknown_number_is_dropped_whole():
+    text = "Fees:\n- Tuition 90000\n- Hostel 40000 [S1]"
+    result = ground_answer(text, {1: src(1, "Tuition fee is 90,000 per year.")})
+    assert (result.kept, result.unsupported_numbers) == (0, [40000])
+
+
+def test_label_numbers_count():
+    """The document date and circular number in the label ground "dated 18 Nov 2026"."""
+    result = ground_answer("This was changed by Circular 10 dated 18 Nov 2026 [S2].", SOURCES)
+    assert result.kept == 1
+
+
+@pytest.mark.parametrize(
+    ("answer", "source", "kept"),
+    [
+        ("Starts in AY 2027-28 [S1].", "from AY 2027-2028", 1),  # short year
+        ("Starts in 2028 [S1].", "from AY 2027-28", 0),  # a full year must be written
+        ("At 11:00 AM [S1].", "at 11 AM", 1),  # ":00" says nothing
+        ("Pay 1,00,000 [S1].", "fee of 100000", 1),  # Indian digit grouping
+        ("On 7th December [S1].", "from 07th December", 1),  # leading zero
+        ("15% per course [S1].", "maximum of 15% per course", 1),
+        ("Within 7 days [S1].", "within one week", 0),  # a number the source doesn't have
+        ("In 2029 [S1].", "from AY 2027-28", 0),
+    ],
+)
+def test_number_matching(answer, source, kept):
+    assert ground_answer(answer, {1: src(1, source, title="Notice", date=None)}).kept == kept
+
+
+def test_sentences_without_numbers_only_need_a_citation():
+    result = ground_answer(
+        "Claims must reach the office one week after the event [S1].", {1: src(1, "anything")}
+    )
+    assert result.kept == 1
+
+
+def test_abbreviations_do_not_split_sentences():
+    assert split_sentences(
+        "The B.Sc. Mathematics Programme ends [S2]. The B. Tech starts [S1]."
+    ) == [
+        "The B.Sc. Mathematics Programme ends [S2].",
+        "The B. Tech starts [S1].",
+    ]
+
+
+def test_markers_of_unknown_sources_do_not_count():
+    assert ground_answer("It is on 2 December 2026 [S9].", SOURCES).kept == 0
+
+
+def test_numbers_in_markers_are_not_checked():
+    assert numbers_in("It is on Monday [S7].".replace("[S7]", "")) == set()
+    assert ground_answer("It is on Monday [S2].", SOURCES).kept == 1
+
+
+def test_paragraphs_keep_their_line_breaks():
+    text = "First fact [S2].\n\nSecond line of 2026 facts [S2]."
+    assert ground_answer(text, SOURCES).text == "First fact [S2].\nSecond line of 2026 facts [S2]."

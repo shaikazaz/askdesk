@@ -367,3 +367,54 @@ async def test_prompt_version_comes_from_settings(app, db_client, db_session, me
     assert events[0][1]["prompt_version"] == "answer-v1"
     assert last(events)["prompt_version"] == "answer-v1"
     assert "Copy dates" not in llm.calls[0][0]["content"]  # the v1 system prompt was sent
+
+
+# --- grounding check (owner's rule D) ------------------------------------------------------
+
+
+async def test_a_sentence_with_a_made_up_number_is_dropped(app, db_client, db_session, member):
+    use_llm(app, "The DBMS exam is on 12 November 2025 [S1]. It lasts 3 hours [S1].")
+    _, events = await ask(db_client, "When is the DBMS exam?")
+    done = last(events)
+    assert done["answer_type"] == "answer"
+    assert done["content"] == "The DBMS exam is on 12 November 2025 [S1]."
+    assert done["checks"] == {"dropped_uncited": 0, "dropped_ungrounded": 1}
+    (_, saved) = await messages_of(db_session, done["conversation_id"])
+    assert saved.content == done["content"]  # the saved answer is the checked one
+
+
+async def test_uncited_sentences_are_dropped(app, db_client, member):
+    use_llm(app, "The exam hall is large. It is on 12 November 2025. [S1]")
+    _, events = await ask(db_client, "When is the DBMS exam?")
+    assert last(events)["content"] == "It is on 12 November 2025 [S1]."
+    assert last(events)["checks"] == {"dropped_uncited": 1, "dropped_ungrounded": 0}
+
+
+async def test_nothing_grounded_left_is_not_found(app, db_client, member, caplog):
+    use_llm(app, "The DBMS exam is on 14 December 2026 [S1].")
+    with caplog.at_level("INFO"):
+        _, events = await ask(db_client, "When is the DBMS exam?")
+    logs = [r.msg for r in caplog.records if isinstance(r.msg, dict)]  # structlog event dicts
+    done = last(events)
+    assert done["answer_type"] == "not_found" and done["content"] == NOT_FOUND_MESSAGE
+    assert done["checks"] == {"dropped_uncited": 0, "dropped_ungrounded": 1}
+    (dropped,) = [x for x in logs if x["event"] == "answer_sentences_dropped"]
+    assert dropped["dropped_ungrounded"] == 1
+    # counts only: never the dropped text or its numbers (they may be personal data)
+    assert set(dropped) <= {
+        "event",
+        "kept",
+        "dropped_uncited",
+        "dropped_ungrounded",
+        "request_id",
+        "level",
+        "logger",
+        "timestamp",
+    }
+
+
+async def test_answer_markers_after_the_full_stop_are_tidied(app, db_client, member):
+    use_llm(app, "The DBMS exam is on 12 November 2025. [S1]")
+    _, events = await ask(db_client, "When is the DBMS exam?")
+    assert last(events)["content"] == "The DBMS exam is on 12 November 2025 [S1]."
+    assert last(events)["checks"] == {"dropped_uncited": 0, "dropped_ungrounded": 0}

@@ -60,6 +60,7 @@ class Result:
     conversation_id: str | None = None
     standalone_question: str | None = None
     error: str | None = None
+    checks: dict | None = None  # sentences the server's grounding check dropped
 
 
 def parse_sse(lines: Iterator[str]) -> Iterator[tuple[str, dict]]:
@@ -127,6 +128,7 @@ class AskClient(DocsClient):
                     result.latency_ms = data.get("latency_ms")
                     result.provider, result.model = data.get("provider"), data.get("model")
                     result.conversation_id = data.get("conversation_id", result.conversation_id)
+                    result.checks = data.get("checks")
                     if name == "error":
                         result.error = data.get("code")
         return result
@@ -162,7 +164,17 @@ def print_result(result: Result, streamed: bool) -> None:
     for c in result.citations:
         print(citation_line(c))
     who = f"{result.provider}/{result.model}" if result.provider else "no LLM call"
-    print(f"-- {result.answer_type}  ·  {result.latency_ms} ms  ·  {who}")
+    print(f"-- {result.answer_type}  ·  {result.latency_ms} ms  ·  {who}  ·  {dropped(result)}")
+
+
+def dropped(result: Result) -> str:
+    """Sentences the grounding check removed: "1 uncited, 0 ungrounded" or "-"."""
+    if not result.checks:
+        return "-"
+    return (
+        f"{result.checks.get('dropped_uncited', 0)} uncited, "
+        f"{result.checks.get('dropped_ungrounded', 0)} ungrounded"
+    )
 
 
 def sentence_coverage(content: str) -> tuple[int, int]:
@@ -224,8 +236,9 @@ def page_verdict(expected: Expected, result: Result) -> str:
 
 def table(rows: list[tuple[Expected, Result]]) -> str:
     out = [
-        "| # | Question | Answer type | Citations valid? | Correct page? | Cited | Latency |",
-        "|---|---|---|---|---|---|---|",
+        "| # | Question | Answer type | Citations valid? | Correct page? | Cited | Dropped "
+        "| Latency |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for i, (exp, res) in enumerate(rows, start=1):
         cited = ", ".join(
@@ -236,7 +249,7 @@ def table(rows: list[tuple[Expected, Result]]) -> str:
         question = exp.question.replace("|", "/")
         out.append(
             f"| {i} | {question} | {res.answer_type} | {citations_verdict(res)} | "
-            f"{page_verdict(exp, res)} | {cited or '-'} | {latency} |"
+            f"{page_verdict(exp, res)} | {cited or '-'} | {dropped(res)} | {latency} |"
         )
     return "\n".join(out)
 

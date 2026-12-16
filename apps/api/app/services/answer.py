@@ -5,7 +5,8 @@ All providers failed (E6): a close approved verified answer or a friendly messag
 
 Steps: follow-up rewrite (D3) -> embed -> hybrid search (D2) -> weak? not found without an
 LLM call (E3) -> context (D4) -> prompt (E2) -> stream through the provider chain (E1)
--> NOT_FOUND gate and live citations (E3) -> save the answer (E4) -> done.
+-> NOT_FOUND gate and live citations (E3) -> grounding check (uncited sentences and numbers
+not in the cited sources are dropped) -> save the answer (E4) -> done.
 
 Events (E4): meta, token, citation, done, error. Exactly one of done / error ends a stream.
 Every outcome is saved as an assistant message: answer_type, citations, tokens, latency,
@@ -36,6 +37,7 @@ from app.providers.chain import (
 from app.providers.openai_compat import estimate_tokens
 from app.services.citations import NotFoundGate, check_citations, new_valid_citations
 from app.services.context import build_context
+from app.services.grounding import ground_answer
 from app.services.permissions import Viewer
 from app.services.prompts import answer_messages, today_in_kolkata
 from app.services.rewrite import Turn, rewrite_question
@@ -97,6 +99,8 @@ class Outcome:
     verified_answer_id: uuid.UUID | None = None
     verified_question: str | None = None
     error_code: str | None = None
+    # Sentences removed by the grounding check (no citation / a number not in its sources).
+    checks: dict | None = None
 
 
 def _ms(ctx: AskContext) -> int:
@@ -146,6 +150,8 @@ async def _finish(ctx: AskContext, outcome: Outcome) -> Event:
         "model": outcome.model,
         "prompt_version": outcome.prompt_version,
     }
+    if outcome.checks is not None:
+        data["checks"] = outcome.checks
     if outcome.verified_answer_id is not None:
         data["verified"] = {
             "id": str(outcome.verified_answer_id),
@@ -333,5 +339,20 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             log.info("answer_without_valid_citations", invalid=check.invalid)
         yield await _finish(ctx, Outcome("not_found", NOT_FOUND_MESSAGE, **common))
         return
-    citations = [sources[n].citation() for n in check.valid]
-    yield await _finish(ctx, Outcome("answer", check.text, citations=citations, **common))
+    # Grounding check: drop uncited sentences and sentences with numbers their cited sources
+    # don't contain; nothing left -> not found.
+    grounded = ground_answer(check.text, sources)
+    checks = {
+        "dropped_uncited": grounded.dropped_uncited,
+        "dropped_ungrounded": grounded.dropped_ungrounded,
+    }
+    if grounded.changed:
+        # Counts only: the dropped text and numbers may hold personal data (SPEC I4).
+        log.info("answer_sentences_dropped", kept=grounded.kept, **checks)
+    if grounded.kept == 0:
+        yield await _finish(ctx, Outcome("not_found", NOT_FOUND_MESSAGE, checks=checks, **common))
+        return
+    final = check_citations(grounded.text, allowed)
+    citations = [sources[n].citation() for n in final.valid]
+    outcome = Outcome("answer", final.text, citations=citations, checks=checks, **common)
+    yield await _finish(ctx, outcome)
