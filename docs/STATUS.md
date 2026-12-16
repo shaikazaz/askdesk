@@ -1,7 +1,7 @@
 # AskDesk Status
 
 ## Current
-Prompt 6 (web app on phone and PC, SPEC K1, K2): in progress.
+Prompt 6 (web app on phone and PC, SPEC K1, K2): built; waiting for the owner's laptop + phone checks.
 - [x] 6.1 API for the web: GET /sources/{chunk_id} through the permission filter (role matrix, canaries), /me example questions, Cache-Control: no-store on every API response
 - [x] 6.2 Typed API client (openapi-typescript + openapi-fetch), CSRF header, single-flight refresh (5 parallel 401s → 1 refresh; fixes the "two refreshes log you out" issue); CI checks the generated types
 - [x] 6.3 Auth pages (start, login, sign-up, forgot password, /verify-email#token, /reset-password#token: token read from the fragment, removed from the URL, never logged), app shell with role menu (Escalations/Approvals/Insights disabled), route guards
@@ -11,6 +11,11 @@ Prompt 6 (web app on phone and PC, SPEC K1, K2): in progress.
 - [x] 6.7 Demo data: 5 fictional PDFs in demo_docs/ (owner's choice), `python -m app.seed_demo` (checks, ingest, publish, v1 → replaced, example questions); publish logic moved to services/publishing.py; live run into the dev demo workspace: 5 published
 - [x] 6.8 K2: web manifest + icons (192, 512, maskable, apple-touch), no service worker, no-store on dev/preview servers; phone-first layout (sidebar from md), 44 px targets, 16 px inputs, safe areas
 - [x] 6.9 E2E: docker compose profile "e2e" (fake LLM/embedder, Mailpit, fresh seeded askdesk_e2e DB, Redis db 1); Playwright at 375×812 and 1280×800 in Chromium and WebKit: 32 passed; CI job only on pushes to main
+- [x] 6.10 Fix: the test FormData now accepts a form element (React submit raised an unhandled error that failed CI's web job while all tests passed)
+- [x] Live check (dev stack, real qwen2.5:3b): a guest asking "What time should I reach the exam hall?" got "45 minutes" citing Examination Rules 2026 (Revised), never the replaced v1
+- [x] Tests: 1101 API (Docker), 76 web unit (web container), 32 Playwright (e2e profile)
+- [x] CI green (run 49822431945): API, Web and E2E jobs passed; Playwright on the runner 32 passed (job 3.5 min)
+- [ ] HUMAN: open the app on the laptop and the phone, log in, ask, open a citation, upload + publish a PDF from the phone, install to the home screen
 
 ## Prompt 5 (search and AI answers): done.
 Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Groq gpt-oss-20b 10/10.
@@ -91,6 +96,9 @@ Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Gro
 - Private GitHub repo created: https://github.com/shaikazaz/askdesk
 
 ## Known issues
+- Phone testing over plain http needs WEB_BIND=0.0.0.0 and COOKIE_SECURE=false in .env (dev only; set them back afterwards). Android Chrome installs a real app only over HTTPS (or with the "insecure origins treated as secure" flag); full install comes with the HTTPS deploy (SPEC J1).
+- The source viewer shows the chunk text with the PDF's own line breaks.
+- The Playwright image (askdesk-playwright) uses about 4 GB of disk.
 - Client IP comes from the direct connection. Behind the Vite proxy (dev) and Caddy (prod) every visitor looks like one IP, so per-IP limits are shared. Fix with the trusted proxy header in SPEC J1, before going live.
 - Two refreshes at the same moment from two different TABS (each has its own single-flight lock) still count as reuse and log the user out. Within one tab this is fixed (6.2). A short grace period can be added if it happens in practice.
 - `users.failed_login_count` and `users.locked_until` are unused: the lockout lives in Redis so it also covers emails with no account.
@@ -122,4 +130,4 @@ Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Gro
 - Memory: qwen2.5:3b (8k context) + bge-m3 + Docker + VS Code briefly used up the 8 GB RAM during the run; it recovered when Ollama unloaded the idle models.
 
 ## Next
-- Prompt 6.
+- Owner: Prompt 6 human checks. Then Prompt 7.
