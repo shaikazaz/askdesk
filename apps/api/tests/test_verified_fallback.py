@@ -13,7 +13,7 @@ from app.services.verified import find_verified_answer
 from tests.ask_helpers import ask, last, names, use_llms
 from tests.auth_helpers import log_in, make_active_user
 from tests.factories import make_document, make_workspace
-from tests.search_helpers import EMBEDDER, add_verified, make_doc_with_chunks
+from tests.search_helpers import EMBEDDER, add_verified, make_doc_with_chunks, matching_off
 
 EXAM = "The DBMS end semester exam is on 12 November 2025 in hall B."
 Q = "When is the DBMS exam?"
@@ -33,6 +33,7 @@ def all_down(app):
 async def ws(db_session):
     workspace = await make_workspace(db_session)
     await make_doc_with_chunks(db_session, workspace, [EXAM])
+    await matching_off(db_session, workspace)  # test the E5/E6 path, not F3 matching
     return workspace
 
 
@@ -100,7 +101,7 @@ async def lookup(session, ws, role="member", question=Q, min_similarity=0.92):
 
 
 async def test_answer_with_a_staff_only_source_is_hidden_from_members(db_session, ws):
-    va = await add_verified(db_session, ws)
+    va = await add_verified(db_session, ws, source=None)
     staff_doc = await make_document(
         db_session, ws, status="published", visibility="staff", doc_date=DAY
     )
@@ -110,7 +111,7 @@ async def test_answer_with_a_staff_only_source_is_hidden_from_members(db_session
 
 
 async def test_answer_with_visible_sources_is_served(db_session, ws):
-    va = await add_verified(db_session, ws)
+    va = await add_verified(db_session, ws, source=None)
     await link(
         db_session, va, await make_document(db_session, ws, status="published", doc_date=DAY)
     )
@@ -118,9 +119,15 @@ async def test_answer_with_visible_sources_is_served(db_session, ws):
     assert match.id == va.id and match.similarity == pytest.approx(1.0)
 
 
-async def test_knowledge_gap_answer_without_sources_is_served(db_session, ws):
-    va = await add_verified(db_session, ws, is_knowledge_gap=True)
-    assert (await lookup(db_session, ws)).id == va.id
+async def test_a_knowledge_gap_is_never_served(db_session, ws):
+    # Changed in Prompt 7 (SPEC F2): a gap is a question the documents can't answer.
+    await add_verified(db_session, ws, is_knowledge_gap=True)
+    assert await lookup(db_session, ws) is None
+
+
+async def test_an_answer_with_no_source_left_is_not_served(db_session, ws):
+    await add_verified(db_session, ws, source=None)
+    assert await lookup(db_session, ws) is None
 
 
 async def test_only_close_questions_match(db_session, ws):

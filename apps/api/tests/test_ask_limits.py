@@ -11,7 +11,7 @@ from app.services.answer import DAILY_CAP_MESSAGE
 from tests.ask_helpers import ask, last, names, use_llm
 from tests.auth_helpers import log_in, make_active_user, make_guest
 from tests.factories import make_workspace
-from tests.search_helpers import add_verified, make_doc_with_chunks
+from tests.search_helpers import add_verified, make_doc_with_chunks, matching_off
 
 EXAM = "The DBMS end semester exam is on 12 November 2025 in hall B."
 ANSWER = "The DBMS exam is on 12 November 2025 [S1]."
@@ -26,6 +26,7 @@ def set_limits(app, **values):
 async def ws(db_session):
     workspace = await make_workspace(db_session)
     await make_doc_with_chunks(db_session, workspace, [EXAM])
+    await matching_off(db_session, workspace)  # test the E5/E6 path, not F3 matching
     return workspace
 
 
@@ -174,7 +175,7 @@ async def test_cap_reached_still_serves_verified_answers(app, db_client, db_sess
     done = last(events)
     assert done["answer_type"] == "verified"
     assert done["content"] == "Verified: 12 November, hall B."
-    assert done["verified"] == {"id": str(va.id), "question": Q}
+    assert (done["verified"]["id"], done["verified"]["question"]) == (str(va.id), Q)
     assert llm.calls == []
     saved = (
         await db_session.execute(select(Message).where(Message.verified_answer_id == va.id))

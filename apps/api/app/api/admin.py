@@ -1,4 +1,4 @@
-"""Admin endpoints: users, role changes and the audit log (SPEC A7, A9).
+"""Admin endpoints: users, role changes, the audit log and feature flags (SPEC A7, A9, F3).
 
 Every query is filtered by the admin's own workspace. A user or log row from another
 workspace is answered with 404, exactly like one that does not exist (SPEC A1).
@@ -14,9 +14,9 @@ from sqlalchemy import func, select
 
 from app.api.deps import AdminDep, SessionDep
 from app.core.errors import AppError
-from app.models import AuditLog, User, Workspace
+from app.models import AuditLog, FeatureFlag, User, Workspace
 from app.models.user import ROLES
-from app.services import audit
+from app.services import audit, flags
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -157,3 +157,57 @@ async def list_audit_logs(
         )
         for a in rows.scalars()
     ]
+
+
+class FlagOut(BaseModel):
+    key: str
+    enabled: bool
+    default: bool
+    description: str
+
+
+class FlagIn(BaseModel):
+    enabled: bool
+
+
+@router.get("/feature-flags", response_model=list[FlagOut])
+async def list_flags(current: AdminDep, session: SessionDep) -> list[FlagOut]:
+    """This workspace's feature flags (a flag never set has its default)."""
+    values = await flags.all_flags(session, current.workspace_id)
+    return [
+        FlagOut(key=key, enabled=values[key], default=default, description=text)
+        for key, (default, text) in flags.FLAGS.items()
+    ]
+
+
+@router.put("/feature-flags/{key}", response_model=FlagOut)
+async def set_flag(key: str, body: FlagIn, current: AdminDep, session: SessionDep) -> FlagOut:
+    """Turn a feature on or off for this workspace only (e.g. verified_matching, F3)."""
+    if key not in flags.FLAGS:
+        raise AppError(404, "not_found", "Unknown feature flag.")
+    row = (
+        await session.execute(
+            select(FeatureFlag)
+            .where(FeatureFlag.workspace_id == current.workspace_id, FeatureFlag.key == key)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    old = await flags.is_enabled(session, current.workspace_id, key)
+    if row is None:
+        row = FeatureFlag(workspace_id=current.workspace_id, key=key, enabled=body.enabled)
+        session.add(row)
+    else:
+        row.enabled = body.enabled
+    if old != body.enabled:
+        audit.record(
+            session,
+            workspace_id=current.workspace_id,
+            actor_user_id=current.user.id,
+            action="feature_flag",
+            target_type="workspace",
+            target_id=current.workspace_id,
+            details={"key": key, "from": old, "to": body.enabled},
+        )
+    await session.commit()
+    default, text = flags.FLAGS[key]
+    return FlagOut(key=key, enabled=body.enabled, default=default, description=text)

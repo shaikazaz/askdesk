@@ -5,7 +5,14 @@ import datetime as dt
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ingest.chunking import build_header, count_tokens
-from app.models import Chunk, Document, VerifiedAnswer, Workspace
+from app.models import (
+    Chunk,
+    Document,
+    FeatureFlag,
+    VerifiedAnswer,
+    VerifiedAnswerSource,
+    Workspace,
+)
 from app.providers.fakes import FakeEmbedder
 from tests.factories import make_document
 
@@ -74,8 +81,16 @@ VERIFIED_Q = "When is the DBMS exam?"
 
 
 async def add_verified(
-    session, ws, question=VERIFIED_Q, answer="Verified: 12 November, hall B.", **kw
+    session,
+    ws,
+    question=VERIFIED_Q,
+    answer="Verified: 12 November, hall B.",
+    *,
+    source: Document | bool | None = True,
+    **kw,
 ):
+    """An approved verified answer. source=True links a new published document (an answer
+    needs at least one visible source to be served); pass a Document, or None for none."""
     va = VerifiedAnswer(
         workspace_id=ws.id,
         question=question,
@@ -86,4 +101,22 @@ async def add_verified(
     )
     session.add(va)
     await session.flush()
+    if source is True:
+        source = await make_document(
+            session, ws, title="Exam timetable", status="published", doc_date=DAY
+        )
+    if isinstance(source, Document):
+        session.add(
+            VerifiedAnswerSource(
+                workspace_id=ws.id, verified_answer_id=va.id, document_id=source.id
+            )
+        )
+        await session.flush()
     return va
+
+
+async def matching_off(session, ws) -> None:
+    """Turn off verified answers before search (SPEC F3) in this workspace, so a test reaches
+    the daily-cap (E5) or outage (E6) path that serves verified answers on its own."""
+    session.add(FeatureFlag(workspace_id=ws.id, key="verified_matching", enabled=False))
+    await session.flush()

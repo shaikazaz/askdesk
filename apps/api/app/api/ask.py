@@ -25,6 +25,7 @@ from app.core.security import utcnow
 from app.models import Conversation, Message
 from app.providers.base import Embedder, EmbeddingError
 from app.providers.chain import LLMChain
+from app.services import flags
 from app.services.answer import AskContext, Event, answer_events
 from app.services.ask_limits import WorkspaceQuota, check_ask_limits
 from app.services.permissions import Viewer
@@ -63,6 +64,10 @@ class AskIn(BaseModel):
     )
     preview_drafts: bool = Field(
         default=False, description="Staff only: also search draft documents (SPEC B6)."
+    )
+    skip_verified: bool = Field(
+        default=False,
+        description='"Not my question": skip the verified answer, use normal search (SPEC F3).',
     )
 
 
@@ -161,6 +166,10 @@ async def ask(
         preview_drafts=body.preview_drafts,
         verified_only=verified_only,
         on_llm_use=quota.consume,
+        verified_matching=await flags.is_enabled(
+            session, current.workspace_id, flags.VERIFIED_MATCHING
+        ),
+        skip_verified=body.skip_verified,
     )
 
     async def stream() -> AsyncIterator[str]:

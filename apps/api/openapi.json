@@ -523,6 +523,85 @@
         }
       }
     },
+    "/admin/feature-flags": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List Flags",
+        "description": "This workspace's feature flags (a flag never set has its default).",
+        "operationId": "list_flags_admin_feature_flags_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/FlagOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Flags Admin Feature Flags Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/feature-flags/{key}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Set Flag",
+        "description": "Turn a feature on or off for this workspace only (e.g. verified_matching, F3).",
+        "operationId": "set_flag_admin_feature_flags__key__put",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlagIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/documents": {
       "post": {
         "tags": [
@@ -2072,6 +2151,12 @@
             "title": "Preview Drafts",
             "description": "Staff only: also search draft documents (SPEC B6).",
             "default": false
+          },
+          "skip_verified": {
+            "type": "boolean",
+            "title": "Skip Verified",
+            "description": "\"Not my question\": skip the verified answer, use normal search (SPEC F3).",
+            "default": false
           }
         },
         "type": "object",
@@ -2663,6 +2748,47 @@
         ],
         "title": "EscalationOut",
         "description": "What the student sees: no staff names or emails."
+      },
+      "FlagIn": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "FlagIn"
+      },
+      "FlagOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "default": {
+            "type": "boolean",
+            "title": "Default"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "enabled",
+          "default",
+          "description"
+        ],
+        "title": "FlagOut"
       },
       "HTTPValidationError": {
         "properties": {

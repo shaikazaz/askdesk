@@ -1,0 +1,145 @@
+{
+  "about": "SPEC F3 tuning pairs. near_miss: a verified answer to `verified` must NOT be served for `asked`. same: it must be. reworded: either is fine (normal search answers it). Topics come from the owner's pilot documents; no personal data. bge_m3 = cosine similarity measured with bge-m3 through Ollama by scripts/tune_verified_match.py --write.",
+  "pairs": [
+    {
+      "kind": "near_miss",
+      "verified": "When is the DBMS exam?",
+      "asked": "When is the DBMS lab exam?",
+      "source": "SPEC F3",
+      "bge_m3": 0.9398
+    },
+    {
+      "kind": "near_miss",
+      "verified": "When does the mid-term exam start?",
+      "asked": "When does the end-semester exam start?",
+      "source": "Academic Calendar AY 2026-27",
+      "bge_m3": 0.8548
+    },
+    {
+      "kind": "near_miss",
+      "verified": "What are the holidays in 2026?",
+      "asked": "What are the holidays in 2027?",
+      "source": "List of Holidays 2026 / 2027",
+      "bge_m3": 0.8368
+    },
+    {
+      "kind": "near_miss",
+      "verified": "Is the university closed on 3 November due to the cyclone?",
+      "asked": "Is the university closed on 4 November due to the cyclone?",
+      "source": "Circulars 07 and 08 (Cyclone Murasu)",
+      "bge_m3": 0.9456
+    },
+    {
+      "kind": "near_miss",
+      "verified": "How much seed grant can a UG student get?",
+      "asked": "How much seed grant can a PG student get?",
+      "source": "Seed Grant Assistance Policy (UG-PG)",
+      "bge_m3": 0.8497
+    },
+    {
+      "kind": "near_miss",
+      "verified": "When does the odd semester start in AY 2025-26?",
+      "asked": "When does the odd semester start in AY 2026-27?",
+      "source": "Academic Calendar AY 2025-26 / 2026-27",
+      "bge_m3": 0.9416
+    },
+    {
+      "kind": "near_miss",
+      "verified": "What is the minimum attendance needed to write the exam?",
+      "asked": "What is the minimum attendance needed for on-duty leave?",
+      "source": "Student Attendance Policy / On-Duty Policy",
+      "bge_m3": 0.7619
+    },
+    {
+      "kind": "near_miss",
+      "verified": "When are the odd semester end exams?",
+      "asked": "When are the even semester end exams?",
+      "source": "Circular 13 - Postponement of End Semester Exams (Odd Sem)",
+      "bge_m3": 0.8396
+    },
+    {
+      "kind": "near_miss",
+      "verified": "Is 10 October a working day?",
+      "asked": "Is 31 October a working day?",
+      "source": "Circulars 04 and 05",
+      "bge_m3": 0.8216
+    },
+    {
+      "kind": "near_miss",
+      "verified": "When is the 6th convocation ceremony?",
+      "asked": "When is the 5th convocation ceremony?",
+      "source": "Notification 51 - 6th Convocation Ceremony",
+      "bge_m3": 0.846
+    },
+    {
+      "kind": "near_miss",
+      "verified": "What is the MOOC registration deadline?",
+      "asked": "What is the MOOC exam deadline?",
+      "source": "MOOC Timelines",
+      "bge_m3": 0.8958
+    },
+    {
+      "kind": "near_miss",
+      "verified": "When is the BTech Maths and Computing admission?",
+      "asked": "When is the MTech Maths and Computing admission?",
+      "source": "Notification 63",
+      "bge_m3": 0.8919
+    },
+    {
+      "kind": "same",
+      "verified": "When is the DBMS exam?",
+      "asked": "when is the DBMS exam",
+      "source": "case and punctuation",
+      "bge_m3": 0.9898
+    },
+    {
+      "kind": "same",
+      "verified": "When is the DBMS exam?",
+      "asked": "What is the date of the DBMS exam?",
+      "source": "paraphrase",
+      "bge_m3": 0.9825
+    },
+    {
+      "kind": "reworded",
+      "verified": "What are the holidays in 2026?",
+      "asked": "List of holidays in 2026",
+      "source": "a different sentence: may go either way",
+      "bge_m3": 0.8554
+    },
+    {
+      "kind": "same",
+      "verified": "Is the university closed on 3 November due to the cyclone?",
+      "asked": "Is the university closed on 3 November because of the cyclone?",
+      "source": "paraphrase",
+      "bge_m3": 0.9988
+    },
+    {
+      "kind": "same",
+      "verified": "What is the minimum attendance needed to write the exam?",
+      "asked": "What is the minimum attendance required to write the exam?",
+      "source": "paraphrase",
+      "bge_m3": 0.9986
+    },
+    {
+      "kind": "same",
+      "verified": "When does the mid-term exam start?",
+      "asked": "When do the mid-term exams start?",
+      "source": "plural",
+      "bge_m3": 0.9903
+    },
+    {
+      "kind": "same",
+      "verified": "How much seed grant can a UG student get?",
+      "asked": "How much seed grant does a UG student get?",
+      "source": "paraphrase",
+      "bge_m3": 0.992
+    },
+    {
+      "kind": "same",
+      "verified": "When is the 6th convocation ceremony?",
+      "asked": "When is the sixth convocation ceremony?",
+      "source": "number in words",
+      "bge_m3": 0.992
+    }
+  ]
+}

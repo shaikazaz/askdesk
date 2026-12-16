@@ -77,6 +77,8 @@ MATRIX: dict[tuple[str, str], Row] = {
     ("GET", "/admin/users"): Row(ADMIN_ONLY),
     ("PATCH", "/admin/users/{user_id}"): Row(ADMIN_ONLY, lambda w: {"role": "staff"}),
     ("GET", "/admin/audit-logs"): Row(ADMIN_ONLY),
+    ("GET", "/admin/feature-flags"): Row(ADMIN_ONLY),
+    ("PUT", "/admin/feature-flags/{key}"): Row(ADMIN_ONLY, lambda w: {"enabled": False}),
     # Documents (SPEC B1-B7): staff and admins only.
     ("POST", "/documents"): Row(staff_only(201), files=pdf_upload),
     ("GET", "/documents"): Row(staff_only(200)),
@@ -234,6 +236,7 @@ async def test_role_gets_expected_status(
         chunk_id=world["chunk"].id,
         escalation_id=world["escalation"].id,
         answer_id=world["proposal"].id,
+        key="verified_matching",
     )
     response = await db_client.request(
         method,

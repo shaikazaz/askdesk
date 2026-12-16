@@ -91,8 +91,11 @@ class Settings(BaseSettings):
     MEMBER_ASK_PER_DAY: int = 100
     GUEST_ASK_PER_MINUTE: int = 5  # per IP
     GUEST_ASK_PER_DAY: int = 30  # per IP
-    # Verified answers served when the LLM can't be used (daily cap, outage: SPEC E5, E6).
-    VERIFIED_MATCH_MIN_SIMILARITY: float = Field(default=0.92, ge=0, le=1)
+    # Verified answers (SPEC F3, E5, E6): served for a near-identical question only.
+    # Tuned with bge-m3 on 20 pairs (tests/data/verified_match_pairs.json): near-miss pairs
+    # ("DBMS exam" / "DBMS lab exam", "3 Nov" / "4 Nov") reach 0.946, near-identical
+    # rewordings start at 0.982. A number check runs as well (docs/DECISIONS.md D11).
+    VERIFIED_MATCH_MIN_SIMILARITY: float = Field(default=0.965, ge=0, le=1)
     # "Ask a coordinator" per user per day (SPEC F1): staff time is the scarce resource.
     ESCALATIONS_PER_DAY: int = 10
 

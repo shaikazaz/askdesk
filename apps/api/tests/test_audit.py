@@ -33,6 +33,7 @@ def test_spec_actions_are_all_allowed():  # A9 + F2
         "edit",
         "archive",
         "knowledge_gap",
+        "feature_flag",
     }
 
 

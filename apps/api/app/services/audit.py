@@ -27,6 +27,7 @@ AUDIT_ACTIONS = (
     "edit",
     "archive",
     "knowledge_gap",
+    "feature_flag",  # SPEC F3: verified matching on/off per workspace
 )
 
 

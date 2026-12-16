@@ -1,5 +1,8 @@
-"""Answer one question as a stream of events (SPEC D2-D4, E1-E6).
+"""Answer one question as a stream of events (SPEC D2-D4, E1-E6, F3).
 
+Verified answers first (F3): if the workspace's "verified_matching" flag is on and the
+question is near-identical to an approved verified answer's question, that answer is served
+without search or LLM. "Not my question" asks again with skip_verified.
 Daily cap reached (E5): no LLM call; a close approved verified answer or a clear message.
 All providers failed (E6): a close approved verified answer or a friendly message.
 
@@ -84,6 +87,9 @@ class AskContext:
     started: float = field(default_factory=time.perf_counter)
     # Called once, right before the first LLM call of this question (daily cap, E5).
     on_llm_use: Any = None
+    # SPEC F3: the workspace flag, and "Not my question" (skip the verified answer).
+    verified_matching: bool = False
+    skip_verified: bool = False
     # What search found for this question, saved with the answer (SPEC F1 escalations).
     sources_tried: list[dict] = field(default_factory=list)
 
@@ -100,6 +106,7 @@ class Outcome:
     completion_tokens: int | None = None
     verified_answer_id: uuid.UUID | None = None
     verified_question: str | None = None
+    verified_sources: list[dict] = field(default_factory=list)
     error_code: str | None = None
     # Sentences removed by the grounding check (no citation / a number not in its sources).
     checks: dict | None = None
@@ -177,6 +184,7 @@ async def _finish(ctx: AskContext, outcome: Outcome) -> Event:
         data["verified"] = {
             "id": str(outcome.verified_answer_id),
             "question": outcome.verified_question,
+            "sources": outcome.verified_sources,
         }
     if outcome.answer_type == "error":
         return Event("error", {**data, "code": outcome.error_code, "message": outcome.content})
@@ -192,22 +200,27 @@ async def _embed(ctx: AskContext, text: str) -> list[float] | None:
         return None
 
 
-async def _verified(ctx: AskContext, vector: list[float] | None) -> list[Event] | None:
-    """Events serving an approved verified answer, or None if no close match (E5, E6)."""
+async def _verified(
+    ctx: AskContext, question: str, vector: list[float] | None, *, reason: str
+) -> list[Event] | None:
+    """Events serving an approved verified answer, or None if no near-identical question
+    (F3, E5, E6)."""
     match = await find_verified_answer(
         ctx.session,
         ctx.viewer,
         vector,
         min_similarity=ctx.settings.VERIFIED_MATCH_MIN_SIMILARITY,
+        asked=question,
     )
     if match is None:
         return None
-    log.info("verified_answer_served", similarity=round(match.similarity, 3))
+    log.info("verified_answer_served", similarity=round(match.similarity, 3), reason=reason)
     outcome = Outcome(
         "verified",
         match.answer,
         verified_answer_id=match.id,
         verified_question=match.question,
+        verified_sources=match.sources,
     )
     return [Event("token", {"text": match.answer}), await _finish(ctx, outcome)]
 
@@ -258,9 +271,21 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     )
     vector = await _embed(ctx, standalone)
 
+    # F3: a near-identical approved verified answer comes before normal search
+    if ctx.verified_matching and not ctx.skip_verified:
+        events = await _verified(ctx, standalone, vector, reason="match")
+        if events is not None:
+            for event in events:
+                yield event
+            return
+
     # E5: daily workspace cap reached -> verified answers only, no LLM call
     if ctx.verified_only:
-        events = await _verified(ctx, vector)
+        events = (
+            None
+            if ctx.skip_verified
+            else await _verified(ctx, standalone, vector, reason="daily_cap")
+        )
         if events is None:
             outcome = Outcome("error", DAILY_CAP_MESSAGE, error_code="daily_cap")
             events = [await _finish(ctx, outcome)]
@@ -336,7 +361,9 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         # E6: retries and fallback are done -> a verified answer if one matches, else a
         # friendly message.
         log.warning("all_llm_providers_failed", error=str(exc)[:300])
-        events = await _verified(ctx, vector)
+        events = (
+            None if ctx.skip_verified else await _verified(ctx, standalone, vector, reason="outage")
+        )
         if events is None:
             outcome = Outcome("error", LLM_DOWN_MESSAGE, error_code="llm_unavailable")
             events = [await _finish(ctx, outcome)]
