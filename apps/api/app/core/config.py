@@ -85,6 +85,17 @@ class Settings(BaseSettings):
     LOCKOUT_FAILURES: int = 10
     LOCKOUT_MINUTES: int = 15
     GUEST_SESSIONS_PER_IP_PER_HOUR: int = 5
+
+    # Documents and ingestion (SPEC B1, C1, C3, C5)
+    STORAGE_DIR: str = "/data/uploads"  # files on the server disk (DECISIONS: no cloud storage)
+    UPLOAD_MAX_MB: int = 20
+    UPLOAD_MAX_PAGES: int = 300
+    CHUNK_TOKENS: int = 400
+    CHUNK_OVERLAP_TOKENS: int = 60
+    EMBED_BATCH_SIZE: int = 16  # small batches keep Ollama's memory use low on 8 GB RAM
+    EMBED_TIMEOUT_SECONDS: float = 120
+    INGEST_SOFT_TIME_LIMIT_SECONDS: int = 300
+    INGEST_MAX_RETRIES: int = 3
     SENTRY_DSN: str = ""
 
     @field_validator("LLM_PROVIDERS", mode="before")

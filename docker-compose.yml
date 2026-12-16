@@ -51,12 +51,18 @@ services:
       SMTP_PORT: "1025"
       OLLAMA_BASE_URL: http://host.docker.internal:11434
       WATCHFILES_FORCE_POLLING: "true"
+      # Uploaded files: one named volume shared by the api (writes) and the worker (reads).
+      STORAGE_DIR: /data/uploads
+      # Public test files (tests/fixtures at the repo root), used by the API tests.
+      FIXTURES_DIR: /fixtures
     command: >-
       sh -c "alembic upgrade head &&
       uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --no-access-log
       --reload --reload-dir app --reload-dir migrations"
     volumes:
       - ./apps/api:/app
+      - uploads:/data/uploads
+      - ./tests/fixtures:/fixtures:ro
     ports:
       - "127.0.0.1:8000:8000"
     extra_hosts:
@@ -80,6 +86,7 @@ services:
       app
     volumes:
       - ./apps/api:/app
+      - uploads:/data/uploads
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -118,3 +125,4 @@ services:
 
 volumes:
   pgdata:
+  uploads:
