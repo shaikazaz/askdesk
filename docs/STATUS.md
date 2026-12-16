@@ -1,19 +1,22 @@
 # AskDesk Status
 
 ## Current
-Prompt 8A (smart search, SPEC D5-D13): in progress.
-- [x] 8A.0 Eval sets written by Claude: evals/dev_questions.jsonl (68, demo) and private/eval/pilot_questions.jsonl (96, real documents; never committed), 12 categories incl. the owner's 3 university-name failures. Runner `python -m app.evals.run` (retrieval: hit@5, MRR, blocked; answers through Groq with rule grading) + `app.evals.compare`. Baseline saved (evals/reports/, private/eval/reports/).
-- [x] 8A.1 D5 keyword OR fallback (half the words, Hinglish filler dropped, gate only): pilot blocked 9 → 3, ranking unchanged
-- [x] 8A.2 D7 typo matching (pg_trgm vocabulary of member-visible words, migration 0005, `python -m app.rebuild_vocabulary`): pilot blocked 3 → 1, ranking unchanged
+Prompt 8A (smart search, SPEC D5-D13): built, measured and tested; waiting for the owner's 10-answer spot-check.
+- [x] 8A.0 Eval sets written by Claude: evals/dev_questions.jsonl (68, demo) and private/eval/pilot_questions.jsonl (96, real documents; never committed), 12 categories incl. the owner's 3 university-name failures. `python -m app.evals.run` (retrieval: hit@5, MRR, blocked; answers through Groq, graded by rules) + `app.evals.compare`. Baseline saved first.
+- [x] 8A.1 D5 keyword OR fallback (half the words, Hinglish filler dropped, opens the gate only): pilot blocked 9 → 3, ranking unchanged
+- [x] 8A.2 D7 typo matching (pg_trgm vocabulary of member-visible words, migration 0005): pilot blocked 3 → 1
 - [x] 8A.3 D8 glossary (migration 0006, /glossary API + phone-first screen, starter list `python -m app.seed_glossary`): pilot blocked 1 → 0, demo 7 → 4
-- [x] 8A.4 D10 relative dates (resolved before search, date search, answer-v3 notes, grounding trusts computed dates): pilot hit@5 90.1 → 93.8, relative_date 62.5 → 100
-- [x] 8A.5 D9 table rows as chunks + OCR holiday-list fix + per-document ranking rule + admin reprocess-in-place (audited); dev data re-ingested (pilot 822 chunks, 611 rows): pilot hit@5 93.8 → 95.1, MRR 0.804 → 0.829
-- [x] 8A.6 D13 document catalog for list questions (citable source, answer-v4 rule 9; web shows its text): pilot list answers 3/5 → 5/5
-- [x] 8A.7 D9+ small-to-big: row chunks are replaced by the chunk around them ("list all holidays" lost rows)
-- [x] 8A.8 D6 query rewrite built (Groq qwen3.8-27b else Ollama, cached in evals), measured in 9 variants, OFF by default: no variant beat "no rewrite" (pilot 95.1 / 0.831)
-- [x] 8A.9 D11 language note (Hinglish/Hindi/Telugu) and D12 clarifying question + closest documents (migration 0007 answer_type 'clarify'; web: badge, Closest documents list) (numbers: final answer run)
-- [ ] threshold re-tune · final answer run (answer-v4)
-- [ ] HUMAN: before/after table + 10-answer spot-check
+- [x] 8A.4 D10 relative dates (date search, answer-v3 notes, grounding trusts computed dates): pilot hit@5 90.1 → 93.8, relative_date 62.5 → 100
+- [x] 8A.5 D9 table rows as chunks + OCR holiday-list fix + per-document ranking rule + admin reprocess-in-place (audited); dev data re-ingested (pilot 822 chunks): hit@5 → 95.1, MRR → 0.829
+- [x] 8A.6 D13 document catalog for list questions (answer-v4 rule 9): pilot list answers 3/5 → 5/5
+- [x] 8A.7 D9+ small-to-big (a row hit gives the model its full table chunk)
+- [x] 8A.8 D6 query rewrite: built (Groq qwen3.8-27b else Ollama), 9 variants measured, OFF by default (no variant beat "no rewrite")
+- [x] 8A.9 D11 language notes; D12 clarifying question + closest documents (migration 0007; web badge + list)
+- [x] 8A.10 Gate re-tuned 0.45 / 0.35 (blocked 4 → 1 of 138 answerable, off-topic 2/2 still stopped); LLM rerank tried (pilot hit@5 95.1 → 91.4): rejected; chunk summaries skipped (owner); answer-v4 is the default
+- [x] Final eval: pilot hit@5 90.1 → 95.1, MRR 0.769 → 0.831, blocked 9 → 0; dev blocked 10 → 1; answers dev 69.4% → 83.3%, pilot 63.9% → 97.2% (different model, see DECISIONS FINAL)
+- [x] Tests: 1530 API (Docker; canaries 47 passed, 0 leaks), 97 web unit (web container), Playwright: 39 of 44 passed in the full run; the 5 failures (4 = a bug in the new glossary test, 1 WebKit upload under load) passed on re-run (8/8) after the test fix
+- [ ] HUMAN: 10-answer spot-check against the PDFs (list in the Prompt 8A report)
+- [ ] Re-run the pilot answer eval with gpt-oss-20b when its daily tokens are back (like-for-like with the baseline)
 
 ## Prompt 7
 Prompt 7 (escalations and verified answers, SPEC F1-F4 + K1 screens): built and tested; the manual loop was not done by hand (covered by Playwright, 40 passed).
@@ -128,6 +131,11 @@ Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Gro
 - Private GitHub repo created: https://github.com/shaikazaz/askdesk
 
 ## Known issues
+- Groq free tier: 100 requests AND 200,000 tokens per day per model (gpt-oss-20b, gpt-oss-120b, qwen3.8-27b are separate). One answer uses ~5,000 tokens, so about 40 answers a day per model. The Prompt 8A experiments used up gpt-oss-20b for 2026-12-16; a production workspace needs a plan for this (several models in LLM_PROVIDERS order, or Ollama fallback).
+- 12 of 22 pilot documents are still drafts: members don't see them. The pilot eval runs in the staff view with drafts. Publish the drafts (with doc dates and personal-data checks) so students get these answers.
+- The 2027 holiday list PDF prints Deepavali as 29-09-2027 (Friday); AskDesk repeats the document. Check the source.
+- D6 query rewrite and the LLM rerank are built but off (measured); see DECISIONS.
+- Reprocessing a published document replaces its chunk ids; citations in older answers then open as "not found".
 - DEFERRED HUMAN CHECKS (Prompt 6 → Prompt 10): the phone checks were not done on the laptop's network (shared hostel Wi-Fi). Do them on the HTTPS domain: open on a phone, log in, ask, open a citation, upload + publish a PDF from the phone, install to the home screen (iPhone Safari and Android Chrome). Playwright already covers the phone size (375×812) in Chromium and WebKit, but not a real device.
 - Phone testing over plain http on the laptop would need WEB_BIND=0.0.0.0 and COOKIE_SECURE=false in .env and an open port; not used (see the deferred checks above). Android Chrome installs a real app only over HTTPS.
 - The source viewer shows the chunk text with the PDF's own line breaks.
@@ -149,13 +157,13 @@ Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Gro
 - OCR: superscripts are lost ("6th" becomes "6").
 - OCR text can have small errors; `chunks.is_ocr` marks it, and the answer prompt labels such sources "(scanned text, may contain small errors)" (Prompt 5).
 - Ollama's OpenAI endpoint silently cuts prompts longer than its context window (2,050 tokens used by default here). Set the Windows environment variable OLLAMA_CONTEXT_LENGTH=8192 and restart Ollama. The API logs `llm_prompt_truncated` when it happens.
-- Keyword search uses websearch_to_tsquery as the spec says: every word must match, so natural questions rarely get keyword hits (4 of 18 in the live check). Vector search carries most questions.
+- Keyword search needs every word; since Prompt 8A an OR fallback (half the words) opens the weak-search gate (SPEC D5).
 - If the browser disconnects in the middle of an answer, the question is saved but the answer is not.
 - Verified-answer matching (F3) is tuned on 20 pairs (bge-m3, threshold 0.965 + same numbers). Re-check it with the eval set's near_miss rows (SPEC H1, Prompt 8).
 - The e2e escalates through the header button, not a not-found answer (with the fake embedder a "not found" depends on hash collisions). The not-found path is covered by API and web unit tests.
 - Escalation emails contain the coordinator's answer text (the student's own question and reply). Gmail SMTP will carry it in production (J3).
 - No real revised version of a pilot document is on disk, so the manual needs_review check uses "unpublish"; "replace" is covered by Playwright and API tests.
-- The weak-search threshold (0.50) was tuned on 18 questions; re-check it with the eval set (SPEC H).
+- The weak-search threshold was re-tuned on 164 eval questions in Prompt 8A (0.45 / 0.35).
 - OCR read superscript ordinals as junk (`02"4 December`); fixed for new uploads (5.11). Other stored scans had no such misreads.
 - qwen2.5:3b fails the Q4 version test (cites Circular 13 or last year's calendar for "02 December 2026"); the grounding check turns it into "not found". The 2-per-document cap and 4 prompt variants did not change that. Groq gpt-oss-20b passes. Local Ollama is for development; the server answers through Groq (SPEC J2).
 - An uncited list followed by a blank line and a separately cited sentence is dropped (the cover works only inside a paragraph). Seen once on Groq (Q7), not in the final run.
