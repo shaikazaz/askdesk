@@ -298,5 +298,29 @@
 1. *Why lock the whole version group, not just the document being published?* Two staff could publish v2 and v3 at the same moment. Each would see v1 as the published one, and both would try to replace it. Locking the group makes the second request wait and then see the real state.
 2. *Why mark verified answers `needs_review` instead of deleting them?* The answer may still be right. A person should decide, and until then it is not served as verified.
 
-## P4 C6: OCR and table parsing
-**Status:** pending the owner's samples. `private/samples` was empty when Prompt 4 ran. `scripts/inspect_samples.py` counts pages with no selectable text and tables per file, and never prints document text. The decision (add OCR / table parsing, or mark C6 SKIPPED) is made after running it on the samples.
+## P4 C6: OCR and table parsing — decided: needed (22 samples: 62 of 106 PDF pages had no text, 10 files fully scanned, 10 files with tables)
+
+## P4.8 Fixes after the human check (SPEC B7)
+**A. Phone false positives.** Root cause: the pattern `(?:[\s-]?\d){9}` allowed a space before every digit, so a calendar row like "Mon 6 13 20 27 3 10 17" became a "phone number". Fix: only 10 digits starting 6–9, optional `+91`, and at most one space or hyphen after `+91` and one in the middle (`98765 43210`). Tests: the calendar rows from the samples, `987 654 3210`, `98 76 54 32 10` are not phones; 8 real formats still are.
+**B. Label after confirmation.** `docs_client` showed "[personal data found]" even after a staff confirmation because it only checked the findings. It now shows "[personal data confirmed]" when `personal_data_confirmed_at` is set.
+**Interview Q:** *Why not also reject a phone followed by more digit groups?* We tried it: it also missed real numbers written in a list. For personal data a missed number is worse than a false alarm (a person confirms false alarms in seconds).
+
+## P4.9 Table parsing (SPEC C6)
+**How it works:** pdfplumber `find_tables()` finds ruled tables. Only tables with 2+ rows and 2+ columns count (a box around a paragraph is not a table). Each row becomes one block: `"Date: 15 Aug 2025, Day: Friday, Event: Independence Day holiday"`. The header is the first row with 2+ different values; title rows above it stay plain text; a repeated header is skipped; empty cells are left out. A `None` in the first column means a merged cell, so the value from above is copied ("Month: August" on every August row). Characters inside a table's box are filtered out of the normal text, so nothing appears twice. Rows and lines are put back in reading order by their position on the page. DOCX tables use the same function.
+**Why:** a row like "15 Aug | Friday | Independence Day" means little on its own. With the headers, both the keyword and the vector search can match "When is the Independence Day holiday?", and each row is a whole fact that the chunker never splits.
+**Files:** `app/ingest/parsing.py` (`table_rows_to_text`, `_page_tables`, `_outside`).
+**Tests:** `test_tables.py` (10), plus keyword search on a calendar row in `test_ingest.py`.
+**Interview Qs:**
+1. *Why one block per row?* The chunker never cuts inside a block, so a row is never split from its own values.
+2. *Why fill only the first column from above?* A `None` in column 1 can only be a vertical merge (nothing is to its left). In other columns it could be a horizontal merge, and copying from above would be wrong.
+
+## P4.10 OCR for scanned pages (SPEC C6)
+**How it works:** a PDF page with no selectable text and no table goes to `TesseractOcr`. The page is rendered by pdfplumber (pypdfium2) to a grayscale image at 300 DPI (less for pages larger than about A3, so an image stays under 40 megapixels), sent to the `tesseract` program through stdin (`-l eng`, one thread), and freed before the next page. Lines with fewer than 2 letters or digits are OCR noise and dropped; short ALL-CAPS lines count as headings. A page that fails (crash, 60-second timeout, missing program) is skipped with a log line; the rest of the document still works. Chunks from OCR pages get `chunks.is_ocr = true` (migration 0002); a chunk never mixes OCR and normal text, so later the answer step can say "this text was read from a scan and may contain small errors".
+- Also fixed: the parser caught every exception as "could not be read", which would have hidden Celery's 5-minute soft time limit. `SoftTimeLimitExceeded` is now re-raised.
+- `python -m app.reprocess --workspace cse --status failed --wait` puts a workspace's failed (or draft) documents back to processing and queues them, like pressing Reprocess on each.
+**Result on the samples:** all 10 scanned documents (60 pages) reached draft; the 41-page Code of Conduct took 81 s (5-minute limit), one-page circulars about 2 s. Worker memory stayed about 220 MB of 512 MB.
+**Files:** `app/ingest/ocr.py` (`TesseractOcr`, `make_ocr`), `app/ingest/parsing.py` (`_read_page`, `_ocr_lines`), `app/reprocess.py`, `Dockerfile` and CI (install `tesseract-ocr`).
+**Tests:** `test_ocr.py` (19, real Tesseract on generated scans: only empty pages are OCR'd, mixed PDFs, blank scan, failing page skipped, time limit not swallowed, DPI cap, one thread), OCR end to end in `test_ingest.py`, `test_reprocess.py` (3).
+**Interview Qs:**
+1. *Why OCR only pages with no text instead of every page?* OCR is slow and makes small mistakes. Real text from the PDF is exact and free, so OCR is only the fallback.
+2. *Why store an `is_ocr` flag per chunk?* Answers built from OCR text can then warn the student, and staff can find and check OCR text before publishing.

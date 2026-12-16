@@ -1,7 +1,7 @@
 # AskDesk Status
 
 ## Current
-Prompt 4 (documents and ingestion, SPEC B1–B7, C1–C6): code done, waiting for HUMAN checks.
+Prompt 4 (documents and ingestion, SPEC B1–B7, C1–C6): done. Human checks passed (2026-12-16); C6 added.
 - [x] 4.1 Disk storage + upload checks: magic bytes, 20 MB, 300 pages, SHA-256 duplicates, random key (B1)
 - [x] 4.2 Parsing (pdfplumber per page, python-docx by section), chunker 400/60, header "Title · date · Section" (C2–C4)
 - [x] 4.3 Personal-data warning, masked; blocks publishing until staff confirm (B7)
@@ -11,9 +11,14 @@ Prompt 4 (documents and ingestion, SPEC B1–B7, C1–C6): code done, waiting fo
 - [x] 4.7 Publish/replace (group lock, one transaction, verified answers → needs_review), unpublish, delete, audit; permission filter + staff draft preview (B5, B6, A9, D1)
 - [x] Live check with public fixtures: upload → Celery → Ollama → draft → publish → new version → v1 "replaced" (test account removed)
 - [x] 594 API tests pass in Docker; web 5 tests pass in the web container
-- [ ] C6: waiting for sample files in private/samples (folder was empty)
-- [ ] HUMAN: upload own samples → draft → publish one → replace it → "replaced"
 - [x] CI green after push (run 49735257318: API and Web jobs passed)
+- [x] HUMAN: 22 samples uploaded; 12 text PDFs → draft; Academic Calendar 2025-26 v1 replaced, v2 published
+- [x] C6 decision (owner): needed. 62 of 106 PDF pages had no text (10 files fully scanned), 10 files with tables
+- [x] 4.8 Fix B7 phone false positives on calendar rows; "[personal data confirmed]" label in docs_client
+- [x] 4.9 Table rows as "Header: value" text (PDF and DOCX) (C6)
+- [x] 4.10 OCR with Tesseract for pages with no text, chunks.is_ocr (migration 0002); `python -m app.reprocess` (C6, C1)
+- [x] Reprocessed the 10 scans: 10/10 reached draft (41-page Code of Conduct: 81 s; worker ~220 MB)
+- [x] 641 API tests pass in Docker
 
 ## Prompt 3 (accounts and access, SPEC A1–A9): done. Human checks passed (2026-12-16).
 - [x] 3.1 Seed command (`python -m app.seed`): pilot workspace + admin + public demo workspace (A1)
@@ -55,5 +60,8 @@ Prompt 4 (documents and ingestion, SPEC B1–B7, C1–C6): code done, waiting fo
 - Token counts are an estimate (words + punctuation), not bge-m3's tokenizer. PDF heading detection is a heuristic (bigger or short bold lines).
 - `scripts/docs_client.py` logs in once per command, so more than 5 commands a minute hit the login rate limit (A6); wait a minute.
 
+- The 11 text drafts and the published Academic Calendar v2 were processed before the table and phone fixes: no "Header: value" rows yet, and old false phone findings stay. Drafts can be refreshed with `python -m app.reprocess --workspace cse --status draft`; a published document can't be reprocessed (only a new version, and the same file is a duplicate).
+- OCR text can have small errors; `chunks.is_ocr` marks it, but nothing uses the flag yet (the answer step, Prompt 5/6, should).
+
 ## Next
-- Prompt 4: C6 decision after the samples are in private/samples; human checks; then Prompt 5.
+- Prompt 5 (search).
