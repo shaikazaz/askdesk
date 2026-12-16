@@ -43,7 +43,7 @@ from app.services.grounding import split_sentences
 from app.services.prompts import load_prompt
 
 VERDICTS = ("supported", "wrong_condition", "not_supported")
-JUDGE_PROMPT = "judge-v1"
+JUDGE_PROMPT = "judge-v1"  # v2 measured worse (DECISIONS H2 judge)
 _MARKER = re.compile(r"\[S(\d+)\]")
 _NUMBER = re.compile(r"(?<![\w.])\d+(?:[.,]\d+)*(?![\w])")
 # Who a rule can be for. A claim that ties a number to one of these needs the same pairing
@@ -55,7 +55,10 @@ _GROUPS = re.compile(
     re.IGNORECASE,
 )
 _CLAUSE = re.compile(r",|;|\band\b|\bor\b|\bwhile\b|\bwhereas\b", re.IGNORECASE)
-_SENTENCE_END = re.compile(r"(?<!\d)[.;](?!\d)")
+# A sentence ends at ";" or at ". " + a capital letter after a real word (3+ letters), so
+# "S. No.", "B. Tech", "Rs. 2", "Dr. Rajiv" and "1.2)" never split a sentence.
+_SENTENCE_END = re.compile(r";|(?<=[A-Za-z]{3})\.\s+(?=[A-Z])")
+_ABBREVIATION_END = re.compile(r"\b(?:rs|no|dr|prof|mr|ms|mrs|st|vs|sr|jr|e\.g|i\.e)\.$", re.I)
 # A new line starts a new item only when it looks like one ("1.2)", "a)", "(ii)", a bullet);
 # other line breaks are the PDF's line wrapping inside a sentence.
 _ITEM_START = re.compile(r"^\s*(?:\(?\d+(?:\.\d+)*[.)]|\(?[a-z]{1,3}[.)]\s|[-•●*]\s|e\s)", re.I)
@@ -86,7 +89,13 @@ def claims_of(answer: str) -> list[tuple[str, list[int]]]:
         line = line.strip(" -*\t")
         if not line or line.startswith(_AUTO_NOTE):
             continue
+        pieces: list[str] = []
         for sentence in split_sentences(line):
+            if pieces and _ABBREVIATION_END.search(pieces[-1].strip()):
+                pieces[-1] = pieces[-1].rstrip() + " " + sentence.strip()  # "Rs." + "2 per day"
+            else:
+                pieces.append(sentence)
+        for sentence in pieces:
             if not re.search(r"[A-Za-z]", _MARKER.sub("", sentence)):
                 continue
             out.append((sentence.strip(), [int(n) for n in _MARKER.findall(sentence)]))
@@ -152,7 +161,7 @@ def worst(verdicts: Sequence[str]) -> str:
     return "supported"
 
 
-async def judge_answer(record: dict, llm) -> JudgedAnswer:
+async def judge_answer(record: dict, llm, prompt_version: str = JUDGE_PROMPT) -> JudgedAnswer:
     out = JudgedAnswer(record["id"], record["category"], record["question"], "n/a")
     if record.get("answer_type") not in ("answer", "verified") or not record.get("sources"):
         return out
@@ -160,7 +169,7 @@ async def judge_answer(record: dict, llm) -> JudgedAnswer:
     for s in record["sources"]:
         n = int(str(s.get("marker") or "S0").lstrip("S") or 0)
         by_marker[n] = s
-    prompt = load_prompt(JUDGE_PROMPT)
+    prompt = load_prompt(prompt_version)
     for text, markers in claims_of(record["content"]):
         cited = [by_marker[m] for m in markers if m in by_marker] or list(by_marker.values())
         source_text = "\n\n".join(s.get("text") or "" for s in cited)
@@ -171,7 +180,9 @@ async def judge_answer(record: dict, llm) -> JudgedAnswer:
         if llm is None:
             out.claims.append(Claim(text, markers, "supported", "rule only", "none"))
             continue
-        result = await llm.complete(prompt.messages(sources=source_text, claim=text))
+        # The [S#] markers are AskDesk's, not part of the claim (a 3B judge read them as text).
+        plain = " ".join(_MARKER.sub("", text).split())
+        result = await llm.complete(prompt.messages(sources=source_text, claim=plain))
         verdict, reason = parse_verdict(result.text)
         out.claims.append(Claim(text, markers, verdict, reason, "judge"))
     out.verdict = worst([c.verdict for c in out.claims])
@@ -252,7 +263,7 @@ async def run(args) -> int:
     if not args.rule_only:
         await unload_other_models(settings)
         llm = judge_client(settings)
-    judged = [await judge_answer(r, llm) for r in records]
+    judged = [await judge_answer(r, llm, args.prompt) for r in records]
     for j in judged:
         print(f"{j.verdict:<16} {j.id:<10} {j.question[:60]}")
         for c in j.claims:
@@ -262,7 +273,7 @@ async def run(args) -> int:
     result = {
         "report": path.stem,
         "judge_model": None if args.rule_only else settings.OLLAMA_JUDGE_MODEL,
-        "prompt": JUDGE_PROMPT,
+        "prompt": args.prompt,
         "skipped_test_rows": skipped,
         "counts": counts,
         "answers": [asdict(j) for j in judged],
@@ -272,7 +283,7 @@ async def run(args) -> int:
             {j.id: j.verdict for j in judged}, read_hand(Path(args.hand))
         )
         print("agreement with hand grades:", result["agreement"])
-    out = path.with_name(path.stem + "-judge.json")
+    out = path.with_name(f"{path.stem}-judge-{args.prompt}.json")
     out.write_text(json.dumps(result, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"\n{counts}; skipped {skipped} test rows; written: {out}")
     return 0
@@ -283,6 +294,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("report", help="an answer report (only its dev rows are judged)")
     parser.add_argument("--hand", help="CSV with columns id, hand (verdict) for agreement")
     parser.add_argument("--rule-only", action="store_true", help="no LLM: the rule check only")
+    parser.add_argument("--prompt", default=JUDGE_PROMPT, help="judge prompt version")
     return asyncio.run(run(parser.parse_args(argv)))
 
 

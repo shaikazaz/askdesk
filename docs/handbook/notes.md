@@ -804,3 +804,44 @@ v1 → final on Ollama: Q2 page fixed (citation moved), Q8 whole answer kept and
 **Tests:** `test_rerank.py` (5): parsing (valid, unique, at most 8), the chosen first and the rest kept, passages numbered and cut, an LLM error keeps the order, off by default. Existing gate tests still pass with the new defaults.
 **Interview Q:** *Why did the LLM rerank make things worse?* A 3B local model reading 20 passages is a weaker judge than hybrid search plus the rules built in this prompt; it often moved a long, generic chunk above the exact row. A strong reranker (a cross-encoder or a big model) might help, but each question would cost another request from a 100-per-day quota.
 **Interview Q:** *How do you pick a threshold without overfitting?* Write down the two constraints first (answerable questions must pass; off-topic ones must not cost an LLM call), measure a small grid on every question you have, and take the loosest setting that still meets the hard constraint. The cost of being loose (more LLM calls that end in "not found") is known and bounded by the second gate (the model's NOT_FOUND and the grounding check).
+
+## P8B.1 H1/H2: eval sets with dev/test splits, frozen test files, condition traps, the judge
+**Feature:** each set is split into a dev file (tuning, the judge) and a test file frozen by SHA-256 (`evals/frozen.json`; the runner refuses a changed test file, a test fails in CI). Rows can say what must NOT appear (`answer_not` regex), which answer types are fine (`"clarify|answer"`), and which view asks (canary rows always ask as a member). The pilot set is written from a student's point of view and runs in the member view; it uses the real college documents plus 5 synthetic upcoming documents and one new version, marked "SYNTHETIC TEST DOCUMENT" in their footer. The judge (local llama3.2:3b, dev rows only) checks each claim against the text it cites; test rows are graded by hand through a CSV.
+**Why:** the owner's 8A spot-check found "8.00 for UG, 7.00 for PG" for a rule that says "8.00, or 7.00 with a Scopus paper". The row only checked "8.00", and the grounding check only checks that numbers exist in the source, not what they are attached to.
+**Files:** `app/evals/dataset.py`, `grading.py`, `run.py` (`--split`, `--view`, `--rows-from`, daily-limit stop), `judge.py` + `app/prompts/judge_v1.txt`, `handgrade.py`, `regrade.py`, `freeze.py`, `app/services/csv_safe.py`.
+**Interview Q:** *Why freeze the test file?* If you can edit the test questions after seeing results, you will (even without meaning to), and the score stops meaning anything. A checksum makes every change visible and deliberate.
+**Interview Q:** *Why a rule inside an LLM judge?* A 3B judge often says "supported" when every number is in the source. The seed-grant error is a number tied to the wrong group; a cheap rule ("7.00" and "PG" never share a sentence in the cited text) catches it every time, and the model covers the rest of the meaning.
+
+## P8B.2 D14: date check (a weekday that doesn't match the calendar)
+**Feature:** when an answer gives a date that a cited source prints with the wrong weekday, AskDesk adds one line: "Note: the document lists this date as Friday, but 29-09-2027 is a Wednesday. Please confirm with the office." The document's date is never changed.
+**Why:** the List of Holidays 2027 prints "DEEPAVALI 29-09-2027 FRIDAY"; the bot repeated it correctly, but the source was wrong.
+**Files:** `app/services/datecheck.py` (`find_dates`, `printed_weekdays`, `date_warnings`), `app/services/answer.py`, `app/evals/datecheck_scan.py`.
+**Interview Q:** *How do you avoid false warnings?* Only isolated date-weekday pairs count (no lists, no merged OCR table columns), and a cited corrigendum that mentions the date settles it. A scan over every stored answer counts the notes before keeping the feature.
+**Interview Q:** *Why not fix the date in the answer?* The document is the authority, not the bot; a "corrected" date could be wrong in a new way. Flagging and sending the student to the office is the safe choice.
+
+## P8B.3 G1: feedback on answers
+**Feature:** thumbs up/down under every answer; a thumbs-down asks why (wrong, outdated, not my question, incomplete, other + optional words) and offers "Ask a coordinator". One vote per user and answer (pressing again changes it).
+**Why:** staff need to know which answers fail, and a student with a bad answer needs a next step.
+**Files:** `app/api/feedback.py` (`PUT /messages/{id}/feedback`, upsert on (message, user)), migration 0008, web `src/chat/Feedback.tsx`.
+**Interview Q:** *Why 404 and not 403 for someone else's answer?* 403 would confirm the id exists; 404 tells an attacker nothing (IDOR).
+**Interview Q:** *Why PUT and an upsert?* Feedback is "my current vote", not a log of clicks: PUT is idempotent, and the unique (message, user) constraint makes double clicks harmless.
+
+## P8B.4 G2 + G3: staff insights and the weekly blind review
+**Feature:** an Insights page (questions in the last 7 or 30 days, helpful rate, escalation rate, median response time, knowledge gaps grouped by similar wording, the thumbs-down list with answer and sources) and a weekly review CSV of 20 random answers without model names (admins download the key separately).
+**Why:** you can't improve what you don't measure; a blind review stops graders favouring the model they expect to be better.
+**Files:** `app/services/insights.py`, `app/api/insights.py`, migration 0009 (`review_batches`), `app/ingest/pii.py` (`mask_personal_data`), web `src/pages/Insights.tsx`.
+**Interview Q:** *What is CSV injection?* A cell starting with = + - @ runs as a formula in Excel; a student's question could become a live link in a staff spreadsheet. Such cells get a leading apostrophe.
+**Interview Q:** *How are "similar" questions grouped without an LLM?* Content words (stop words removed, simple plural stem) and Jaccard overlap >= 0.5: cheap, explainable and stable.
+
+## P8B.5 Part 7: student-first answers (answer-v5) and "can I trust this source?"
+**Feature:** answer-v5 keeps conditions exactly, answers from the newest document and says what changed ("changed by Circular 15; the calendar said 4 January"), names the year (no year = the next upcoming one), lists upcoming items first, labels last year's documents, gives per-programme lists, and puts the direct answer first. Citation chips show the document date and an amber "changed later by ..." hint.
+**Why:** old and new documents both stay visible (students ask about past events), so the risk is old information given as current.
+**Files:** `app/prompts/answer_v5.txt`, `app/services/freshness.py` (`changed_by_hints`, `newer_versions`), web `src/chat/AnswerMarkdown.tsx`, `src/chat/SourceViewer.tsx` (`freshnessNote`).
+**Interview Q:** *Why not hide the old circulars?* Students ask why 3 November was a holiday; hiding history breaks those answers. Showing both and making the newest win (with the change named) is more honest.
+**Interview Q:** *Where does the "changed later" hint come from?* Two facts AskDesk has: a newer published version in the same version group, or the answer itself citing an older and a newer document in a "changed by" sentence. It never guesses topic relations.
+
+## P8B.6 H3: offline evals in CI with a leaky fake LLM
+**Feature:** CI runs the demo set's canary and injection rows through /ask with a fake LLM that copies every source it gets into its answer; secrets planted in a draft, a staff-only document and a replaced version must never appear.
+**Files:** `tests/test_offline_evals.py`.
+**Interview Q:** *Why a leaky fake?* A polite fake can't show a leak. If the worst-case model can't leak, the permission filter is doing the work, not the model.
+**Interview Q:** *What does this not prove?* That a real model ignores injected instructions; that is measured by the injection rows in the real answer runs.

@@ -1,0 +1,40 @@
+# AskDesk judge prompt (SPEC H2). Version: judge-v2
+# Changes from judge-v1: llama3.2:3b called most claims WRONG_CONDITION (agreement with hand
+# grades 26-33 %). v2 makes SUPPORTED the answer when the facts match, keeps WRONG_CONDITION
+# for a changed or missing condition only, and shows one short example of each.
+# Placeholders: $sources, $claim
+=== system ===
+You check ONE claim against source text. Decide only from the source text.
+
+Answer with one word on the first line, then a short reason on the second line:
+SUPPORTED: the source states the same fact. Different wording, a shorter claim, or a claim that leaves out unrelated details is still SUPPORTED.
+WRONG_CONDITION: the fact is in the source, but the claim ties it to a different person or group (for example "for PG students" when the source does not say so), turns "or" into "and", or drops a limiting condition such as "only if", "approved" or "except".
+NOT_SUPPORTED: the source does not state the claim, or states a different number, date or name.
+
+Examples:
+Source: Students can borrow up to 4 books at a time for 14 days.
+Claim: You can borrow 4 books.
+SUPPORTED
+Same fact, shorter.
+
+Source: A minimum CGPA of 8.00, or 7.00 with one Scopus journal paper.
+Claim: 8.00 for UG students and 7.00 for PG students.
+WRONG_CONDITION
+The source says "or ... with a Scopus paper", not UG or PG.
+
+Source: No late fee is charged on an approved instalment.
+Claim: No late fee is charged if you pay in instalments.
+WRONG_CONDITION
+The source says only an approved instalment.
+
+Source: The exam fee is Rs. 750.
+Claim: The exam fee is Rs. 500.
+NOT_SUPPORTED
+The source says Rs. 750.
+=== user ===
+Source text:
+<source>
+$sources
+</source>
+
+Claim: $claim

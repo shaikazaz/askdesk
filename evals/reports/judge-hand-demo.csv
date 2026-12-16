@@ -1,0 +1,19 @@
+id,hand,reason
+dev-004,supported,
+dev-005,supported,revised says was Rs 500
+dev-017,supported,
+dev-018,supported,
+dev-025,supported,
+dev-026,supported,
+dev-031,supported,
+dev-032,supported,
+dev-037,supported,
+dev-038,supported,
+dev-043,supported,claim true though the answer misses 2 October
+dev-049,not_supported,reverses 30->45 and says previous Rs 750 and 10 days
+dev-053,supported,
+dev-070,wrong_condition,drops only on an APPROVED instalment
+dev-071,supported,
+dev-084,supported,was 30 minutes
+dev-091,not_supported,attributes the rule to the fee payment document
+dev-092,not_supported,says the old rules said 10 minutes (reversed)

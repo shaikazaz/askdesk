@@ -63,7 +63,8 @@ async def test_a_correct_answer_goes_to_the_judge_model():
     assert judged.verdict == "supported"
     assert judged.claims[0].by == "judge"
     prompt = llm.calls[0][1]["content"]
-    assert "Scopus indexed journal paper" in prompt and RIGHT in prompt
+    assert "Scopus indexed journal paper" in prompt
+    assert "[S1]" not in prompt.split("Claim:")[1]  # markers are not part of the claim
 
 
 async def test_the_model_can_find_a_wrong_condition_the_rule_cannot():
@@ -83,6 +84,15 @@ async def test_the_model_can_find_a_wrong_condition_the_rule_cannot():
 )
 def test_the_rule_accepts_pairs_the_source_states(claim):
     assert condition_rule(claim, SEED_TEXT) is None
+
+
+def test_abbreviations_do_not_cut_claims_or_source_sentences():
+    assert claims_of("The fine is Rs. 2 per book per day [S1].") == [
+        ("The fine is Rs. 2 per book per day [S1].", [1])
+    ]
+    row = "S. No.: 2., Programme / Semester: B. Tech 3rd Semester, From: 05.01.2027 (Tuesday)"
+    claim = "The exams for B.Tech 3rd semester start on 05.01.2027 [S1]."
+    assert condition_rule(claim, row) is None  # "B. Tech" and the date share one sentence
 
 
 def test_wrapped_lines_are_one_sentence_and_list_items_are_not():
