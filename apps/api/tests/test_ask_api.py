@@ -72,7 +72,7 @@ async def test_answer_streams_meta_tokens_citations_done(app, db_client, member)
     assert (done["provider"], done["model"], done["prompt_version"]) == (
         "ollama",
         "qwen-fake",
-        "answer-v3",
+        "answer-v4",
     )
 
 
@@ -93,7 +93,7 @@ async def test_the_answer_and_question_are_saved(app, db_client, db_session, mem
     assert (answer.provider, answer.model, answer.prompt_version) == (
         "ollama",
         "qwen-fake",
-        "answer-v3",
+        "answer-v4",
     )
     conversation = await db_session.get(Conversation, uuid.UUID(done["conversation_id"]))
     assert conversation.user_id == member.id

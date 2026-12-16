@@ -139,6 +139,24 @@ def cached_rewriter(settings: Settings, ws: Workspace, cache_path: Path, pause: 
     return rewrite
 
 
+def cached_reranker(settings: Settings, ws: Workspace, cache_path: Path):
+    """LLM rerank through the answer chain (LLM_PROVIDERS), cached by question + chunk ids."""
+    from app.services.rerank import llm_order
+
+    chain = get_llm_chain(settings)
+    scope = DataScope.of(ws)
+    cache: dict = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.exists() else {}
+
+    async def rerank(question: str, hits) -> list[int] | None:
+        key = question + "|" + ",".join(str(h.chunk.id) for h in hits)
+        if key not in cache:
+            cache[key] = await llm_order(chain, scope, question, hits)
+            await asyncio.to_thread(_save_cache, cache_path, cache)
+        return cache[key]
+
+    return rerank
+
+
 async def run_retrieval(
     session: AsyncSession,
     rows: list[EvalRow],
@@ -146,6 +164,7 @@ async def run_retrieval(
     settings: Settings,
     ws: Workspace,
     rewriter=None,
+    reranker=None,
 ) -> list[RetrievalRecord]:
     viewer = Viewer(workspace_id=ws.id, role=cfg["role"])
     embedder = get_embedder(settings)
@@ -160,6 +179,7 @@ async def run_retrieval(
             today=row.today or today_in_kolkata(),
             preview_drafts=cfg["preview"],
             rewriter=rewriter,
+            reranker=reranker,
         )
         hits = [(h.document.title, h.chunk.page) for h in found.result.candidates[:MRR_DEPTH]]
         record = score_retrieval(
@@ -338,8 +358,15 @@ async def main_async(args: argparse.Namespace) -> int:
                     rewriter = cached_rewriter(
                         settings, ws, reports / f"rewrite-cache-{args.set}.json", args.rewrite_pause
                     )
+                reranker = None
+                if settings.LLM_RERANK:
+                    reports = Path(args.out) if args.out else cfg["reports"]
+                    cache = reports / f"rerank-cache-{args.set}.json"
+                    reranker = cached_reranker(settings, ws, cache)
                 if args.mode == "retrieval":
-                    records: list = await run_retrieval(session, rows, cfg, settings, ws, rewriter)
+                    records: list = await run_retrieval(
+                        session, rows, cfg, settings, ws, rewriter, reranker
+                    )
                     summary = summarize_retrieval(records)
                 else:
                     records = await run_answers(session, rows, cfg, settings, ws, args, rewriter)

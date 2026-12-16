@@ -10,7 +10,7 @@ the one permission filter (SPEC D1).
 
 import datetime as dt
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,6 +23,7 @@ from app.services.glossary import expand, load_terms, unused_terms
 from app.services.permissions import Viewer
 from app.services.query_rewrite import SearchRewrite, is_clean
 from app.services.query_text import HINGLISH_STOP_WORDS
+from app.services.rerank import RERANK_IN, apply_order
 from app.services.search import (
     SearchResult,
     date_search,
@@ -93,6 +94,7 @@ async def retrieve(
     today: dt.date | None = None,
     preview_drafts: bool = False,
     rewriter: Rewriter | None = None,
+    reranker=None,  # (question, top hits) -> order (0-based) or None
 ) -> Retrieval:
     """vector: the question's embedding if the caller already has it (None: embed here).
 
@@ -203,6 +205,12 @@ async def retrieve(
             top_n=settings.SEARCH_TOP_N,
             preview_drafts=preview_drafts,
         )
+    if settings.LLM_RERANK and reranker is not None:  # optional, off by default
+        top = merged.candidates[:RERANK_IN]
+        order = await reranker(question, top)
+        if order:
+            ordered = apply_order(top, order) + merged.candidates[RERANK_IN:]
+            merged = replace(merged, candidates=ordered, hits=ordered[: settings.SEARCH_TOP_N])
     if settings.SEARCH_DIVERSIFY:
         merged = diversify(
             merged,

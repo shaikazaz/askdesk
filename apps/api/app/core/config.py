@@ -71,10 +71,11 @@ class Settings(BaseSettings):
     SEARCH_RRF_K: int = 60
     SEARCH_TOP_N: int = 8
     # Weak search = no keyword match and the best vector match is below this cosine
-    # similarity: the LLM is not called (SPEC E3). Tuned on the pilot drafts with bge-m3:
-    # 10 answerable questions scored 0.58-0.71, 8 off-topic ones 0.29-0.56. 0.50 blocks the
-    # clearly off-topic ones; borderline ones go to the LLM, whose NOT_FOUND is the 2nd gate.
-    SEARCH_MIN_SIMILARITY: float = Field(default=0.50, ge=0, le=1)
+    # similarity: the LLM is not called (SPEC E3). Re-tuned in Prompt 8A on the eval sets
+    # (164 questions, grid 0.40-0.55 x 0.30-0.45): 0.45 / 0.35 blocks 1 of 138 answerable
+    # questions (was 4 at 0.50 / 0.40) and still stops both off-topic ones; at 0.40 "best
+    # phone under 20000" reached the LLM.
+    SEARCH_MIN_SIMILARITY: float = Field(default=0.45, ge=0, le=1)
     # SPEC D5: no chunk has every word -> try an OR of the words; a chunk needs at least
     # SEARCH_OR_MIN_SHARE of them (rounded up). Such a partial match lets the LLM run only
     # when the best vector match is at least SEARCH_MIN_SIMILARITY_ANY. Measured on the eval
@@ -84,7 +85,7 @@ class Settings(BaseSettings):
     SEARCH_OR_FALLBACK: bool = True
     SEARCH_OR_WEIGHT: float = Field(default=0.0, ge=0, le=1)  # RRF weight of an OR-only list
     SEARCH_OR_MIN_SHARE: float = Field(default=0.5, ge=0, le=1)
-    SEARCH_MIN_SIMILARITY_ANY: float = Field(default=0.40, ge=0, le=1)
+    SEARCH_MIN_SIMILARITY_ANY: float = Field(default=0.35, ge=0, le=1)
     # SPEC D7: correct misspelled question words against the workspace vocabulary (pg_trgm
     # similarity for 2-edit corrections of 7+ letter words; 1 edit is always allowed).
     TYPO_CORRECTION: bool = True
@@ -104,6 +105,7 @@ class Settings(BaseSettings):
     SEARCH_REWRITE_TIMEOUT_SECONDS: float = 20
     # SPEC D12: closest documents shown after "not found" need at least this similarity
     SUGGEST_MIN_SIMILARITY: float = Field(default=0.40, ge=0, le=1)
+    LLM_RERANK: bool = False  # LLM picks the best 8 of the top 20 (tried in Prompt 8A)
     DOCUMENT_CATALOG: bool = True  # SPEC D13: list questions also get the document catalog
     RELATIVE_DATES: bool = True  # SPEC D10: resolve today/tomorrow/next week before search
     GLOSSARY_EXPANSION: bool = True  # SPEC D8: also search with the meanings of abbreviations
@@ -116,7 +118,7 @@ class Settings(BaseSettings):
     # The ranking itself follows that rule (extra chunks move down, SPEC D9 row chunks).
     SEARCH_DIVERSIFY: bool = True
     # Which app/prompts/answer_v<N>.txt answers use (SPEC E2); saved with every answer.
-    ANSWER_PROMPT_VERSION: str = Field(default="answer-v3", pattern=r"^answer-v\d+$")
+    ANSWER_PROMPT_VERSION: str = Field(default="answer-v4", pattern=r"^answer-v\d+$")
     REWRITE_HISTORY_MESSAGES: int = 6  # earlier messages shown to the follow-up rewrite
 
     # Question limits (SPEC E5). Days are counted in Asia/Kolkata.

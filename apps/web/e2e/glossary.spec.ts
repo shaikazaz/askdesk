@@ -19,8 +19,10 @@ test('staff add, edit and delete a glossary term', async ({ page }) => {
   await expectNoSideScroll(page)
 
   await row.getByRole('button', { name: `Edit ${term}` }).click()
-  await row.getByLabel('Meaning').fill('a better meaning')
-  await row.getByRole('button', { name: 'Save' }).click()
+  // while editing, the term is inside an input: find the row by its Save button
+  const editing = page.getByRole('listitem').filter({ has: page.getByRole('button', { name: 'Save' }) })
+  await editing.getByLabel('Meaning').fill('a better meaning')
+  await editing.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('listitem').filter({ hasText: term })).toContainText('a better meaning')
 
   // the same term again (any case) is refused

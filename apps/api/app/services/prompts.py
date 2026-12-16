@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 from app.providers.base import ChatMessage
 
 PROMPTS_DIR = Path(__file__).resolve().parents[1] / "prompts"
-ANSWER_PROMPT_VERSION = "answer-v3"  # the default; Settings.ANSWER_PROMPT_VERSION picks one
+ANSWER_PROMPT_VERSION = "answer-v4"  # the default; Settings.ANSWER_PROMPT_VERSION picks one
 REWRITE_PROMPT_VERSION = "rewrite-v1"
 NOT_FOUND = "NOT_FOUND"
 KOLKATA = ZoneInfo("Asia/Kolkata")

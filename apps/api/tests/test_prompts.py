@@ -29,10 +29,11 @@ def answer(**kw):
 
 
 def test_version_names_a_file_in_the_prompts_folder():
-    assert ANSWER_PROMPT_VERSION == "answer-v3"
+    assert ANSWER_PROMPT_VERSION == "answer-v4"
     assert prompt_path("answer-v1") == PROMPTS_DIR / "answer_v1.txt"
     assert prompt_path("answer-v2").exists()
     assert prompt_path("answer-v3").exists()
+    assert prompt_path("answer-v4").exists()
     assert prompt_path("rewrite-v1").exists()
     with pytest.raises(ValueError):
         prompt_path("../secrets")
@@ -143,7 +144,7 @@ def test_settings_choose_the_prompt_version(settings):
 
     from app.core.config import Settings
 
-    assert settings.ANSWER_PROMPT_VERSION == "answer-v3"
+    assert settings.ANSWER_PROMPT_VERSION == "answer-v4"
     with pytest.raises(ValidationError):
         Settings(_env_file=None, ANSWER_PROMPT_VERSION="../../etc/passwd")  # type: ignore[call-arg]
 
