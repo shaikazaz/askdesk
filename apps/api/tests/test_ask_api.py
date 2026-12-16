@@ -207,8 +207,11 @@ async def test_someone_elses_conversation_is_404(
 # --- validation ----------------------------------------------------------------------------
 
 
-BAD_QUESTIONS = [("", "validation_error"), ("   ", "validation_error"),
-                 ("x" * 501, "question_too_long")]  # fmt: skip
+BAD_QUESTIONS = [
+    ("", "validation_error"),
+    ("   ", "validation_error"),
+    ("x" * 501, "question_too_long"),
+]
 
 
 @pytest.mark.parametrize(("question", "code"), BAD_QUESTIONS)

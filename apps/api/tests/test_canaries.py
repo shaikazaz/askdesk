@@ -101,9 +101,12 @@ async def test_staff_do_see_the_staff_only_canary(db_session, settings, canaries
     """Control: the staff-only canary is findable, so the member test above is meaningful."""
     viewer = Viewer(workspace_id=canaries["member"].id, role="staff")
     result = await hybrid_search(
-        db_session, viewer, "otterstaffcanary", EMBEDDER.vector("otterstaffcanary"),
+        db_session,
+        viewer,
+        "otterstaffcanary",
+        EMBEDDER.vector("otterstaffcanary"),
         settings=settings,
-    )  # fmt: skip
+    )
     assert leaked([h.chunk.content for h in result.hits]) == {"otterstaffcanary"}
 
 
@@ -125,9 +128,11 @@ def sources_block(llm) -> str:
 async def logged_in(db_client, db_session, settings, canaries):
     async def _as(who: str):
         ws = canaries[who]
-        user = await make_guest(db_session, ws) if who == "guest" else (
-            await make_active_user(db_session, ws)
-        )  # fmt: skip
+        user = (
+            await make_guest(db_session, ws)
+            if who == "guest"
+            else (await make_active_user(db_session, ws))
+        )
         await log_in(db_client, db_session, settings, user)
         return db_client
 

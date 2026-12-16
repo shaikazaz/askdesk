@@ -85,9 +85,10 @@ async def test_verified_answers_of_another_workspace_are_never_served(
 
 async def link(session, va, doc):
     session.add(
-        VerifiedAnswerSource(workspace_id=va.workspace_id, verified_answer_id=va.id,
-                             document_id=doc.id)
-    )  # fmt: skip
+        VerifiedAnswerSource(
+            workspace_id=va.workspace_id, verified_answer_id=va.id, document_id=doc.id
+        )
+    )
     await session.flush()
 
 

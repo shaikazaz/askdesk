@@ -442,3 +442,9 @@
 **Interview Qs:**
 1. *Why count the workspace cap only when the LLM is really called?* The cap protects the provider quota. A "not found" from a weak search costs nothing, so it should not block other students.
 2. *Why may a verified answer be hidden from a member?* It was written from sources. If one source is staff-only, showing the answer would leak that document's content, so the same permission filter decides.
+
+## P5 CLI: ask questions from the terminal (scripts/ask_client.py)
+**Why:** test answers end to end (login, CSRF, streaming, citations) before the chat page exists.
+**How it works:** `AskClient` extends `DocsClient` (same cookie and CSRF handling). `--guest` starts a demo guest session instead of logging in. Commands: `ask QUESTION` (streams the answer, then prints each citation as `[S1] Title · date · page`), `chat` (follow-ups keep the conversation id), `search QUERY` (ranked hits with RRF score, similarity and ranks, no LLM), `batch FILE --out table.md` (one line per question: `question | expected title words | expected pages`; `NOT_FOUND` as the expected title for unanswerable ones). The batch table has: answer type, citations valid? (every sentence has a valid [S#]), correct page?, cited pages, latency. On a per-minute 429 it waits `Retry-After` and tries again; a daily limit stops it.
+**Files:** `scripts/ask_client.py`. **Tests:** `test_ask_client.py` (22, mock API).
+**Interview Q:** *Why reuse the browser's login flow in a CLI instead of a backdoor token?* The CLI then tests the exact path the web app uses (cookies, CSRF, rate limits), and there is no extra way into the API to secure.

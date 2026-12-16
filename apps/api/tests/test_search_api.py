@@ -43,8 +43,9 @@ async def test_unrelated_query_is_marked_weak(db_client, db_session, settings, w
 
 
 @pytest.mark.parametrize(("role", "sees_draft"), [("member", False), ("staff", True)])
-async def test_draft_preview_is_for_staff_only(db_client, db_session, settings, ws, role,
-                                               sees_draft):  # fmt: skip
+async def test_draft_preview_is_for_staff_only(
+    db_client, db_session, settings, ws, role, sees_draft
+):
     await login(db_client, db_session, settings, ws, role)
     body = (
         await db_client.get("/search", params={"q": "DBMS viva", "preview_drafts": "true"})

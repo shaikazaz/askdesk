@@ -9,14 +9,16 @@ from app.services.context import OCR_NOTE, build_context, clean_source_text, mak
 from app.services.search import SearchHit
 
 
-def hit(content, *, title="Exam rules", day=dt.date(2025, 7, 16), page=1, section=None,
-        is_ocr=False) -> SearchHit:  # fmt: skip
+def hit(
+    content, *, title="Exam rules", day=dt.date(2025, 7, 16), page=1, section=None, is_ocr=False
+) -> SearchHit:
     chunk = SimpleNamespace(
         id=uuid.uuid4(), content=content, page=page, section=section, is_ocr=is_ocr
     )
     doc = SimpleNamespace(id=uuid.uuid4(), title=title, doc_date=day)
-    return SearchHit(chunk=chunk, document=doc, score=1.0, vector_rank=1, keyword_rank=None,
-                     similarity=0.9)  # fmt: skip
+    return SearchHit(
+        chunk=chunk, document=doc, score=1.0, vector_rank=1, keyword_rank=None, similarity=0.9
+    )
 
 
 def test_labels_have_number_title_date_and_page():

@@ -64,8 +64,9 @@ def test_rrf_k_changes_the_weight_of_top_ranks():
     ],
 )
 def test_weak_search(hits, keyword, best, weak):
-    result = SearchResult(hits=hits, vector_count=len(hits), keyword_count=keyword,
-                          best_similarity=best)  # fmt: skip
+    result = SearchResult(
+        hits=hits, vector_count=len(hits), keyword_count=keyword, best_similarity=best
+    )
     assert result.is_weak(0.45) is weak
 
 
