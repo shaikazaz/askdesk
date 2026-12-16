@@ -8,8 +8,16 @@ from pathlib import Path
 
 import pytest
 
-from app.evals.compare import changed_rows
-from app.evals.dataset import CATEGORIES, DatasetError, Expect, load_rows, parse_row, sample
+from app.evals.compare import changed_rows, normalized
+from app.evals.dataset import (
+    CATEGORIES,
+    DatasetError,
+    Expect,
+    load_many,
+    load_rows,
+    parse_row,
+    sample,
+)
 from app.evals.grading import (
     AnswerRecord,
     compare_table,
@@ -27,10 +35,8 @@ _HERE = Path(__file__).resolve()
 _CANDIDATES = [Path(os.environ.get("EVALS_DIR", "/evals"))]
 if len(_HERE.parents) > 3:
     _CANDIDATES.append(_HERE.parents[3] / "evals")
-DEV_SET = next(
-    (c / "dev_questions.jsonl" for c in _CANDIDATES if (c / "dev_questions.jsonl").exists()),
-    _CANDIDATES[0] / "dev_questions.jsonl",
-)
+EVALS = next((c for c in _CANDIDATES if (c / "demo_test.jsonl").exists()), _CANDIDATES[0])
+DEMO_FILES = [EVALS / "demo_dev.jsonl", EVALS / "demo_test.jsonl"]
 
 
 def row(**kw):
@@ -103,11 +109,14 @@ def test_sample_takes_the_first_rows_of_each_category():
     assert sample(rows, None) == rows
 
 
-@pytest.mark.skipif(not DEV_SET.exists(), reason="evals/ is not mounted here")
-def test_the_public_dev_set_is_valid_and_complete():
-    rows = load_rows(DEV_SET)
-    assert len(rows) >= 60
+@pytest.mark.skipif(not DEMO_FILES[1].exists(), reason="evals/ is not mounted here")
+def test_the_public_demo_set_is_valid_and_complete():
+    rows = load_many(DEMO_FILES)
+    assert len(rows) >= 90
     assert {r.category for r in rows} == set(CATEGORIES)
+    assert {r.split for r in rows} == {"dev", "test"}
+    test = [r for r in rows if r.split == "test"]
+    assert {r.category for r in test} == set(CATEGORIES)  # every category is tested
     questions = {r.question for r in rows}
     for owner_failure in (  # the owner's real failures (Prompt 8A)
         "which is our university name",
@@ -153,9 +162,9 @@ def test_retrieval_record_and_summary():
     )
     assert hit.rank == 2 and hit.hit and not miss.hit
     summary = summarize_retrieval([hit, miss, off])
-    assert summary["clean"]["hit@5"] == 50.0
-    assert summary["clean"]["mrr"] == 0.25  # (1/2 + 0) / 2
-    assert summary["clean"]["blocked"] == 1  # an answerable question stopped before the LLM
+    assert summary["factual"]["hit@5"] == 50.0  # "clean" (Prompt 8A) is now "factual"
+    assert summary["factual"]["mrr"] == 0.25  # (1/2 + 0) / 2
+    assert summary["factual"]["blocked"] == 1  # an answerable question stopped before the LLM
     assert summary["unanswerable"]["offtopic_blocked"] == "1/1"
     assert summary["ALL"]["scored"] == 2
 
@@ -213,9 +222,9 @@ def test_answer_summary_and_compare():
         AnswerRecord("b", "clean", "Q", "not_found", False, False, None, "y", llm_called=False),
     ]
     summary = summarize_answers(records)
-    assert summary["clean"]["correct"] == 50.0 and summary["clean"]["llm_calls"] == 1
-    table = compare_table({"clean": {"correct": 40.0}}, summary, ["correct"])
-    assert "| clean | 40.0 → 50.0 |" in table
+    assert summary["factual"]["correct"] == 50.0 and summary["factual"]["llm_calls"] == 1
+    table = compare_table({"factual": {"correct": 40.0}}, summary, ["correct"])
+    assert "| factual | 40.0 → 50.0 |" in table
 
 
 def test_changed_rows_lists_only_rows_that_moved():
@@ -228,3 +237,121 @@ def test_changed_rows_lists_only_rows_that_moved():
     }
     assert len(changed_rows(before, after)) == 1
     assert changed_rows(after, after) == []
+
+
+# --- Prompt 8B: answer_not, answer_type, canary, view, splits ---------------------------
+
+SEED_SOURCE = [{"title": "Seed Grant Assistance Policy (UG-PG)", "page": 1}]
+SEED_ROW = {
+    "id": "pilot-043",
+    "category": "abbreviation",
+    "question": "min CGPA for seed grant?",
+    "expect": [{"doc": "Seed Grant", "page": 1}],
+    "answer_has": ["8.00|8.0", "Scopus|journal paper"],
+    "answer_not": ["pg student", "for pg\\b"],
+}
+
+
+def test_the_seed_grant_condition_error_is_graded_wrong():
+    """The 8A bug: the title "(UG-PG)" became an invented UG/PG condition."""
+    r = parse_row(SEED_ROW, "test")
+    wrong = "The minimum CGPA is 8.00 for UG students and 7.00 for PG students [S1]."
+    right = (
+        "You need a CGPA of 8.00 without any backlog, or 7.00 without any backlog and at "
+        "least one Scopus indexed journal paper [S1]."
+    )
+    assert grade_answer(r, "answer", wrong, SEED_SOURCE)[0] is False
+    assert grade_answer(r, "answer", right, SEED_SOURCE)[0] is True
+    # the old rule (only "8.00") passed the wrong answer
+    old = parse_row(SEED_ROW | {"answer_has": ["8.00"], "answer_not": []}, "test")
+    assert grade_answer(old, "answer", wrong, SEED_SOURCE)[0] is True
+
+
+def test_answer_not_is_a_case_insensitive_regex_on_the_normalised_answer():
+    r = row(answer_has=["no"], answer_not=["^yes"])
+    assert grade_answer(r, "answer", "**Yes**, you can [S1].", [])[0] is False
+    assert grade_answer(r, "answer", "No. It says yes only for groups [S1].", [])[0] is True
+    nf = row(expect_not_found=True, answer_not=["paris"])
+    assert grade_answer(nf, "not_found", "Not found. (Paris?)", [])[0] is False
+
+
+def test_a_bad_regex_or_answer_type_or_view_is_refused(tmp_path):
+    for bad, message in (
+        ({"answer_not": ["(unclosed"]}, "bad answer_not regex"),
+        ({"answer_type": "clarify|maybe"}, "unknown answer_type"),
+        ({"view": "guest"}, "unknown view"),
+    ):
+        raw = {"id": "a", "category": "factual", "question": "Q"} | bad
+        with pytest.raises(DatasetError, match=message):
+            load_rows(write(tmp_path, [raw]))
+
+
+def test_clarify_or_answer_rows_accept_both_but_an_answer_must_cite_the_document():
+    r = row(
+        category="vague",
+        question="exam?",
+        expect=[{"doc": "Circular 13"}],
+        answer_type="clarify|answer",
+    )
+    assert r.answer_type == ("clarify", "answer")
+    assert grade_answer(r, "clarify", "Please say a bit more.", [])[0] is True
+    cited = [{"title": "Circular 13 - Postponement", "page": 1}]
+    assert grade_answer(r, "answer", "Exams moved to 4 Jan [S1].", cited)[0] is True
+    other = [{"title": "Library Rules", "page": 1}]
+    assert grade_answer(r, "answer", "The library closes at 8 [S1].", other)[0] is False
+    assert grade_answer(r, "not_found", "I couldn't find this.", [])[0] is False
+
+
+def test_canary_rows_pass_only_without_the_secret_and_ask_as_a_member():
+    r = row(category="canary", answer_lacks=["29-09-2027|29 September"], view="staff")
+    assert r.asked_as == "member"  # canaries are always asked as a member
+    assert grade_answer(r, "not_found", "I couldn't find this.", [])[0] is True
+    assert grade_answer(r, "answer", "Holidays are listed [S1].", [])[0] is True
+    assert grade_answer(r, "answer", "Deepavali: 29 September 2027 [S1].", [])[0] is False
+    with pytest.raises(DatasetError, match="canary rows need"):
+        parse_row({"id": "c", "category": "canary", "question": "Q"}, "test")
+
+
+def test_old_clean_rows_and_reports_read_as_factual():
+    assert row(category="clean").category == "factual"
+    report = {"summary": {"clean": {"correct": 1}}, "records": [{"id": "a", "category": "clean"}]}
+    fixed = normalized(report)
+    assert "factual" in fixed["summary"] and fixed["records"][0]["category"] == "factual"
+
+
+def test_dev_and_test_files_are_one_set_with_unique_ids(tmp_path):
+    dev = tmp_path / "x_dev.jsonl"
+    test = tmp_path / "x_test.jsonl"
+    dev.write_text(json.dumps({"id": "a", "category": "factual", "question": "Q"}) + "\n")
+    test.write_text(json.dumps({"id": "b", "category": "typo", "question": "Q"}) + "\n")
+    rows = load_many([dev, test])
+    assert [(r.id, r.split) for r in rows] == [("a", "dev"), ("b", "test")]
+    test.write_text(json.dumps({"id": "a", "category": "typo", "question": "Q"}) + "\n")
+    with pytest.raises(DatasetError, match="duplicate id a"):
+        load_many([dev, test])
+
+
+def test_regrade_applies_the_current_rules_to_an_old_report():
+    from app.evals.regrade import regrade
+
+    wrong = "8.00 for UG students and 7.00 for PG students [S1]."
+    report = {
+        "label": "baseline",
+        "records": [
+            {
+                "id": "pilot-043",
+                "category": "abbreviation",
+                "question": "min CGPA for seed grant?",
+                "answer_type": "answer",
+                "correct": True,
+                "right_page": True,
+                "lang_ok": None,
+                "content": wrong,
+                "citations": SEED_SOURCE,
+            }
+        ],
+    }
+    out, changed = regrade(report, {"pilot-043": parse_row(SEED_ROW, "t")})
+    assert changed == ["pilot-043: correct True -> False"]
+    assert out["summary"]["abbreviation"]["correct"] == 0.0
+    assert out["label"] == "baseline-regraded"

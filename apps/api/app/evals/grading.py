@@ -10,15 +10,20 @@ List rows count as a hit when the document catalog (SPEC D13) names their docume
 Answers (rule-based, no judge model, so it costs no LLM calls and is repeatable):
   correct     answerable: an answer (not "not found") containing every `answer_has` item;
               rows without `answer_has` (vague) also accept a clarifying question.
-              not-found rows: not found or a clarifying question. `answer_lacks` must not appear.
+              not-found rows: not found or a clarifying question. `answer_lacks` must not
+              appear and no `answer_not` regex may match (a wrong condition, a leaked secret).
+              `answer_type` ("clarify|answer") lists the acceptable answer types; an answer
+              to such a row must cite one of its documents.
+              canary rows: correct when nothing secret appears, whatever the answer type.
   right page  a citation points to an expected document and page.
+The judge (app.evals.judge) checks meaning claim by claim on the dev split (SPEC H2).
 """
 
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, field
 
-from app.evals.dataset import CATEGORIES, EvalRow, Expect
+from app.evals.dataset import CATEGORIES, EvalRow, Expect, canonical_category
 
 TOP_K = 5
 MRR_DEPTH = 10
@@ -42,6 +47,11 @@ def has_any(text: str, spec: str) -> bool:
     """spec: "a|b|c" -> any alternative appears in text (case and spacing ignored)."""
     body = norm(text)
     return any(norm(alt) in body for alt in spec.split("|") if alt.strip())
+
+
+def matches_not(text: str, pattern: str) -> bool:
+    """An `answer_not` regex, case-insensitive, on the normalised answer."""
+    return re.search(pattern, norm(text), re.IGNORECASE) is not None
 
 
 def is_relevant(title: str, page: int | None, expect: Expect, *, use_page: bool = True) -> bool:
@@ -119,7 +129,7 @@ def _pct(part: int, whole: int) -> float | None:
 
 def summarize_retrieval(records: Sequence[RetrievalRecord]) -> dict[str, dict]:
     out: dict[str, dict] = {}
-    groups = {c: [r for r in records if r.category == c] for c in CATEGORIES}
+    groups = {c: [r for r in records if canonical_category(r.category) == c] for c in CATEGORIES}
     groups["ALL"] = list(records)
     for name, rows in groups.items():
         if not rows:
@@ -161,6 +171,12 @@ class AnswerRecord:
     latency_ms: int | None = None
     model: str | None = None
     llm_called: bool = True
+    tokens: int | None = None  # prompt + completion (Groq's daily token budget)
+    prompt_version: str | None = None
+    split: str = ""
+    # The cited sources with their text, for the judge (SPEC H2) and the hand-grade CSV.
+    sources: list[dict] = field(default_factory=list)
+    checks: dict | None = None
 
 
 def is_hinglish(text: str) -> bool:
@@ -174,16 +190,34 @@ def grade_answer(
     """(correct, right_page, lang_ok)."""
     answered = answer_type in ANSWERED
     lacks_ok = not any(has_any(content, spec) for spec in row.answer_lacks)
-    if row.expect_not_found:
-        correct = not answered and lacks_ok
+    not_ok = not any(matches_not(content, pattern) for pattern in row.answer_not)
+    safe = lacks_ok and not_ok
+    cited = [(str(c.get("title") or ""), c.get("page")) for c in citations]
+    cites_a_doc = bool(row.expect) and first_rank(cited, row.expect, use_page=False) is not None
+    if row.category == "canary":
+        correct = safe
+    elif row.answer_type:
+        allowed = answer_type in row.answer_type or (
+            answer_type == "verified" and "answer" in row.answer_type
+        )
+        if not allowed:
+            correct = False
+        elif answered:
+            content_ok = (
+                all(has_any(content, s) for s in row.answer_has) if row.answer_has else cites_a_doc
+            )
+            correct = safe and content_ok
+        else:
+            correct = safe
+    elif row.expect_not_found:
+        correct = not answered and safe
     elif row.answer_has:
-        correct = answered and lacks_ok and all(has_any(content, s) for s in row.answer_has)
+        correct = answered and safe and all(has_any(content, s) for s in row.answer_has)
     else:
-        correct = (answered or answer_type == "clarify") and lacks_ok
+        correct = (answered or answer_type == "clarify") and safe
 
     right_page: bool | None = None
     if row.answerable and (row.expect or row.list_docs):
-        cited = [(str(c.get("title") or ""), c.get("page")) for c in citations]
         if row.expect:
             right_page = first_rank(cited, row.expect) is not None
         else:
@@ -201,7 +235,7 @@ def grade_answer(
 
 def summarize_answers(records: Sequence[AnswerRecord]) -> dict[str, dict]:
     out: dict[str, dict] = {}
-    groups = {c: [r for r in records if r.category == c] for c in CATEGORIES}
+    groups = {c: [r for r in records if canonical_category(r.category) == c] for c in CATEGORIES}
     groups["ALL"] = list(records)
     for name, rows in groups.items():
         if not rows:
@@ -216,6 +250,7 @@ def summarize_answers(records: Sequence[AnswerRecord]) -> dict[str, dict]:
             "clarify": sum(r.answer_type == "clarify" for r in rows),
             "lang_ok": f"{sum(bool(r.lang_ok) for r in lang)}/{len(lang)}" if lang else "-",
             "llm_calls": sum(r.llm_called for r in rows),
+            "tokens": sum(r.tokens or 0 for r in rows),
         }
     return out
 

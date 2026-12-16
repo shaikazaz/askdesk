@@ -112,6 +112,19 @@ async def test_busy_or_failing_server_raises_llm_error(status):
         [p async for p in llm.stream(MESSAGES)]
 
 
+async def test_a_daily_limit_says_so():
+    """Groq's daily quota (100 requests, 200,000 tokens per model) is not worth waiting for."""
+    body = {"error": {"message": "Rate limit reached on tokens per day (TPD): Limit 200000"}}
+    llm = client_for(lambda r: httpx.Response(429, json=body))
+    with pytest.raises(LLMError, match="daily limit reached"):
+        await llm.complete(MESSAGES)
+    with pytest.raises(LLMError, match="daily limit reached"):
+        [p async for p in llm.stream(MESSAGES)]
+    per_minute = client_for(lambda r: httpx.Response(429, json={"error": "tokens per minute"}))
+    with pytest.raises(LLMError, match="rate limited"):
+        await per_minute.complete(MESSAGES)
+
+
 async def test_refused_request_raises_with_the_provider_message():
     llm = client_for(lambda r: httpx.Response(404, json={"error": "model 'x' not found"}))
     with pytest.raises(LLMError, match="model 'x' not found"):

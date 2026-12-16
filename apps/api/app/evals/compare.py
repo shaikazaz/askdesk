@@ -10,11 +10,19 @@ import argparse
 import json
 from pathlib import Path
 
+from app.evals.dataset import canonical_category
 from app.evals.grading import compare_table
 from app.evals.run import EVALS_DIR, PRIVATE_EVAL_DIR
 
 RETRIEVAL_METRICS = ("hit@5", "mrr", "blocked", "offtopic_blocked", "nf_blocked")
-ANSWER_METRICS = ("correct", "right_page", "not_found", "lang_ok", "llm_calls")
+ANSWER_METRICS = ("correct", "right_page", "not_found", "clarify", "lang_ok", "llm_calls")
+
+
+def normalized(report: dict) -> dict:
+    """Old reports say "clean" for factual rows (Prompt 8A)."""
+    summary = {canonical_category(k): v for k, v in report["summary"].items()}
+    records = [r | {"category": canonical_category(r["category"])} for r in report["records"]]
+    return report | {"summary": summary, "records": records}
 
 
 def _row_key(record: dict, mode: str):
@@ -55,8 +63,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("after")
     parser.add_argument("--rows", action="store_true", help="also list the rows that changed")
     args = parser.parse_args(argv)
-    before = json.loads(find_report(args.before).read_text(encoding="utf-8"))
-    after = json.loads(find_report(args.after).read_text(encoding="utf-8"))
+    before = normalized(json.loads(find_report(args.before).read_text(encoding="utf-8")))
+    after = normalized(json.loads(find_report(args.after).read_text(encoding="utf-8")))
     if before["mode"] != after["mode"]:
         raise SystemExit("the two reports have different modes")
     metrics = RETRIEVAL_METRICS if after["mode"] == "retrieval" else ANSWER_METRICS

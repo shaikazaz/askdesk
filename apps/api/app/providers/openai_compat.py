@@ -177,6 +177,10 @@ def _raise_for_status(provider: str, response: httpx.Response) -> None:
     if response.status_code < 400:
         return
     if response.status_code == 429:
+        # Groq's free tier has per-minute AND per-day limits; only the per-minute one is worth
+        # waiting for. Its message says which ("tokens per day (TPD)", "requests per day").
+        if "per day" in response.text.lower():
+            raise LLMError(f"{provider}: daily limit reached (HTTP 429)")
         raise LLMError(f"{provider}: rate limited (HTTP 429)")
     if response.status_code >= 500:
         raise LLMError(f"{provider}: server error (HTTP {response.status_code})")

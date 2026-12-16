@@ -1,0 +1,18 @@
+# AskDesk judge prompt (SPEC H2). Version: judge-v1
+# Checks ONE claim of an answer against the text of the sources it cites. Runs on local
+# Ollama with OLLAMA_JUDGE_MODEL (llama3.2:3b), a different model from the chat model, on the
+# dev split only. Placeholders: $sources, $claim
+=== system ===
+You check one claim against source text. Read only the source text. A document title is not evidence.
+
+Reply with exactly one of these words on the first line, then a short reason on the second line:
+SUPPORTED - the source text states the claim: the same facts, numbers, dates and conditions.
+WRONG_CONDITION - the facts are in the source, but the claim changes or adds a condition: who the rule is for (for example UG or PG students), an "or" turned into "and" (or the other way), a missing "only if", "except" or "at least", or a group the source does not name for that fact.
+NOT_SUPPORTED - the source text does not state the claim, or says something different.
+=== user ===
+Source text:
+<source>
+$sources
+</source>
+
+Claim: $claim

@@ -10,12 +10,15 @@ back at the end: answers, conversations and the eval user are never saved.
         --llm groq --sample 3 --label baseline
     # change a setting for one run (feature on/off):  --opt SEARCH_OR_FALLBACK=false
 
-Sets:
-  dev    evals/dev_questions.jsonl, public demo workspace, member view. Reports in
-         evals/reports/ (committed).
-  pilot  private/eval/pilot_questions.jsonl, pilot workspace, staff view with drafts
-         (most pilot documents are still drafts). Reports in private/eval/reports/ (never
+Sets (each split into a dev file and a frozen test file, SPEC H1):
+  demo   evals/demo_dev.jsonl + evals/demo_test.jsonl, public demo workspace, member view.
+         Reports in evals/reports/ (committed). "dev" is the old name of this set.
+  pilot  private/eval/pilot_dev.jsonl + pilot_test.jsonl, pilot workspace, staff view with
+         drafts (most pilot documents are still drafts). `--view member` asks as a student
+         would (published documents only). Reports in private/eval/reports/ (never
          committed: they hold real document titles and answers).
+--split dev|test|all picks the files (default all). The test files are frozen: the runner
+refuses one whose SHA-256 differs from evals/frozen.json.
 """
 
 import argparse
@@ -32,7 +35,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import Settings
 from app.core.security import utcnow
-from app.evals.dataset import EvalRow, load_rows, sample
+from app.evals.dataset import EvalRow, frozen_mismatch, load_many, sample
 from app.evals.grading import (
     MRR_DEPTH,
     AnswerRecord,
@@ -44,8 +47,8 @@ from app.evals.grading import (
     summarize_answers,
     summarize_retrieval,
 )
-from app.models import Conversation, Message, User, Workspace
-from app.providers.chain import DataScope
+from app.models import Chunk, Conversation, Message, User, Workspace
+from app.providers.chain import AllProvidersFailed, DataScope
 from app.providers.factory import get_embedder, get_llm_chain, get_search_rewrite_chain
 from app.services.answer import AskContext, answer_events
 from app.services.permissions import Viewer
@@ -57,24 +60,79 @@ EVALS_DIR = Path(os.environ.get("EVALS_DIR", "/evals"))
 PRIVATE_EVAL_DIR = Path(os.environ.get("PRIVATE_EVAL_DIR", "/private_eval"))
 
 
-def set_config(name: str) -> dict:
-    if name == "dev":
-        return {
+FREEZE_FILE = "frozen.json"  # in EVALS_DIR: sha256 of every frozen test file (both sets)
+SET_ALIASES = {"dev": "demo"}
+
+
+def canonical_set(name: str) -> str:
+    return SET_ALIASES.get(name, name)
+
+
+def set_config(name: str, view: str | None = None) -> dict:
+    name = canonical_set(name)
+    if name == "demo":
+        cfg = {
             "workspace": "demo",
             "role": "member",
             "preview": False,
-            "questions": EVALS_DIR / "dev_questions.jsonl",
+            "folder": EVALS_DIR,
             "reports": EVALS_DIR / "reports",
         }
-    if name == "pilot":
-        return {
+    elif name == "pilot":
+        cfg = {
             "workspace": "cse",
             "role": "staff",
             "preview": True,
-            "questions": PRIVATE_EVAL_DIR / "pilot_questions.jsonl",
+            "folder": PRIVATE_EVAL_DIR,
             "reports": PRIVATE_EVAL_DIR / "reports",
         }
-    raise SystemExit(f"unknown set {name!r}")
+    else:
+        raise SystemExit(f"unknown set {name!r}")
+    cfg["name"] = name
+    cfg["view"] = view or cfg["role"]
+    if view == "member":  # what a student sees: published documents only
+        cfg["role"], cfg["preview"] = "member", False
+    elif view == "staff":
+        cfg["role"], cfg["preview"] = "staff", True
+    return cfg
+
+
+def question_files(cfg: dict, split: str) -> list[Path]:
+    splits = ("dev", "test") if split == "all" else (split,)
+    return [cfg["folder"] / f"{cfg['name']}_{s}.jsonl" for s in splits]
+
+
+def check_frozen(paths: list[Path]) -> None:
+    """A frozen test file must not change (SPEC H1): refuse to run one that did."""
+    freeze = EVALS_DIR / FREEZE_FILE
+    checksums = json.loads(freeze.read_text(encoding="utf-8")) if freeze.exists() else {}
+    for path in paths:
+        if not path.stem.endswith("_test"):
+            continue
+        if path.name not in checksums:
+            print(f"WARNING: {path.name} is not frozen yet (python -m app.evals.freeze)")
+            continue
+        problem = frozen_mismatch(path, checksums)
+        if problem:
+            raise SystemExit(f"refusing to run: {problem}")
+
+
+def viewer_for(row: EvalRow, cfg: dict) -> tuple[str, bool]:
+    """(role, preview_drafts) for one row: canary rows always ask as a member."""
+    view = row.asked_as
+    if view == "member":
+        return "member", False
+    if view == "staff":
+        return "staff", True
+    return cfg["role"], cfg["preview"]
+
+
+def rows_from_report(name: str) -> list[str]:
+    """The row ids of an earlier report, in its order (same rows before and after)."""
+    from app.evals.compare import find_report
+
+    data = json.loads(find_report(name).read_text(encoding="utf-8"))
+    return [r["id"] for r in data["records"]]
 
 
 def parse_opts(pairs: list[str]) -> dict[str, str]:
@@ -166,18 +224,18 @@ async def run_retrieval(
     rewriter=None,
     reranker=None,
 ) -> list[RetrievalRecord]:
-    viewer = Viewer(workspace_id=ws.id, role=cfg["role"])
     embedder = get_embedder(settings)
     records = []
     for row in rows:
+        role, preview = viewer_for(row, cfg)
         found = await retrieve(
             session,
-            viewer,
+            Viewer(workspace_id=ws.id, role=role),
             row.question,
             settings=settings,
             embedder=embedder,
             today=row.today or today_in_kolkata(),
-            preview_drafts=cfg["preview"],
+            preview_drafts=preview,
             rewriter=rewriter,
             reranker=reranker,
         )
@@ -217,17 +275,18 @@ async def _answer_one(
     )
     session.add(question)
     await session.commit()
+    role, preview = viewer_for(row, cfg)
     ctx = AskContext(
         session=session,
         settings=settings,
         chain=chain,
         embedder=get_embedder(settings),
-        viewer=Viewer(workspace_id=ws.id, role=cfg["role"]),
+        viewer=Viewer(workspace_id=ws.id, role=role),
         workspace=ws,
         conversation=conversation,
         user_message=question,
         history=[],
-        preview_drafts=cfg["preview"],
+        preview_drafts=preview,
         verified_matching=False,  # the eval measures search + answers, not verified answers
         today=row.today or today_in_kolkata(),
         search_rewriter=rewriter,
@@ -238,6 +297,51 @@ async def _answer_one(
             final = event.data
     message = await session.get(Message, final["message_id"]) if final.get("message_id") else None
     return final, message
+
+
+class WatchedChain:
+    """The answer chain, remembering the last "every provider failed" message, so the
+    runner can stop at a daily limit instead of waiting minutes per row."""
+
+    def __init__(self, chain) -> None:
+        self._chain = chain
+        self.last_error = ""
+
+    def __getattr__(self, name):
+        return getattr(self._chain, name)
+
+    async def stream(self, *args, **kwargs):
+        try:
+            async for item in self._chain.stream(*args, **kwargs):
+                yield item
+        except AllProvidersFailed as exc:
+            self.last_error = str(exc)
+            raise
+
+
+class DailyLimitReached(RuntimeError):
+    def __init__(self, message: str, records: list | None = None) -> None:
+        super().__init__(message)
+        self.records = records or []
+
+
+async def cited_sources(session: AsyncSession, citations: list[dict]) -> list[dict]:
+    """The text of each cited source (the judge and the hand-grade CSV read it)."""
+    out = []
+    for c in citations:
+        text = c.get("content") or ""  # the document catalog carries its own text
+        if not text and c.get("chunk_id"):
+            chunk = await session.get(Chunk, c["chunk_id"])
+            text = chunk.content if chunk is not None else ""
+        out.append(
+            {
+                "marker": c.get("marker"),
+                "title": c.get("title"),
+                "page": c.get("page"),
+                "text": text,
+            }
+        )
+    return out
 
 
 async def run_answers(
@@ -258,14 +362,20 @@ async def run_answers(
     )
     session.add(user)
     await session.flush()
-    chain = get_llm_chain(settings)
+    chain = WatchedChain(get_llm_chain(settings))
     records = []
     for row in rows:
         for _attempt in range(4):
+            chain.last_error = ""
             final, message = await _answer_one(
                 session, row, cfg, settings, ws, user, chain, rewriter
             )
             if final.get("code") != "llm_unavailable":
+                break
+            if "daily limit" in chain.last_error:
+                print(f"     {row.id}: DAILY LIMIT reached ({chain.last_error[:120]})", flush=True)
+                if args.stop_on_daily_limit:
+                    raise DailyLimitReached(chain.last_error, records)
                 break
             print(f"     {row.id}: LLM unavailable (rate limit?), waiting 65 s", flush=True)
             await asyncio.sleep(65)
@@ -274,6 +384,9 @@ async def run_answers(
         citations = final.get("citations", [])
         correct, right_page, lang_ok = grade_answer(row, answer_type, content, citations)
         llm_called = bool(message and message.provider)
+        tokens = None
+        if message is not None and llm_called:
+            tokens = (message.prompt_tokens or 0) + (message.completion_tokens or 0)
         records.append(
             AnswerRecord(
                 id=row.id,
@@ -291,31 +404,41 @@ async def run_answers(
                 latency_ms=final.get("latency_ms"),
                 model=final.get("model"),
                 llm_called=llm_called,
+                tokens=tokens,
+                prompt_version=final.get("prompt_version"),
+                split=row.split,
+                sources=await cited_sources(session, citations),
+                checks=final.get("checks"),
             )
         )
         print(
             f"{'OK  ' if correct else 'BAD '} {row.id:<10} {row.category:<16} {answer_type:<9}"
-            f" page={right_page}",
+            f" page={right_page} tokens={tokens}",
             flush=True,
         )
-        if llm_called and message is not None:
+        if llm_called and tokens:
             # Stay under the provider's tokens-per-minute limit (Groq free tier: 8000).
-            tokens = (message.prompt_tokens or 0) + (message.completion_tokens or 0)
             await asyncio.sleep(max(args.sleep, tokens / args.tpm * 60 * 1.15))
     return records
 
 
-def write_report(cfg: dict, args, overrides: dict, summary: dict, records: list) -> Path:
+def write_report(
+    cfg: dict, args, overrides: dict, summary: dict, records: list, stopped: str = ""
+) -> Path:
     out_dir = Path(args.out) if args.out else cfg["reports"]
     out_dir.mkdir(parents=True, exist_ok=True)
-    name = f"{args.set}-{args.mode}-{args.label}"
+    name = f"{cfg['name']}-{args.mode}-{args.label}"
     payload = {
-        "set": args.set,
+        "set": cfg["name"],
         "mode": args.mode,
         "label": args.label,
         "created": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
         "options": overrides,
+        "split": args.split,
+        "view": cfg["view"],
         "sample_per_category": args.sample,
+        "rows_from": args.rows_from,
+        "stopped": stopped,
         "summary": summary,
         "records": as_dicts(records),
     }
@@ -324,8 +447,11 @@ def write_report(cfg: dict, args, overrides: dict, summary: dict, records: list)
     md = [
         f"# Eval report: {name}",
         "",
-        f"Created {payload['created']}; options {overrides or 'default'}; "
-        f"sample per category {args.sample or 'all'}.",
+        f"Created {payload['created']}; options {overrides or 'default'}; split {args.split}; "
+        f"view {cfg['view']}; sample per category {args.sample or 'all'}"
+        + (f"; rows from {args.rows_from}" if args.rows_from else "")
+        + (f"; STOPPED EARLY: {stopped}" if stopped else "")
+        + ".",
         "",
         markdown_table(summary),
         "",
@@ -335,15 +461,25 @@ def write_report(cfg: dict, args, overrides: dict, summary: dict, records: list)
 
 
 async def main_async(args: argparse.Namespace) -> int:
-    cfg = set_config(args.set)
+    cfg = set_config(args.set, args.view)
     settings, overrides = build_settings(args)
-    rows = load_rows(Path(args.questions) if args.questions else cfg["questions"])
+    paths = [Path(args.questions)] if args.questions else question_files(cfg, args.split)
+    check_frozen(paths)
+    rows = load_many(paths)
+    if args.rows_from:
+        by_id = {r.id: r for r in rows}
+        rows = [by_id[i] for i in rows_from_report(args.rows_from) if i in by_id]
     if args.ids:
         wanted = set(args.ids.split(","))
         rows = [r for r in rows if r.id in wanted]
+    if args.categories:
+        wanted = set(args.categories.split(","))
+        rows = [r for r in rows if r.category in wanted]
     rows = sample(rows, args.sample)
     engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
     started = time.perf_counter()
+    stopped = ""
+    records: list = []
     try:
         async with engine.connect() as conn:
             outer = await conn.begin()
@@ -356,36 +492,61 @@ async def main_async(args: argparse.Namespace) -> int:
                 if settings.QUERY_REWRITE:
                     reports = Path(args.out) if args.out else cfg["reports"]
                     rewriter = cached_rewriter(
-                        settings, ws, reports / f"rewrite-cache-{args.set}.json", args.rewrite_pause
+                        settings,
+                        ws,
+                        reports / f"rewrite-cache-{cfg['name']}.json",
+                        args.rewrite_pause,
                     )
                 reranker = None
                 if settings.LLM_RERANK:
                     reports = Path(args.out) if args.out else cfg["reports"]
-                    cache = reports / f"rerank-cache-{args.set}.json"
+                    cache = reports / f"rerank-cache-{cfg['name']}.json"
                     reranker = cached_reranker(settings, ws, cache)
                 if args.mode == "retrieval":
-                    records: list = await run_retrieval(
+                    records = await run_retrieval(
                         session, rows, cfg, settings, ws, rewriter, reranker
                     )
                     summary = summarize_retrieval(records)
                 else:
-                    records = await run_answers(session, rows, cfg, settings, ws, args, rewriter)
+                    try:
+                        records = await run_answers(
+                            session, rows, cfg, settings, ws, args, rewriter
+                        )
+                    except DailyLimitReached as exc:
+                        stopped = f"daily limit: {exc}"[:200]
+                        records = exc.records
                     summary = summarize_answers(records)
             finally:
                 await session.close()
                 await outer.rollback()  # nothing the eval did is kept
     finally:
         await engine.dispose()
-    path = write_report(cfg, args, overrides, summary, records)
+    path = write_report(cfg, args, overrides, summary, records, stopped)
     print()
     print(markdown_table(summary))
+    if args.mode == "answer":
+        calls = sum(r.llm_called for r in records)
+        tokens = sum(r.tokens or 0 for r in records)
+        print(f"\nLLM calls: {calls}; tokens: {tokens}")
+    if stopped:
+        print(f"STOPPED EARLY ({stopped}): {len(records)} of {len(rows)} rows answered")
     print(f"\n{len(rows)} rows in {time.perf_counter() - started:.0f} s; report: {path}")
-    return 0
+    return 3 if stopped else 0
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--set", choices=("dev", "pilot"), required=True)
+    parser.add_argument("--set", choices=("demo", "dev", "pilot"), required=True)
+    parser.add_argument("--split", choices=("all", "dev", "test"), default="all")
+    parser.add_argument("--view", choices=("member", "staff"), help="who asks (default: set's)")
+    parser.add_argument("--rows-from", help="the same rows as this earlier report")
+    parser.add_argument("--categories", help="only these categories (comma separated)")
+    parser.add_argument(
+        "--no-stop-on-daily-limit",
+        dest="stop_on_daily_limit",
+        action="store_false",
+        help="keep going (rows get errors) when the provider's daily limit is reached",
+    )
     parser.add_argument("--mode", choices=("retrieval", "answer"), default="retrieval")
     parser.add_argument("--label", default="run")
     parser.add_argument("--opt", action="append", default=[], help="SETTING=value (repeatable)")
