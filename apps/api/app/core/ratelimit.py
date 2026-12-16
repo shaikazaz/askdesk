@@ -1,4 +1,4 @@
-"""Redis rate limits and login lockout (SPEC A6, A8).
+"""Redis rate limits and login lockout (SPEC A6, A8, E5).
 
 - Fixed-window counters: INCR a key named after the window; the key expires with it.
 - Lockout counts failed logins per workspace + email, whether or not the account exists,
@@ -6,8 +6,10 @@
 Keys hold hashes, not raw emails, so Redis never stores personal data in clear text.
 """
 
+import datetime as dt
 import hashlib
 import time
+from zoneinfo import ZoneInfo
 
 from fastapi import Request
 from redis.asyncio import Redis
@@ -16,6 +18,7 @@ from app.core.errors import AppError
 
 TOO_MANY = "Too many requests. Please wait a moment and try again."
 LOCKED = "Too many failed attempts. Please try again later."
+KOLKATA = ZoneInfo("Asia/Kolkata")
 
 
 def client_ip(request: Request) -> str:
@@ -80,3 +83,47 @@ async def record_login_failure(
 
 async def clear_login_failures(redis: Redis, workspace_id: str, email: str) -> None:
     await redis.delete(_fail_key(workspace_id, email), _lock_key(workspace_id, email))
+
+
+# --- daily limits (SPEC E5): days start at midnight Asia/Kolkata -----------------------------
+
+DAILY_LIMIT_REACHED = "You have reached today's question limit. Please come back tomorrow."
+
+
+def kolkata_day(now: dt.datetime | None = None) -> str:
+    now = now or dt.datetime.now(dt.UTC)
+    return now.astimezone(KOLKATA).date().isoformat()
+
+
+def seconds_until_kolkata_midnight(now: dt.datetime | None = None) -> int:
+    now = (now or dt.datetime.now(dt.UTC)).astimezone(KOLKATA)
+    midnight = dt.datetime.combine(now.date() + dt.timedelta(days=1), dt.time(), KOLKATA)
+    return max(1, int((midnight - now).total_seconds()))
+
+
+def _daily_key(name: str, ident: str, now: dt.datetime | None) -> str:
+    return f"rl:{name}:{_key_part(ident)}:{kolkata_day(now)}"
+
+
+async def add_daily(redis: Redis, name: str, ident: str, *, now: dt.datetime | None = None) -> int:
+    """Add one to today's counter and return the new count."""
+    key = _daily_key(name, ident, now)
+    async with redis.pipeline(transaction=True) as pipe:
+        pipe.incr(key)
+        pipe.expire(key, 2 * 86400)
+        count, _ = await pipe.execute()
+    return count
+
+
+async def daily_count(
+    redis: Redis, name: str, ident: str, *, now: dt.datetime | None = None
+) -> int:
+    return int(await redis.get(_daily_key(name, ident, now)) or 0)
+
+
+async def hit_daily(
+    redis: Redis, name: str, ident: str, limit: int, *, now: dt.datetime | None = None
+) -> None:
+    """Count one request today; raise 429 (Retry-After = until midnight IST) past `limit`."""
+    if await add_daily(redis, name, ident, now=now) > limit:
+        raise RateLimited(seconds_until_kolkata_midnight(now), DAILY_LIMIT_REACHED)

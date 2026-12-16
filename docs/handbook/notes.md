@@ -427,3 +427,18 @@
 **Interview Qs:**
 1. *Why validate and save the question before the stream starts?* Once a 200 streaming response has begun, you can't change the status code. Errors the client must handle (422, 429, 404) have to be decided first.
 2. *How do you stop a hidden document from leaking through the answer?* There is only one way to read chunks (`visible_chunks`), and canary tests plant secret words in drafts, staff-only and replaced documents and check the LLM prompt, the stream and the database for them.
+
+## P5 E5 + E6: Question limits, daily workspace cap, verified answers when the LLM can't be used (SPEC E5, E6)
+**Why:** free LLM tiers have daily quotas; one busy day (or one abusive user) must not use them up for everyone. When the model is down, staff-approved answers are still trustworthy, so students should still get them.
+**How it works:**
+- Limits are checked after the question is validated and before anything is saved (a refused question is not stored and makes no LLM call):
+  members, staff and admins: 10 a minute and 100 a day per account; guests: 5 a minute and 30 a day per IP (a new guest account costs one click, so counting per account would limit nothing). Over a limit → 429 with `Retry-After` (seconds to the next minute, or to midnight in Kolkata for daily limits).
+- Daily counters are Redis keys named with the Kolkata date (`rl:<name>:<hash>:2026-12-16`), kept 2 days. Keys hold a hash, never a raw IP or user id.
+- Workspace cap (`DAILY_REQUEST_CAP`): each question that reaches the LLM adds 1, once (its rewrite and answer count together). A weak search that never calls the LLM adds nothing. At the cap the workspace is in verified-answers-only mode until midnight: `meta.mode = "verified_only"`, no rewrite, no LLM call; a close approved verified answer is served (`answer_type = verified`, `done.verified = {id, question}`, `messages.verified_answer_id`), otherwise an `error` event `daily_cap` with a clear message.
+- E6 order: each provider is retried (`LLM_RETRIES`, doubling backoff), then the next provider (E1 chain); when all fail, a close approved verified answer is served; if none matches, the friendly `llm_unavailable` message.
+- `find_verified_answer()`: approved answers in the viewer's workspace, cosine similarity of question embeddings ≥ `VERIFIED_MATCH_MIN_SIMILARITY` (0.92). An answer is skipped if any of its source documents fails the one permission filter (a staff-only or replaced source hides it from members). Knowledge-gap answers (no sources) are served. Prompt 6 (F3) adds matching before every answer, the feature flag and the near-miss rule.
+**Files:** `app/services/ask_limits.py` (`check_ask_limits`, `WorkspaceQuota`), `app/core/ratelimit.py` (`hit_daily`, `add_daily`, `kolkata_day`), `app/services/verified.py`, `app/services/answer.py` (`_verified`, verified-only branch), `app/api/ask.py`.
+**Tests:** `test_ask_limits.py` (21: 10/min, daily, per account, staff, guests per IP across accounts, 5/min default, too-long question not counted, cap → no LLM call, cap still serves verified, no rewrite at the cap, weak questions not counted, follow-up counted once, cap per workspace, Kolkata midnight, hashed keys), `test_verified_fallback.py` (13).
+**Interview Qs:**
+1. *Why count the workspace cap only when the LLM is really called?* The cap protects the provider quota. A "not found" from a weak search costs nothing, so it should not block other students.
+2. *Why may a verified answer be hidden from a member?* It was written from sources. If one source is staff-only, showing the answer would leak that document's content, so the same permission filter decides.

@@ -1,5 +1,8 @@
 """Answer one question as a stream of events (SPEC D2-D4, E1-E6).
 
+Daily cap reached (E5): no LLM call; a close approved verified answer or a clear message.
+All providers failed (E6): a close approved verified answer or a friendly message.
+
 Steps: follow-up rewrite (D3) -> embed -> hybrid search (D2) -> weak? not found without an
 LLM call (E3) -> context (D4) -> prompt (E2) -> stream through the provider chain (E1)
 -> NOT_FOUND gate and live citations (E3) -> save the answer (E4) -> done.
@@ -37,6 +40,7 @@ from app.services.permissions import Viewer
 from app.services.prompts import ANSWER_PROMPT_VERSION, answer_messages, today_in_kolkata
 from app.services.rewrite import Turn, rewrite_question
 from app.services.search import hybrid_search
+from app.services.verified import find_verified_answer
 
 log = get_logger("app.services.answer")
 
@@ -47,6 +51,10 @@ NOT_FOUND_MESSAGE = (
 LLM_DOWN_MESSAGE = "The AI helper is not available right now. Please try again in a few minutes."
 STREAM_BROKEN_MESSAGE = "The answer stopped halfway. Please ask again."
 INTERNAL_MESSAGE = "Something went wrong while answering. Please try again."
+DAILY_CAP_MESSAGE = (
+    "Today's AI answer limit for this workspace has been reached, so only verified answers "
+    "are available until midnight. Please try again tomorrow or ask a coordinator."
+)
 
 
 @dataclass(frozen=True)
@@ -69,6 +77,8 @@ class AskContext:
     user_message: Message
     history: list[Turn]
     preview_drafts: bool = False
+    # Daily workspace cap reached (SPEC E5): no LLM call, verified answers only.
+    verified_only: bool = False
     started: float = field(default_factory=time.perf_counter)
     # Called once, right before the first LLM call of this question (daily cap, E5).
     on_llm_use: Any = None
@@ -85,6 +95,7 @@ class Outcome:
     prompt_tokens: int | None = None
     completion_tokens: int | None = None
     verified_answer_id: uuid.UUID | None = None
+    verified_question: str | None = None
     error_code: str | None = None
 
 
@@ -135,6 +146,11 @@ async def _finish(ctx: AskContext, outcome: Outcome) -> Event:
         "model": outcome.model,
         "prompt_version": outcome.prompt_version,
     }
+    if outcome.verified_answer_id is not None:
+        data["verified"] = {
+            "id": str(outcome.verified_answer_id),
+            "question": outcome.verified_question,
+        }
     if outcome.answer_type == "error":
         return Event("error", {**data, "code": outcome.error_code, "message": outcome.content})
     return Event("done", data)
@@ -147,6 +163,26 @@ async def _embed(ctx: AskContext, text: str) -> list[float] | None:
     except EmbeddingError as exc:  # search still runs on keywords
         log.warning("question_embedding_failed", error=str(exc))
         return None
+
+
+async def _verified(ctx: AskContext, vector: list[float] | None) -> list[Event] | None:
+    """Events serving an approved verified answer, or None if no close match (E5, E6)."""
+    match = await find_verified_answer(
+        ctx.session,
+        ctx.viewer,
+        vector,
+        min_similarity=ctx.settings.VERIFIED_MATCH_MIN_SIMILARITY,
+    )
+    if match is None:
+        return None
+    log.info("verified_answer_served", similarity=round(match.similarity, 3))
+    outcome = Outcome(
+        "verified",
+        match.answer,
+        verified_answer_id=match.id,
+        verified_question=match.question,
+    )
+    return [Event("token", {"text": match.answer}), await _finish(ctx, outcome)]
 
 
 async def _use_llm(ctx: AskContext) -> None:
@@ -174,11 +210,12 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     scope = DataScope.of(ctx.workspace)
     question = ctx.user_message.content
 
-    # D3: follow-up -> standalone question
-    if ctx.history:
+    # D3: follow-up -> standalone question (needs the LLM, so not in verified-only mode)
+    history = [] if ctx.verified_only else ctx.history
+    if history:
         await _use_llm(ctx)
     rewrite = await rewrite_question(
-        ctx.chain, scope, ctx.history, question, history_limit=s.REWRITE_HISTORY_MESSAGES
+        ctx.chain, scope, history, question, history_limit=s.REWRITE_HISTORY_MESSAGES
     )
     standalone = rewrite.question
     ctx.user_message.standalone_question = standalone
@@ -189,11 +226,22 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             "user_message_id": str(ctx.user_message.id),
             "standalone_question": standalone,
             "prompt_version": ANSWER_PROMPT_VERSION,
+            "mode": "verified_only" if ctx.verified_only else "normal",
         },
     )
+    vector = await _embed(ctx, standalone)
+
+    # E5: daily workspace cap reached -> verified answers only, no LLM call
+    if ctx.verified_only:
+        events = await _verified(ctx, vector)
+        if events is None:
+            outcome = Outcome("error", DAILY_CAP_MESSAGE, error_code="daily_cap")
+            events = [await _finish(ctx, outcome)]
+        for event in events:
+            yield event
+        return
 
     # D2: hybrid search through the one permission filter
-    vector = await _embed(ctx, standalone)
     result = await hybrid_search(
         ctx.session, ctx.viewer, standalone, vector, settings=s, preview_drafts=ctx.preview_drafts
     )
@@ -246,8 +294,15 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             for event in citation_events():
                 yield event
     except AllProvidersFailed as exc:
+        # E6: retries and fallback are done -> a verified answer if one matches, else a
+        # friendly message.
         log.warning("all_llm_providers_failed", error=str(exc)[:300])
-        yield await _finish(ctx, Outcome("error", LLM_DOWN_MESSAGE, error_code="llm_unavailable"))
+        events = await _verified(ctx, vector)
+        if events is None:
+            outcome = Outcome("error", LLM_DOWN_MESSAGE, error_code="llm_unavailable")
+            events = [await _finish(ctx, outcome)]
+        for event in events:
+            yield event
         return
     except StreamBroken:
         yield await _finish(

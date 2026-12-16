@@ -5,7 +5,7 @@ import datetime as dt
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ingest.chunking import build_header, count_tokens
-from app.models import Chunk, Document, Workspace
+from app.models import Chunk, Document, VerifiedAnswer, Workspace
 from app.providers.fakes import FakeEmbedder
 from tests.factories import make_document
 
@@ -68,3 +68,22 @@ async def make_doc_with_chunks(
     for i, content in enumerate(contents):
         await add_chunk(session, doc, content, index=i, page=i + 1, **chunk_kw)
     return doc
+
+
+VERIFIED_Q = "When is the DBMS exam?"
+
+
+async def add_verified(
+    session, ws, question=VERIFIED_Q, answer="Verified: 12 November, hall B.", **kw
+):
+    va = VerifiedAnswer(
+        workspace_id=ws.id,
+        question=question,
+        question_embedding=EMBEDDER.vector(question),
+        answer=answer,
+        status=kw.pop("status", "approved"),
+        **kw,
+    )
+    session.add(va)
+    await session.flush()
+    return va

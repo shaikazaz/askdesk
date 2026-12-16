@@ -26,6 +26,7 @@ from app.models import Conversation, Message
 from app.providers.base import Embedder, EmbeddingError
 from app.providers.chain import LLMChain
 from app.services.answer import AskContext, Event, answer_events
+from app.services.ask_limits import WorkspaceQuota, check_ask_limits
 from app.services.permissions import Viewer
 from app.services.rewrite import Turn
 from app.services.search import hybrid_search
@@ -121,14 +122,20 @@ async def _conversation(session, current: CurrentUser, conversation_id, question
 )
 async def ask(
     body: AskIn,
+    request: Request,
     current: AskerDep,
     session: SessionDep,
     settings: SettingsDep,
+    redis: RedisDep,
     chain: ChainDep,
     embedder: EmbedderDep,
 ) -> StreamingResponse:
     """Ask a question; the answer streams back with [S#] citations."""
     question = clean_question(body.question, settings.QUESTION_MAX_CHARS)
+    # E5: per-user (guests: per-IP) limits -> 429; daily workspace cap -> verified only.
+    await check_ask_limits(redis, settings, user=current.user, ip=ratelimit.client_ip(request))
+    quota = WorkspaceQuota(redis, current.workspace_id, settings.DAILY_REQUEST_CAP)
+    verified_only = await quota.reached()
     conversation, history = await _conversation(session, current, body.conversation_id, question)
     conversation.updated_at = utcnow()
     user_message = Message(
@@ -152,6 +159,8 @@ async def ask(
         user_message=user_message,
         history=history,
         preview_drafts=body.preview_drafts,
+        verified_only=verified_only,
+        on_llm_use=quota.consume,
     )
 
     async def stream() -> AsyncIterator[str]:
