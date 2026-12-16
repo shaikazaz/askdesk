@@ -102,6 +102,22 @@ def test_ocr_noise_and_ambiguous_lines_give_no_note(source):
     assert date_warnings(answers, [source]) == []
 
 
+CORRIGENDUM = "17 DEEPAVALI 29-09-2027 29-10-2027 FRIDAY"  # Circular 16: printed as / read as
+
+
+def test_a_corrigendum_settles_the_date_so_no_note():
+    """The full answer cites the holiday list AND Circular 16: no false warning."""
+    answer = (
+        "Deepavali 2027 is on 29-10-2027 (Friday), corrected by Circular 16 [S2]. "
+        "The List of Holidays 2027 had printed 29-09-2027 [S1]."
+    )
+    assert printed_weekdays(CORRIGENDUM) == []  # a list of dates: no pair
+    assert date_warnings(answer, [DEEPAVALI_ROW, CORRIGENDUM]) == []
+    assert date_warnings("It is on 29-10-2027 [S1].", [CORRIGENDUM]) == []
+    # the holiday list alone still gets the note
+    assert date_warnings(answer, [DEEPAVALI_ROW]) == [WARNING]
+
+
 def test_only_dates_in_the_answer_are_checked():
     assert date_warnings("Holi is on 22-03-2027 [S1].", [DEEPAVALI_ROW]) == []
 

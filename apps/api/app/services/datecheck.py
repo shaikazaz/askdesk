@@ -147,16 +147,22 @@ def printed_weekdays(text: str) -> list[tuple[dt.date, int]]:
 
 
 def date_warnings(answer: str, sources: list[str]) -> list[str]:
-    """One note per date in the answer that a source prints with the wrong weekday."""
+    """One note per date in the answer that a source prints with the wrong weekday.
+
+    No note when another cited source mentions the same date WITHOUT the wrong weekday: a
+    corrigendum ("DEEPAVALI printed as 29-09-2027, read as 29-10-2027") has already dealt
+    with it, and the answer can say so itself."""
     wrong: dict[dt.date, int] = {}
+    settled: set[dt.date] = set()
     for text in sources:
-        for day, weekday in printed_weekdays(text):
-            if day.weekday() != weekday:
-                wrong.setdefault(day, weekday)
+        bad = {day: weekday for day, weekday in printed_weekdays(text) if day.weekday() != weekday}
+        for day, weekday in bad.items():
+            wrong.setdefault(day, weekday)
+        settled |= {f.day for f in find_dates(text)} - set(bad)
     notes: list[str] = []
     seen: set[dt.date] = set()
     for found in find_dates(answer):
-        if found.day in wrong and found.day not in seen:
+        if found.day in wrong and found.day not in settled and found.day not in seen:
             seen.add(found.day)
             printed = WEEKDAY_FULL[wrong[found.day]]
             real = WEEKDAY_FULL[found.day.weekday()]
