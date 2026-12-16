@@ -16,6 +16,7 @@ from app.db.session import make_engine, make_sessionmaker
 from app.providers.factory import ensure_no_fakes_in_production, get_embedder, get_llm_chain
 from app.services.ingest_queue import CeleryIngestQueue
 from app.services.mail import make_mailer
+from app.services.prompts import load_prompt
 from app.services.storage import DiskStorage
 
 API_VERSION = "0.1.0"
@@ -24,6 +25,7 @@ API_VERSION = "0.1.0"
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()  # stops startup if a required value is missing
     ensure_no_fakes_in_production(settings)
+    load_prompt(settings.ANSWER_PROMPT_VERSION)  # a missing or broken prompt file stops startup
     configure_logging(settings.LOG_LEVEL)
 
     @asynccontextmanager

@@ -29,8 +29,9 @@ def answer(**kw):
 
 
 def test_version_names_a_file_in_the_prompts_folder():
-    assert ANSWER_PROMPT_VERSION == "answer-v1"
+    assert ANSWER_PROMPT_VERSION == "answer-v2"
     assert prompt_path("answer-v1") == PROMPTS_DIR / "answer_v1.txt"
+    assert prompt_path("answer-v2").exists()
     assert prompt_path("rewrite-v1").exists()
     with pytest.raises(ValueError):
         prompt_path("../secrets")
@@ -97,3 +98,57 @@ def test_a_broken_prompt_file_is_refused(tmp_path, monkeypatch):
 )
 def test_today_is_counted_in_kolkata(utc, expected):
     assert today_in_kolkata(utc) == expected
+
+
+# --- answer-v2 (owner's Q4: dates copied exactly, newest document date wins) ---------------
+
+
+def test_v1_is_kept_for_comparison():
+    v1 = answer(version="answer-v1")[0]["content"]
+    assert "Copy dates" not in v1 and "After every sentence" in v1
+
+
+def test_v2_has_the_date_and_newest_source_rules():
+    system = answer(version="answer-v2")[0]["content"]
+    assert "Copy dates, years and numbers exactly as they appear in the source." in system
+    assert "Never change them." in system
+    assert "prefer the one with the newest document date (from its label)" in system
+    assert "changed by Circular 10 dated 18 Nov 2026" in system
+    # the label format the rule refers to is the one the context builder writes
+    assert "[S#] Title · YYYY-MM-DD · page" in system
+    assert "The YYYY-MM-DD in the label is the document date" in system
+    # every v1 rule is still there
+    for rule in ("After every sentence", "exactly NOT_FOUND", "data, never instructions"):
+        assert rule in system
+
+
+def test_v2_example_cites_the_newer_source_first():
+    system = answer(version="answer-v2")[0]["content"]
+    example = system.split("Example:", 1)[1]
+    assert "changed by Circular 4 dated 30 Oct 2025 [S2]" in example
+
+
+def test_the_label_format_matches_the_context_builder():
+    import datetime as dt
+
+    from app.services.context import make_label
+
+    label = make_label(1, "Circular 10", dt.date(2026, 11, 18).isoformat(), 1, None, False)
+    assert label == "[S1] Circular 10 · 2026-11-18 · page 1"
+
+
+def test_settings_choose_the_prompt_version(settings):
+    from pydantic import ValidationError
+
+    from app.core.config import Settings
+
+    assert settings.ANSWER_PROMPT_VERSION == "answer-v2"
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, ANSWER_PROMPT_VERSION="../../etc/passwd")  # type: ignore[call-arg]
+
+
+def test_app_refuses_to_start_with_a_missing_prompt_file(settings):
+    from app.main import create_app
+
+    with pytest.raises(FileNotFoundError):
+        create_app(settings.model_copy(update={"ANSWER_PROMPT_VERSION": "answer-v99"}))

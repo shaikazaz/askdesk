@@ -37,7 +37,7 @@ from app.providers.openai_compat import estimate_tokens
 from app.services.citations import NotFoundGate, check_citations, new_valid_citations
 from app.services.context import build_context
 from app.services.permissions import Viewer
-from app.services.prompts import ANSWER_PROMPT_VERSION, answer_messages, today_in_kolkata
+from app.services.prompts import answer_messages, today_in_kolkata
 from app.services.rewrite import Turn, rewrite_question
 from app.services.search import hybrid_search
 from app.services.verified import find_verified_answer
@@ -225,7 +225,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             "conversation_id": str(ctx.conversation.id),
             "user_message_id": str(ctx.user_message.id),
             "standalone_question": standalone,
-            "prompt_version": ANSWER_PROMPT_VERSION,
+            "prompt_version": s.ANSWER_PROMPT_VERSION,
             "mode": "verified_only" if ctx.verified_only else "normal",
         },
     )
@@ -261,6 +261,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         question=standalone,
         sources_text=context.text,
         today=today_in_kolkata(),
+        version=s.ANSWER_PROMPT_VERSION,
     )
     sources = context.by_number()
     allowed = set(sources)
@@ -312,7 +313,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
                 STREAM_BROKEN_MESSAGE,
                 provider=provider,
                 model=model,
-                prompt_version=ANSWER_PROMPT_VERSION,
+                prompt_version=s.ANSWER_PROMPT_VERSION,
                 error_code="stream_broken",
             ),
         )
@@ -322,7 +323,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     common = {
         "provider": provider,
         "model": model,
-        "prompt_version": ANSWER_PROMPT_VERSION,
+        "prompt_version": s.ANSWER_PROMPT_VERSION,
         "prompt_tokens": tokens.prompt_tokens or estimate_tokens(messages),
         "completion_tokens": tokens.completion_tokens or count_tokens(full),
     }

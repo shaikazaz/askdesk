@@ -72,6 +72,8 @@ class Settings(BaseSettings):
     SEARCH_MIN_SIMILARITY: float = Field(default=0.50, ge=0, le=1)
     HNSW_EF_SEARCH: int = 100
     CONTEXT_TOKEN_BUDGET: int = 6000
+    # Which app/prompts/answer_v<N>.txt answers use (SPEC E2); saved with every answer.
+    ANSWER_PROMPT_VERSION: str = Field(default="answer-v2", pattern=r"^answer-v\d+$")
     REWRITE_HISTORY_MESSAGES: int = 6  # earlier messages shown to the follow-up rewrite
 
     # Question limits (SPEC E5). Days are counted in Asia/Kolkata.

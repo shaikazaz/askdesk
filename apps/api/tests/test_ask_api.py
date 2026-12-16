@@ -71,7 +71,7 @@ async def test_answer_streams_meta_tokens_citations_done(app, db_client, member)
     assert (done["provider"], done["model"], done["prompt_version"]) == (
         "ollama",
         "qwen-fake",
-        "answer-v1",
+        "answer-v2",
     )
 
 
@@ -92,7 +92,7 @@ async def test_the_answer_and_question_are_saved(app, db_client, db_session, mem
     assert (answer.provider, answer.model, answer.prompt_version) == (
         "ollama",
         "qwen-fake",
-        "answer-v1",
+        "answer-v2",
     )
     conversation = await db_session.get(Conversation, uuid.UUID(done["conversation_id"]))
     assert conversation.user_id == member.id
@@ -356,3 +356,14 @@ async def test_demo_workspace_may_use_gemini_as_fallback(app, db_client, db_sess
     _, events = await ask(db_client, "When is the DBMS exam?")
     assert last(events)["provider"] == "gemini"
     assert len(gemini.calls) == 1
+
+
+async def test_prompt_version_comes_from_settings(app, db_client, db_session, member):
+    app.state.settings = app.state.settings.model_copy(
+        update={"ANSWER_PROMPT_VERSION": "answer-v1"}
+    )
+    llm = use_llm(app, ANSWER)
+    _, events = await ask(db_client, "When is the DBMS exam?")
+    assert events[0][1]["prompt_version"] == "answer-v1"
+    assert last(events)["prompt_version"] == "answer-v1"
+    assert "Copy dates" not in llm.calls[0][0]["content"]  # the v1 system prompt was sent

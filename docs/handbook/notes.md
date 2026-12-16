@@ -477,3 +477,10 @@
 **Files:** `app/ingest/parsing.py` (`fix_ocr_ordinal_dates`, `_clean_ocr_line`), `scripts/docs_client.py` (`delete`).
 **Tests:** `test_ocr.py` (+19: the exact Circular 10 misreads, normal ordinals, 8 texts that must not change), `test_docs_client.py` (+1).
 **Interview Q:** *Why only repair digits after a leading zero?* "0274 December" can only be a padded day plus junk, but "2026 December" or "1874 December" could be a real year. A rule that rewrites real data is worse than the OCR error it fixes.
+
+## P5 B: Prompt answer-v2 (SPEC E2; owner's Q4)
+**Why:** in Q4 the model changed a year it copied, and it did not say which circular changed the date.
+**What changed (answer-v1 kept unchanged for comparison):** the prompt now explains the label (`[S#] Title · YYYY-MM-DD · page`: the date is the document date). New rule 3: "Copy dates, years and numbers exactly as they appear in the source. Never change them." Rule 5: if sources disagree, prefer the newest document date *from its label* and name the document that changed it ("changed by Circular 10 dated 18 Nov 2026"). The example shows two disagreeing sources.
+**How the version is chosen:** setting `ANSWER_PROMPT_VERSION` (default `answer-v2`, must match `answer-v<N>`). `create_app` loads the file at startup, so a missing or broken prompt stops the app instead of failing on the first question. The version is saved with every answer.
+**Tests:** `test_prompts.py` (+6: v1 still loads, v2 rules, the label format in the prompt matches `make_label`, settings validation, startup refuses a missing prompt), `test_ask_api.py` (+1: the setting decides which prompt is sent and saved).
+**Interview Q:** *Why make the prompt version a setting instead of a code constant?* You can switch back to v1 without a deploy if v2 turns out worse, and evals can run the same questions on both.
