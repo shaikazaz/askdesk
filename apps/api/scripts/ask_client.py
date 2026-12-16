@@ -38,6 +38,10 @@ except ImportError:  # imported by the tests as scripts.ask_client
 SESSION_COOKIES = ("access_token", "csrf_token")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(\"'])")
 _MARKER = re.compile(r"\[S\d+\]")
+# list marks at the start of a line ("- ", "1. ", "a) "): not the end of a sentence
+_LIST_MARK = re.compile(r"(?m)^\s*(?:[-*\u2022]|\d{1,2}[.)]|[a-z][.)])\s+")
+# what is left when only markers, full stops or spaces moved ("75%. [S1]" -> "75% [S1].")
+_LAYOUT = re.compile(r"\[S\d+\]|[\s.]")
 # "B.", "B.Sc.", "Dr." at the end of a piece: an abbreviation, not the end of a sentence.
 _ABBREVIATION_END = re.compile(r"(?:\b[A-Z](?:\.[A-Za-z]{1,3})*|\b(?:Dr|Mr|Mrs|Ms|Prof|No|St))\.$")
 
@@ -154,10 +158,16 @@ def citation_line(c: dict) -> str:
     return f"  [{c['marker']}] {c['title']} · {c.get('doc_date') or 'no date'} · {where}{ocr}"
 
 
-def print_result(result: Result, streamed: bool) -> None:
-    if result.answer_type != "answer" or not streamed:
-        if streamed:
-            print("\n(replaced by the final answer:)")
+def print_result(result: Result, streamed: str) -> None:
+    """streamed: the token text already shown. The server's final text can be shorter (the
+    grounding check drops sentences) or different (not found, error): then print it again."""
+    if not streamed:
+        print(result.content)
+    elif result.answer_type != "answer":
+        print("\n(replaced by the final answer:)")
+        print(result.content)
+    elif _LAYOUT.sub("", result.content) != _LAYOUT.sub("", streamed):
+        print("\n(the server removed unsupported sentences; final answer:)")
         print(result.content)
     else:
         print()
@@ -180,7 +190,7 @@ def dropped(result: Result) -> str:
 def sentence_coverage(content: str) -> tuple[int, int]:
     """(sentences with a [S#] marker at their end or inside, all sentences)."""
     pieces: list[str] = []
-    for piece in _SENTENCE.split(content.strip()):
+    for piece in _SENTENCE.split(_LIST_MARK.sub("", content).strip()):
         if pieces and _ABBREVIATION_END.search(pieces[-1]):
             pieces[-1] += " " + piece
         else:
@@ -267,7 +277,7 @@ def run_ask(client: AskClient, question: str, conversation_id=None, preview=Fals
     result = client.ask_waiting(
         question, conversation_id=conversation_id, preview_drafts=preview, on_text=show
     )
-    print_result(result, streamed=bool(streamed))
+    print_result(result, streamed="".join(streamed))
     return result
 
 

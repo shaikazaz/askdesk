@@ -3,7 +3,8 @@
 1. Markers written after the full stop ("75%. [S1]") are moved before it ("75% [S1].") so
    each marker belongs to its sentence.
 2. The answer is split into units: sentences, or a whole list (with its "... used for:"
-   line), so one citation at the end of a list covers the list.
+   line), so one citation at the end of a list covers the list. After a line ending in ":",
+   plain lines without a list mark also belong to the list, up to the first one with [S#].
 3. A unit without a valid [S#] is dropped (E2: cite after every sentence).
 4. Every number in a unit (days, years, amounts, percentages) must appear in the text or
    label of a source that unit cites; otherwise the unit is dropped. The label counts, so
@@ -25,7 +26,8 @@ _SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(\"'*" + "\u201c\u2018" + 
 _ABBREVIATION_END = re.compile(
     r"(?:\b[A-Z](?:\.[A-Za-z]{1,3})*|\b(?:Dr|Mr|Mrs|Ms|Prof|No|St|Sr|Jr|vs|approx))\.$"
 )
-_LIST_ITEM = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)])\s+")
+# "- x", "1. x", "2) x", "a. x", "b) x" (lowercase only: "B. Tech ..." is not a list item)
+_LIST_ITEM = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)]|[a-z][.)])\s+")
 _NUMBER = re.compile(r"\d+")
 _THOUSANDS = re.compile(r"(?<=\d),(?=\d)")
 
@@ -67,13 +69,17 @@ def _paragraphs(text: str) -> list[tuple[str, list[str]]]:
         if not line.strip():
             i += 1
             continue
-        starts_list = _LIST_ITEM.match(line) or (
-            line.endswith(":") and i + 1 < len(lines) and _LIST_ITEM.match(lines[i + 1])
-        )
-        if starts_list:
+        has_next = i + 1 < len(lines) and lines[i + 1].strip()
+        intro = line.endswith(":") and has_next
+        if intro or _LIST_ITEM.match(line):
             block = [line]
             i += 1
-            while i < len(lines) and _LIST_ITEM.match(lines[i]):
+            while i < len(lines) and lines[i].strip():
+                # bullets always continue the list; plain lines only after an intro and
+                # until the list's citation (Q7: "a. Field data collection\nLaboratory ...")
+                plain_ok = intro and not _MARKER.search("\n".join(block))
+                if not (_LIST_ITEM.match(lines[i]) or plain_ok):
+                    break
                 block.append(lines[i].rstrip())
                 i += 1
             out.append(("list", ["\n".join(block)]))
@@ -85,6 +91,12 @@ def _paragraphs(text: str) -> list[tuple[str, list[str]]]:
 
 def numbers_in(text: str) -> set[int]:
     return {int(n) for n in _NUMBER.findall(_THOUSANDS.sub("", text))}
+
+
+def _claimed_numbers(unit: str) -> set[int]:
+    """Numbers the answer states: not [S#] markers and not list marks like "2)"."""
+    lines = (_LIST_ITEM.sub("", line, count=1) for line in _MARKER.sub("", unit).splitlines())
+    return numbers_in("\n".join(lines))
 
 
 def _supported(n: int, allowed: set[int]) -> bool:
@@ -112,9 +124,7 @@ def ground_answer(text: str, sources: Mapping[int, Source]) -> Grounded:
             allowed: set[int] = set()
             for n in cited:
                 allowed |= numbers_in(sources[n].label) | numbers_in(sources[n].content)
-            missing = sorted(
-                n for n in numbers_in(_MARKER.sub("", unit)) if not _supported(n, allowed)
-            )
+            missing = sorted(n for n in _claimed_numbers(unit) if not _supported(n, allowed))
             if missing:
                 ungrounded += 1
                 unsupported.extend(missing)

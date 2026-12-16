@@ -241,7 +241,40 @@ def test_unreachable_api_is_reported(capsys):
             (1, 2),
         ),
         ("Contact Dr. Rao in room 4 [S1]. Fees are due [S2].", (2, 2)),
+        # answer-v2 run, Q7: "a." is a list mark, not the end of a sentence
+        ("Used for:\na. Field data collection\nLaboratory chemicals\nSensors etc [S1].", (1, 1)),
+        ("Steps:\n1. Apply online.\n2. Pay the fee [S1].", (1, 2)),
     ],
 )
 def test_abbreviations_do_not_end_sentences(content, expected):
     assert sentence_coverage(content) == expected
+
+
+def test_a_shortened_final_answer_is_printed(capsys):
+    """Answer-v2 run, Q8: the server dropped an uncited sentence, but the terminal still showed
+    only the streamed text. The final text must be printed when it differs."""
+    from scripts.ask_client import print_result
+
+    streamed = "Not postponed in December. They proceed as planned [S1]."
+    result = Result("q", "answer", "They proceed as planned [S1].")
+    print_result(result, streamed=streamed)
+    out = capsys.readouterr().out
+    assert "(the server removed unsupported sentences; final answer:)" in out
+    assert "-- answer" in out  # footer still printed
+    assert "They proceed as planned [S1]." in out
+
+
+def test_an_unchanged_answer_is_not_printed_twice(capsys):
+    from scripts.ask_client import print_result
+
+    print_result(Result("q", "answer", "On Monday [S1]."), streamed="On Monday [S1].")
+    out = capsys.readouterr().out
+    assert "On Monday" not in out and "final answer" not in out
+
+
+def test_a_moved_marker_is_not_reported_as_a_change(capsys):
+    """The server writes "75% [S1]." for the streamed "75%. [S1]": nothing was removed."""
+    from scripts.ask_client import print_result
+
+    print_result(Result("q", "answer", "It is 75% [S1]."), streamed="It is 75%. [S1]")
+    assert "final answer" not in capsys.readouterr().out

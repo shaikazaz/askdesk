@@ -100,6 +100,46 @@ def test_a_list_is_one_unit_covered_by_its_citation():
     assert result.text == text.replace("etc. [S1]", "etc [S1].")  # marker before the stop
 
 
+def test_a_list_without_bullet_marks_is_one_unit():
+    """Q7 of the answer-v2 run: the model wrote "a." on the first item and no marks after it.
+    Before the fix each line was its own "sentence", so 6 lines were dropped as uncited."""
+    text = (
+        "The SEED grant money can be used for:\na. Field data collection\n"
+        "Laboratory chemicals and consumables\nCharacterization/ User Charge\n"
+        "Charges towards secondary data\nSmall electronic equipment/sensors etc. [S1]"
+    )
+    result = ground_answer(text, {1: src(1, "Field data collection, chemicals, sensors")})
+    assert (result.kept, result.dropped_uncited) == (1, 0)
+    assert result.text == text.replace("etc. [S1]", "etc [S1].")
+
+
+def test_an_unmarked_list_needs_its_citation():
+    text = "It can be used for:\nField data collection\nSensors"
+    result = ground_answer(text, {1: src(1, "Field data collection, sensors")})
+    assert (result.kept, result.dropped_uncited, result.text) == (0, 1, "")
+
+
+def test_an_unmarked_list_ends_at_its_citation():
+    """A plain line after the cited last item is a new sentence and needs its own marker."""
+    text = "Used for:\nField data collection\nSensors [S1].\nAsk the dean for more."
+    result = ground_answer(text, {1: src(1, "Field data collection, sensors")})
+    assert (result.kept, result.dropped_uncited) == (1, 1)
+    assert result.text == "Used for:\nField data collection\nSensors [S1]."
+
+
+@pytest.mark.parametrize("item", ["a. Item", "b) Item", "- Item", "1. Item", "2) Item"])
+def test_list_item_marks(item):
+    text = f"Rules:\n{item}\n- Last [S1]"
+    assert ground_answer(text, {1: src(1, "Item Last")}).kept == 1
+
+
+def test_a_line_starting_with_b_tech_is_not_a_list():
+    """Capital "B. Tech" at the start of a line keeps its two sentences apart."""
+    text = "B. Tech exams are not postponed [S1]. Others are."
+    result = ground_answer(text, {1: src(1, "B. Tech exams")})
+    assert (result.kept, result.dropped_uncited) == (1, 1)
+
+
 def test_a_list_with_an_unknown_number_is_dropped_whole():
     text = "Fees:\n- Tuition 90000\n- Hostel 40000 [S1]"
     result = ground_answer(text, {1: src(1, "Tuition fee is 90,000 per year.")})
