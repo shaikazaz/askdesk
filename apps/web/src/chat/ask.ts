@@ -15,7 +15,12 @@ export type Citation = {
   is_ocr: boolean
   kind?: 'chunk' | 'catalog'
   content?: string // the catalog's own text (it has no chunk to load)
+  // 7.7 "Can I trust this source?": a newer cited document changed it, or a newer version exists
+  changed_by?: DocRef
+  newer_version?: DocRef
 }
+
+export type DocRef = { title: string; doc_date: string | null }
 
 export type VerifiedSource = { document_id: string; title: string; doc_date: string | null }
 

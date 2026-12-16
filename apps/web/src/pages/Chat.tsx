@@ -13,7 +13,7 @@ import { AnswerMarkdown } from '../chat/AnswerMarkdown'
 import { type AnswerType, type Citation, type Suggestion, type VerifiedSource, askStream } from '../chat/ask'
 import { EscalateDialog } from '../chat/EscalateDialog'
 import { FeedbackBar } from '../chat/Feedback'
-import { OCR_NOTE, SourceViewer, formatDate, placeLabel } from '../chat/SourceViewer'
+import { OCR_NOTE, SourceViewer, formatDate, freshnessNote, placeLabel } from '../chat/SourceViewer'
 import { Alert, Badge, Button, Spinner } from '../components/ui'
 
 export const MAX_QUESTION = 500
@@ -116,6 +116,9 @@ function SourcesList({ citations, onOpen }: { citations: Citation[]; onOpen: (c:
                   {formatDate(c.doc_date)}
                   {placeLabel(c) && ` · ${placeLabel(c)}`}
                 </span>
+                {freshnessNote(c) && (
+                  <span className="block text-xs font-medium text-amber-800">{freshnessNote(c)}</span>
+                )}
               </span>
             </button>
           </li>

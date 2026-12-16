@@ -39,6 +39,22 @@ def test_version_names_a_file_in_the_prompts_folder():
         prompt_path("../secrets")
 
 
+def test_answer_v5_adds_the_student_first_and_condition_rules():
+    """Prompt 8B: 0.1 (conditions) and 7.1-7.6 (newest wins, year, past/upcoming, last
+    year's documents, per programme, direct answer first) in one prompt version."""
+    system = answer(version="answer-v5")[0]["content"].lower()
+    assert "keep every condition exactly" in system
+    assert "never add groups" in system and "document title" in system
+    assert "newest document date" in system and "never give the older value" in system
+    assert "last year's calendar" in system
+    assert "always name the year" in system and "next one after today's date" in system
+    assert "upcoming items first" in system and "past tense" in system
+    assert "which programme and semester?" in system
+    assert "start with the direct answer" in system
+    user = answer(version="answer-v5")[1]["content"]
+    assert "Question:" in user and TODAY.isoformat() in user
+
+
 def test_system_prompt_has_every_rule():
     system = answer()[0]["content"].lower()
     assert "only" in system and "sources" in system  # answer only from sources

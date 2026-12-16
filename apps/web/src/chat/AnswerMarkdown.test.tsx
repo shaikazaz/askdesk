@@ -20,8 +20,18 @@ describe('AnswerMarkdown', () => {
   it('turns known [S#] markers into chips that open the source', async () => {
     const onOpen = vi.fn()
     render(<AnswerMarkdown text="Exams start on 5 January [S1]." citations={[CITE]} onOpen={onOpen} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Source 1: Exam rules, page 3' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Source 1: Exam rules, 16 Jul 2025, page 3' }))
     expect(onOpen).toHaveBeenCalledWith(CITE)
+  })
+
+  it('a chip shows the document date and, when known, that a later document changed it (7.7)', () => {
+    const old = { ...CITE, changed_by: { title: 'Circular 15', doc_date: '2026-12-11' } }
+    render(<AnswerMarkdown text="Classes start on 25 January [S1]." citations={[old]} onOpen={() => undefined} />)
+    const chip = screen.getByRole('button', {
+      name: 'Source 1: Exam rules, 16 Jul 2025, page 3. Changed later by Circular 15 (11 Dec 2026)',
+    })
+    expect(chip).toHaveTextContent('S1· 16 Jul 2025')
+    expect(chip).toHaveAttribute('title', 'Changed later by Circular 15 (11 Dec 2026)')
   })
 
   it('leaves unknown markers as plain text', () => {

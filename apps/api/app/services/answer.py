@@ -44,6 +44,7 @@ from app.services.citations import NotFoundGate, check_citations, new_valid_cita
 from app.services.clarify import clarify_message, closest_documents, is_vague
 from app.services.context import add_catalog, build_context
 from app.services.datecheck import date_warnings
+from app.services.freshness import annotate_citations
 from app.services.grounding import ground_answer, numbers_in
 from app.services.language import language_note
 from app.services.permissions import Viewer
@@ -489,5 +490,9 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         if warnings:
             log.info("answer_date_warning", count=len(warnings))
             text = text.rstrip() + "\n\n" + "\n".join(warnings)
+    # 7.7: "changed by a later circular" / "newer version" hints for the citation chips
+    citations = await annotate_citations(
+        ctx.session, ctx.viewer, text, citations, preview=ctx.preview_drafts
+    )
     outcome = Outcome("answer", text, citations=citations, checks=checks, **common)
     yield await _finish(ctx, outcome)

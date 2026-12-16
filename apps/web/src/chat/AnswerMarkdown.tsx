@@ -3,6 +3,7 @@
 // stay plain text.
 import Markdown, { type Components } from 'react-markdown'
 import type { Citation } from './ask'
+import { formatDate, freshnessNote } from './SourceViewer'
 
 const MARKER = /\[S(\d{1,2})\]/g
 const CITE_PREFIX = '#cite-'
@@ -42,13 +43,17 @@ export function AnswerMarkdown({
             <button
               type="button"
               onClick={() => onOpen(citation)}
-              aria-label={`Source ${citation.n}: ${citation.title}${citation.page ? `, page ${citation.page}` : ''}`}
+              aria-label={`Source ${citation.n}: ${citation.title}${citation.doc_date ? `, ${formatDate(citation.doc_date)}` : ''}${citation.page ? `, page ${citation.page}` : ''}${freshnessNote(citation) ? `. ${freshnessNote(citation)}` : ''}`}
+              title={freshnessNote(citation) ?? undefined}
               data-inline-chip
               // Small inside the sentence; the ::before layer makes the tap area 44 px+
               // without making the line taller. The Sources list below has full-size buttons.
-              className="relative mx-0.5 inline-flex items-center rounded-full border border-blue-300 bg-blue-50 px-2 align-baseline text-xs font-semibold leading-5 text-blue-900 before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] hover:bg-blue-100 focus-visible:outline-2 focus-visible:outline-blue-700"
+              // 7.7: the chip shows the document date; an amber chip was changed later.
+              className={`relative mx-0.5 inline-flex items-center gap-1 rounded-full border px-2 align-baseline text-xs font-semibold leading-5 before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] focus-visible:outline-2 focus-visible:outline-blue-700 ${freshnessNote(citation) ? 'border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100' : 'border-blue-300 bg-blue-50 text-blue-900 hover:bg-blue-100'}`}
             >
               S{citation.n}
+              {citation.doc_date && <span className="font-normal">· {formatDate(citation.doc_date)}</span>}
+              {freshnessNote(citation) && <span aria-hidden="true">↻</span>}
             </button>
           )
         }

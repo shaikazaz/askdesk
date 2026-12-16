@@ -13,10 +13,11 @@ back at the end: answers, conversations and the eval user are never saved.
 Sets (each split into a dev file and a frozen test file, SPEC H1):
   demo   evals/demo_dev.jsonl + evals/demo_test.jsonl, public demo workspace, member view.
          Reports in evals/reports/ (committed). "dev" is the old name of this set.
-  pilot  private/eval/pilot_dev.jsonl + pilot_test.jsonl, pilot workspace, staff view with
-         drafts (most pilot documents are still drafts). `--view member` asks as a student
-         would (published documents only). Reports in private/eval/reports/ (never
-         committed: they hold real document titles and answers).
+  pilot  private/eval/pilot_dev.jsonl + pilot_test.jsonl, pilot workspace, MEMBER view (what
+         a student sees: published documents only); `--view staff` previews drafts too.
+         The pilot documents are the real college documents plus 5 synthetic upcoming
+         documents and one new version, marked as synthetic in their footer. Reports in
+         private/eval/reports/ (never committed: they hold real document titles and answers).
 --split dev|test|all picks the files (default all). The test files are frozen: the runner
 refuses one whose SHA-256 differs from evals/frozen.json.
 """
@@ -79,10 +80,11 @@ def set_config(name: str, view: str | None = None) -> dict:
             "reports": EVALS_DIR / "reports",
         }
     elif name == "pilot":
+        # Member view (owner, Prompt 8B): what a student sees. --view staff is the extra column.
         cfg = {
             "workspace": "cse",
-            "role": "staff",
-            "preview": True,
+            "role": "member",
+            "preview": False,
             "folder": PRIVATE_EVAL_DIR,
             "reports": PRIVATE_EVAL_DIR / "reports",
         }

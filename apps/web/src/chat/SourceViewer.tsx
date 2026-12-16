@@ -15,6 +15,17 @@ export function placeLabel(c: { page: number | null; section: string | null }): 
   return parts.join(' · ')
 }
 
+// 7.7: a short warning for a citation that a later document changed (or a newer version).
+export function freshnessNote(citation: Citation): string | null {
+  if (citation.changed_by) {
+    return `Changed later by ${citation.changed_by.title}${citation.changed_by.doc_date ? ` (${formatDate(citation.changed_by.doc_date)})` : ''}`
+  }
+  if (citation.newer_version) {
+    return `A newer version exists: ${citation.newer_version.title}${citation.newer_version.doc_date ? ` (${formatDate(citation.newer_version.doc_date)})` : ''}`
+  }
+  return null
+}
+
 export function formatDate(iso: string | null | undefined): string {
   if (!iso) return 'No date'
   const [y, m, d] = iso.split('-').map(Number)
