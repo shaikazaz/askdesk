@@ -1,0 +1,77 @@
+"""Personal-data warning (SPEC B7): phone numbers, emails and the workspace's roll-number
+pattern. Findings block publishing until a staff member confirms the document is fine.
+
+Only counts and masked samples are stored ("98******10"), never the full values: the
+warning must not become a second copy of the personal data.
+"""
+
+import re
+from collections.abc import Iterable
+from typing import Any
+
+from app.core.logging import get_logger
+
+log = get_logger("app.ingest.pii")
+
+# Indian mobile numbers: optional +91 / 91 / 0, then 10 digits starting with 6-9.
+# Spaces or dashes are allowed between digit groups ("98765 43210", "+91-98765-43210").
+PHONE = re.compile(r"(?<![\w+])(?:(?:\+?91)[\s-]?|0)?[6-9](?:[\s-]?\d){9}(?!\w)")
+EMAIL = re.compile(r"(?<![\w.+-])[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+MAX_SAMPLES = 5
+MAX_PATTERN_LENGTH = 200
+KINDS = ("phone", "email", "roll_number")
+
+
+def mask(kind: str, value: str) -> str:
+    if kind == "email":
+        name, _, domain = value.partition("@")
+        return f"{name[:1]}***@{domain}"
+    compact = re.sub(r"[\s-]", "", value)
+    if len(compact) <= 4:
+        return "*" * len(compact)
+    return compact[:2] + "*" * (len(compact) - 4) + compact[-2:]
+
+
+def compile_roll_pattern(pattern: object) -> re.Pattern[str] | None:
+    """The admin's roll-number regex from workspace settings, or None if unset or invalid."""
+    if not isinstance(pattern, str) or not pattern.strip():
+        return None
+    if len(pattern) > MAX_PATTERN_LENGTH:
+        log.warning("roll_number_pattern_too_long")
+        return None
+    try:
+        return re.compile(pattern)
+    except re.error:
+        log.warning("roll_number_pattern_invalid")
+        return None
+
+
+def find_personal_data(
+    texts: Iterable[tuple[int | None, str]], roll_pattern: re.Pattern[str] | None = None
+) -> dict[str, Any] | None:
+    """{"counts": {...}, "samples": [{"kind", "page", "masked"}]} or None if nothing found.
+
+    texts: (page, text) pairs. Each value is counted once per place it appears.
+    """
+    patterns: list[tuple[str, re.Pattern[str]]] = [("email", EMAIL), ("phone", PHONE)]
+    if roll_pattern is not None:
+        patterns.append(("roll_number", roll_pattern))
+    counts = dict.fromkeys(KINDS, 0)
+    samples: list[dict[str, Any]] = []
+    for page, text in texts:
+        # Spans already counted: the digits inside an email are not also a phone number.
+        taken: list[tuple[int, int]] = []
+        for kind, pattern in patterns:
+            for match in pattern.finditer(text):
+                start, end = match.span()
+                if end == start or any(s < end and start < e for s, e in taken):
+                    continue
+                taken.append((start, end))
+                counts[kind] += 1
+                if len(samples) < MAX_SAMPLES:
+                    samples.append(
+                        {"kind": kind, "page": page, "masked": mask(kind, match.group())}
+                    )
+    if not any(counts.values()):
+        return None
+    return {"counts": counts, "samples": samples}

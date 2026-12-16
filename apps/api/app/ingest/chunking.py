@@ -1,0 +1,206 @@
+"""Splits parsed blocks into chunks for search (SPEC C3) and builds embed_text (SPEC C4).
+
+Rules:
+- About `max_tokens` (400) tokens per chunk, with about `overlap_tokens` (60) tokens of
+  whole sentences repeated from the end of the previous chunk.
+- A chunk never ends in the middle of a sentence. Only a single sentence longer than a whole
+  chunk is cut: first at its line breaks (table rows), then between words.
+- A chunk never mixes pages or sections, so each chunk keeps one page and one section and a
+  citation can point to the right place.
+
+Token counts are an estimate (words and punctuation marks). bge-m3's own tokenizer is not
+loaded: it would cost memory for a number that only needs to be roughly right.
+"""
+
+import datetime as dt
+import re
+from dataclasses import dataclass
+
+from app.ingest.parsing import Block
+
+_TOKEN = re.compile(r"\w+|[^\w\s]")
+# End of a sentence: . ! or ? (plus closing quotes/brackets) followed by whitespace.
+_CLOSE_QUOTES = "\"'\u201d\u2019)]"  # straight and curly closing quotes, brackets
+_OPEN_QUOTES = "(\"'\u201c\u2018["
+_SENTENCE_END = re.compile(r"[.!?][\"'\u201d\u2019)\]]*(?=\s)")
+# A line break that starts a list item is also a boundary: "- item", "• item", "2. item", "(b) x".
+_LIST_BREAK = re.compile(r"\n(?=\s*(?:[-•*▪●]|\(?\d{1,3}[.)]|\(?[a-z][.)])\s)")
+_PARAGRAPH_BREAK = re.compile(r"\n\s*\n")
+# A period after these is not the end of a sentence.
+_ABBREVIATIONS = {
+    "dr", "mr", "mrs", "ms", "prof", "no", "nos", "e.g", "i.e", "vs", "st", "jr", "sr",
+    "fig", "sec", "vol", "dept", "approx", "rs", "sl", "s.no", "b.tech", "m.tech", "ph.d",
+    "a.m", "p.m", "etc", "govt", "univ", "ref", "max", "min", "est",
+}  # fmt: skip
+HEADER_SEPARATOR = " · "
+
+
+def count_tokens(text: str) -> int:
+    return len(_TOKEN.findall(text))
+
+
+def _ends_with_abbreviation(text: str) -> bool:
+    words = text.split()
+    if not words:
+        return False
+    word = words[-1].rstrip(".!?" + _CLOSE_QUOTES).lstrip(_OPEN_QUOTES).lower()
+    return word in _ABBREVIATIONS or (len(word) == 1 and word.isalpha())
+
+
+def split_sentences(text: str) -> list[str]:
+    """Sentences, in order. When in doubt it does NOT split (merging two sentences is
+    harmless; cutting one in half is what C3 forbids)."""
+    sentences: list[str] = []
+    for paragraph in _PARAGRAPH_BREAK.split(text):
+        for part in _LIST_BREAK.split(paragraph):
+            start = 0
+            for match in _SENTENCE_END.finditer(part):
+                end = match.end()
+                rest = part[end:].lstrip()
+                if not rest:
+                    break
+                nxt = rest[0]
+                if not (nxt.isupper() or nxt.isdigit() or nxt in _OPEN_QUOTES + "•-*▪●"):
+                    continue
+                if _ends_with_abbreviation(part[start : match.start() + 1]):
+                    continue
+                sentences.append(part[start:end].strip())
+                start = end
+            tail = part[start:].strip()
+            if tail:
+                sentences.append(tail)
+    return [s for s in sentences if s]
+
+
+@dataclass(frozen=True)
+class _Unit:
+    text: str
+    tokens: int
+    new_block: bool  # first unit of a block: joined with a line break, not a space
+
+
+def _split_long(sentence: str, max_tokens: int) -> list[str]:
+    """Last resort for one sentence longer than a chunk: cut at line breaks, then words."""
+    pieces: list[str] = []
+    current: list[str] = []
+    for line in sentence.split("\n"):
+        candidate = "\n".join([*current, line])
+        if current and count_tokens(candidate) > max_tokens:
+            pieces.append("\n".join(current))
+            current = []
+        current.append(line)
+    if current:
+        pieces.append("\n".join(current))
+
+    result: list[str] = []
+    for piece in pieces:
+        if count_tokens(piece) <= max_tokens:
+            result.append(piece)
+            continue
+        words: list[str] = []
+        for word in piece.split():
+            if words and count_tokens(" ".join([*words, word])) > max_tokens:
+                result.append(" ".join(words))
+                words = []
+            words.append(word)
+        if words:
+            result.append(" ".join(words))
+    return result
+
+
+def _units(blocks: list[Block], max_tokens: int) -> list[_Unit]:
+    units = []
+    for block in blocks:
+        first = True
+        for sentence in split_sentences(block.text):
+            pieces = (
+                [sentence]
+                if count_tokens(sentence) <= max_tokens
+                else _split_long(sentence, max_tokens)
+            )
+            for piece in pieces:
+                units.append(_Unit(piece, count_tokens(piece), new_block=first))
+                first = False
+    return units
+
+
+@dataclass(frozen=True)
+class ChunkDraft:
+    content: str
+    page: int | None
+    section: str | None
+    token_count: int
+
+
+def _join(units: list[_Unit]) -> str:
+    out = units[0].text
+    for unit in units[1:]:
+        out += ("\n" if unit.new_block else " ") + unit.text
+    return out
+
+
+def _pack(units: list[_Unit], max_tokens: int, overlap_tokens: int) -> list[list[_Unit]]:
+    chunks: list[list[_Unit]] = []
+    current: list[_Unit] = []
+    size = 0
+    for unit in units:
+        if current and size + unit.tokens > max_tokens:
+            chunks.append(current)
+            # Overlap: whole sentences from the end of the chunk, up to overlap_tokens.
+            tail: list[_Unit] = []
+            tail_size = 0
+            for previous in reversed(current):
+                if tail_size + previous.tokens > overlap_tokens:
+                    break
+                tail.insert(0, previous)
+                tail_size += previous.tokens
+            if tail_size + unit.tokens > max_tokens:
+                tail, tail_size = [], 0
+            current, size = tail, tail_size
+        current.append(unit)
+        size += unit.tokens
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def chunk_blocks(
+    blocks: list[Block], *, max_tokens: int = 400, overlap_tokens: int = 60
+) -> list[ChunkDraft]:
+    # Runs of consecutive blocks with the same page and section.
+    runs: list[list[Block]] = []
+    for block in blocks:
+        if runs and (runs[-1][0].page, runs[-1][0].section) == (block.page, block.section):
+            runs[-1].append(block)
+        else:
+            runs.append([block])
+
+    drafts: list[ChunkDraft] = []
+    for run in runs:
+        for group in _pack(_units(run, max_tokens), max_tokens, overlap_tokens):
+            content = _join(group)
+            drafts.append(
+                ChunkDraft(
+                    content=content,
+                    page=run[0].page,
+                    section=run[0].section,
+                    token_count=count_tokens(content),
+                )
+            )
+    return drafts
+
+
+def build_header(title: str, doc_date: dt.date | None, section: str | None) -> str:
+    """'Title · YYYY-MM-DD · Section'; a missing date or section is left out."""
+    parts = [title.strip()]
+    if doc_date is not None:
+        parts.append(doc_date.isoformat())
+    if section:
+        parts.append(section.strip())
+    return HEADER_SEPARATOR.join(parts)
+
+
+def build_embed_text(
+    title: str, doc_date: dt.date | None, section: str | None, content: str
+) -> str:
+    return f"{build_header(title, doc_date, section)}\n{content}"

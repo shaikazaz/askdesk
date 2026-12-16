@@ -9,6 +9,7 @@ from collections.abc import Callable
 from app.core.config import FAKE, Settings
 from app.providers.base import EmailSender, Embedder, LLMClient
 from app.providers.fakes import FakeEmailSender, FakeEmbedder, FakeLLM
+from app.providers.ollama import OllamaEmbedder
 from app.providers.smtp import SmtpEmailSender
 
 
@@ -22,7 +23,8 @@ class ProviderNotAvailableError(RuntimeError):
 
 LLM_BUILDERS: dict[str, Callable[[Settings], LLMClient]] = {FAKE: lambda s: FakeLLM()}
 EMBEDDER_BUILDERS: dict[str, Callable[[Settings], Embedder]] = {
-    FAKE: lambda s: FakeEmbedder(dim=s.EMBED_DIM)
+    FAKE: lambda s: FakeEmbedder(dim=s.EMBED_DIM),
+    "ollama": OllamaEmbedder.from_settings,
 }
 EMAIL_BUILDERS: dict[str, Callable[[Settings], EmailSender]] = {
     FAKE: lambda s: FakeEmailSender(),

@@ -32,6 +32,14 @@ class LLMClient(Protocol):
     def stream(self, messages: Sequence[ChatMessage], **options) -> AsyncIterator[str]: ...
 
 
+class EmbeddingError(Exception):
+    """Embedding failed and retrying will not help (wrong model name, bad reply)."""
+
+
+class EmbeddingUnavailable(EmbeddingError):
+    """The embedding service could not be reached or was busy: worth retrying later."""
+
+
 class Embedder(Protocol):
     dim: int
 
