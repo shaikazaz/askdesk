@@ -1,0 +1,133 @@
+"""Publishing a document version (SPEC B4, B5, B7, A9), shared by the API and the demo seed.
+
+Publishing locks every version of the document (always in id order, so two requests can't
+deadlock). If another version is published, it becomes "replaced" and its verified answers
+"needs_review", in the same transaction. The caller commits.
+"""
+
+import uuid
+
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.errors import AppError
+from app.core.security import utcnow
+from app.models import Document, VerifiedAnswer, VerifiedAnswerSource
+from app.services import audit
+from app.services.document_states import InvalidStatusChange, change_status
+
+NOT_FOUND = "Document not found."
+REVIEW_STATUSES = ("approved", "proposed")  # verified answers that must be checked again
+
+
+async def lock_group(
+    session: AsyncSession, workspace_id: uuid.UUID, version_group_id: uuid.UUID
+) -> list[Document]:
+    """Lock every version of one document. Publishing and new versions of the same group
+    then run one at a time."""
+    rows = await session.execute(
+        select(Document)
+        .where(
+            Document.workspace_id == workspace_id,
+            Document.version_group_id == version_group_id,
+        )
+        .order_by(Document.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return list(rows.scalars())
+
+
+async def mark_linked_answers(
+    session: AsyncSession, workspace_id: uuid.UUID, doc: Document, reason: str
+) -> int:
+    """Verified answers that rely on `doc` must be checked again (SPEC B5, F4)."""
+    result = await session.execute(
+        update(VerifiedAnswer)
+        .where(
+            VerifiedAnswer.workspace_id == workspace_id,
+            VerifiedAnswer.status.in_(REVIEW_STATUSES),
+            VerifiedAnswer.id.in_(
+                select(VerifiedAnswerSource.verified_answer_id).where(
+                    VerifiedAnswerSource.document_id == doc.id,
+                    VerifiedAnswerSource.workspace_id == workspace_id,
+                )
+            ),
+        )
+        .values(status="needs_review", review_reason=reason)
+        .execution_options(synchronize_session=False)
+    )
+    return result.rowcount or 0  # type: ignore[attr-defined]
+
+
+async def publish(
+    session: AsyncSession,
+    *,
+    workspace_id: uuid.UUID,
+    actor_user_id: uuid.UUID | None,
+    document_id: uuid.UUID,
+    version_group_id: uuid.UUID,
+) -> Document:
+    """Publish a draft; replace the published version of the same group. Raises AppError
+    (404, 409) or InvalidStatusChange (409). Does not commit."""
+    group = await lock_group(session, workspace_id, version_group_id)
+    doc = next((d for d in group if d.id == document_id), None)
+    if doc is None:  # deleted while we waited for the lock
+        raise AppError(404, "not_found", NOT_FOUND)
+    if doc.status != "draft":
+        raise InvalidStatusChange(doc.status, "published")
+    if doc.doc_date is None:
+        raise AppError(409, "doc_date_required", "Set the document date before publishing.")
+    if doc.pii_findings and doc.pii_confirmed_at is None:
+        raise AppError(
+            409,
+            "personal_data_not_confirmed",
+            "This document seems to contain personal data. Check it and confirm before publishing.",
+        )
+    old = next((d for d in group if d.status == "published"), None)
+    if old is not None and old.version > doc.version:
+        raise AppError(
+            409, "newer_version_published", "A newer version of this document is already published."
+        )
+
+    if old is not None:
+        change_status(old, "replaced")
+        await session.flush()  # free the group's one "published" slot before taking it
+        needs_review = await mark_linked_answers(
+            session,
+            workspace_id,
+            old,
+            f'Source "{old.title}" (version {old.version}) was replaced by version {doc.version}.',
+        )
+        audit.record(
+            session,
+            workspace_id=workspace_id,
+            actor_user_id=actor_user_id,
+            action="replace",
+            target_type="document",
+            target_id=old.id,
+            details={
+                "title": old.title,
+                "version": old.version,
+                "replaced_by": str(doc.id),
+                "new_version": doc.version,
+                "verified_answers_needing_review": needs_review,
+            },
+        )
+    change_status(doc, "published")
+    doc.published_at = utcnow()
+    doc.published_by = actor_user_id
+    audit.record(
+        session,
+        workspace_id=workspace_id,
+        actor_user_id=actor_user_id,
+        action="publish",
+        target_type="document",
+        target_id=doc.id,
+        details={
+            "title": doc.title,
+            "version": doc.version,
+            "replaces": str(old.id) if old else None,
+        },
+    )
+    return doc

@@ -17,7 +17,7 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,9 +26,9 @@ from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.logging import get_logger
 from app.core.security import utcnow
-from app.models import Chunk, Document, VerifiedAnswer, VerifiedAnswerSource
-from app.services import audit
-from app.services.document_states import InvalidStatusChange, change_status
+from app.models import Chunk, Document
+from app.services import audit, publishing
+from app.services.document_states import change_status
 from app.services.files import CheckedFile, FileRejected, check_upload
 from app.services.ingest_queue import IngestQueue, get_ingest_queue
 from app.services.storage import Storage, get_storage
@@ -44,7 +44,6 @@ Status = Literal["processing", "draft", "failed", "published", "replaced", "unpu
 
 NOT_FOUND = "Document not found."
 QUEUE_DOWN_REASON = "Could not start processing (the job queue is down). Press Reprocess."
-REVIEW_STATUSES = ("approved", "proposed")  # verified answers that must be checked again
 
 
 class DocumentOut(BaseModel):
@@ -130,19 +129,7 @@ async def _get_doc(
 async def _lock_group(
     session: AsyncSession, current: CurrentUser, version_group_id: uuid.UUID
 ) -> list[Document]:
-    """Lock every version of one document (always in id order, so two requests can't
-    deadlock). Publishing and new versions of the same group then run one at a time."""
-    rows = await session.execute(
-        select(Document)
-        .where(
-            Document.workspace_id == current.workspace_id,
-            Document.version_group_id == version_group_id,
-        )
-        .order_by(Document.id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    )
-    return list(rows.scalars())
+    return await publishing.lock_group(session, current.workspace_id, version_group_id)
 
 
 async def _chunk_count(session: AsyncSession, doc: Document) -> int:
@@ -248,23 +235,7 @@ async def _store_and_queue(
 async def _mark_linked_answers(
     session: AsyncSession, current: CurrentUser, doc: Document, reason: str
 ) -> int:
-    """Verified answers that rely on `doc` must be checked again (SPEC B5, F4)."""
-    result = await session.execute(
-        update(VerifiedAnswer)
-        .where(
-            VerifiedAnswer.workspace_id == current.workspace_id,
-            VerifiedAnswer.status.in_(REVIEW_STATUSES),
-            VerifiedAnswer.id.in_(
-                select(VerifiedAnswerSource.verified_answer_id).where(
-                    VerifiedAnswerSource.document_id == doc.id,
-                    VerifiedAnswerSource.workspace_id == current.workspace_id,
-                )
-            ),
-        )
-        .values(status="needs_review", review_reason=reason)
-        .execution_options(synchronize_session=False)
-    )
-    return result.rowcount or 0  # type: ignore[attr-defined]
+    return await publishing.mark_linked_answers(session, current.workspace_id, doc, reason)
 
 
 # --- endpoints -----------------------------------------------------------------------------
@@ -476,65 +447,12 @@ async def publish_document(
     published, it becomes "replaced" and its verified answers "needs_review", in the same
     transaction, while every version of the document is locked."""
     base = await _get_doc(session, current, document_id)
-    group = await _lock_group(session, current, base.version_group_id)
-    doc = next((d for d in group if d.id == document_id), None)
-    if doc is None:  # deleted while we waited for the lock
-        raise AppError(404, "not_found", NOT_FOUND)
-    if doc.status != "draft":
-        raise InvalidStatusChange(doc.status, "published")
-    if doc.doc_date is None:
-        raise AppError(409, "doc_date_required", "Set the document date before publishing.")
-    if doc.pii_findings and doc.pii_confirmed_at is None:
-        raise AppError(
-            409,
-            "personal_data_not_confirmed",
-            "This document seems to contain personal data. Check it and confirm before publishing.",
-        )
-    old = next((d for d in group if d.status == "published"), None)
-    if old is not None and old.version > doc.version:
-        raise AppError(
-            409, "newer_version_published", "A newer version of this document is already published."
-        )
-
-    if old is not None:
-        change_status(old, "replaced")
-        await session.flush()  # free the group's one "published" slot before taking it
-        needs_review = await _mark_linked_answers(
-            session,
-            current,
-            old,
-            f'Source "{old.title}" (version {old.version}) was replaced by version {doc.version}.',
-        )
-        audit.record(
-            session,
-            workspace_id=current.workspace_id,
-            actor_user_id=current.user.id,
-            action="replace",
-            target_type="document",
-            target_id=old.id,
-            details={
-                "title": old.title,
-                "version": old.version,
-                "replaced_by": str(doc.id),
-                "new_version": doc.version,
-                "verified_answers_needing_review": needs_review,
-            },
-        )
-    change_status(doc, "published")
-    doc.published_at = utcnow()
-    doc.published_by = current.user.id
-    audit.record(
+    doc = await publishing.publish(
         session,
         workspace_id=current.workspace_id,
         actor_user_id=current.user.id,
-        action="publish",
-        target_type="document",
-        target_id=doc.id,
-        details={
-            "title": doc.title,
-            "version": doc.version,
-            "replaces": str(old.id) if old else None,
-        },
+        document_id=document_id,
+        version_group_id=base.version_group_id,
     )
     await session.commit()
     await session.refresh(doc)

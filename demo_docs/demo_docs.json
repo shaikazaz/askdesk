@@ -1,0 +1,38 @@
+{
+  "about": "Fictional public demo documents for the AskDesk demo workspace (SPEC A8).",
+  "example_questions": [
+    "What time should I reach the exam hall?",
+    "When does the library close on weekdays?",
+    "What is the late fee if I pay the semester fee late?",
+    "Is the college closed on 2 October 2026?",
+    "How much is the supplementary exam fee?"
+  ],
+  "documents": [
+    {
+      "file": "exam-rules-2026.pdf",
+      "title": "Examination Rules 2026",
+      "doc_date": "2026-01-10"
+    },
+    {
+      "file": "exam-rules-2026-revised.pdf",
+      "title": "Examination Rules 2026 (Revised)",
+      "doc_date": "2026-06-15",
+      "replaces": "exam-rules-2026.pdf"
+    },
+    {
+      "file": "holiday-list-2026.pdf",
+      "title": "Holiday List 2026",
+      "doc_date": "2026-01-02"
+    },
+    {
+      "file": "library-rules.pdf",
+      "title": "Library Rules",
+      "doc_date": "2026-02-01"
+    },
+    {
+      "file": "fee-payment-faq.pdf",
+      "title": "Fee Payment: Questions and Answers",
+      "doc_date": "2026-03-01"
+    }
+  ]
+}

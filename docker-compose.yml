@@ -55,6 +55,8 @@ services:
       STORAGE_DIR: /data/uploads
       # Public test files (tests/fixtures at the repo root), used by the API tests.
       FIXTURES_DIR: /fixtures
+      # Fictional public demo documents, loaded by `python -m app.seed_demo`.
+      DEMO_DOCS_DIR: /demo_docs
     command: >-
       sh -c "alembic upgrade head &&
       uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --no-access-log
@@ -63,6 +65,7 @@ services:
       - ./apps/api:/app
       - uploads:/data/uploads
       - ./tests/fixtures:/fixtures:ro
+      - ./demo_docs:/demo_docs:ro
     ports:
       - "127.0.0.1:8000:8000"
     extra_hosts:
