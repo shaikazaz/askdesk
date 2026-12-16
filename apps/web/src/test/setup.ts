@@ -6,10 +6,23 @@ import { afterEach } from 'vitest'
 // Vitest can't send a jsdom File inside FormData as a fetch body ("cannot read the bytes of
 // a jsdom Blob", jsdom 31). Upload tests use Node's own File and FormData, as a browser
 // would. jsdom's Blob stays, so Vitest leaves these Node files alone.
-const nodeForm = await new Response(new URLSearchParams('a=1')).formData()
-Object.assign(globalThis, {
-  FormData: nodeForm.constructor,
-  File: (await import('node:buffer')).File,
-})
+// React also calls `new FormData(formElement)` when a form is submitted: Node's FormData
+// can't read a form, so the test FormData copies the fields from jsdom's own FormData.
+const JsdomFormData = globalThis.FormData
+const NodeFormData = (await new Response(new URLSearchParams('a=1')).formData())
+  .constructor as typeof FormData
+
+class TestFormData extends NodeFormData {
+  constructor(form?: HTMLFormElement, submitter?: HTMLElement | null) {
+    super()
+    if (form) {
+      for (const [key, value] of new JsdomFormData(form, submitter)) {
+        if (typeof value === 'string') this.append(key, value)
+      }
+    }
+  }
+}
+
+Object.assign(globalThis, { FormData: TestFormData, File: (await import('node:buffer')).File })
 
 afterEach(() => cleanup())
