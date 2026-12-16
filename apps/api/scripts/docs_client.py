@@ -186,9 +186,11 @@ def run(args: argparse.Namespace, client: DocsClient) -> None:
     elif cmd == "chunks":
         for c in client.chunks(args.id, args.limit):
             header = c["embed_text"].split("\n", 1)[0]
+            ocr = "  OCR" if c.get("is_ocr") else ""
             print(
-                f"--- #{c['chunk_index']}  page={c['page']}  tokens={c['token_count']}  [{header}]"
+                f"--- #{c['chunk_index']}  page={c['page']}  tokens={c['token_count']}{ocr}", end=""
             )
+            print(f"  [{header}]")
             print(c["content"][:400])
     elif cmd == "set-date":
         print(row(client.patch(args.id, {"doc_date": args.date})))

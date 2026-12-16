@@ -90,8 +90,7 @@ def test_docx_sections_paragraphs_and_table_rows():
     assert [(b.page, b.section, b.text) for b in parsed.blocks] == [
         (None, "Library Handbook", "Welcome."),
         (None, "Borrowing", "Students may borrow 4 books."),
-        (None, "Borrowing", "Member | Books"),
-        (None, "Borrowing", "Student | 4"),
+        (None, "Borrowing", "Member: Student, Books: 4"),  # table row with its headers
         (None, "Fines", "Rs. 2 per day."),
     ]
 
@@ -107,4 +106,4 @@ def test_committed_fixtures_parse():
     assert {b.section for b in rules.blocks} >= {"1. Eligibility", "4. Results and revaluation"}
     assert any("75% attendance" in b.text for b in rules.blocks)
     handbook = parse_document((fixtures_dir() / "library_handbook.docx").read_bytes(), DOCX_MIME)
-    assert any(b.text == "Faculty | 10 | 90" for b in handbook.blocks)
+    assert any(b.text == "Member: Faculty, Books: 10, Days: 90" for b in handbook.blocks)

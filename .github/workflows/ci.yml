@@ -55,6 +55,8 @@ jobs:
           cache-dependency-glob: apps/api/uv.lock
       - name: Install dependencies
         run: uv sync --frozen
+      - name: Install Tesseract OCR (SPEC C6; the OCR tests use the real program)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
       - name: Ruff lint
         run: uv run ruff check .
       - name: Ruff format check

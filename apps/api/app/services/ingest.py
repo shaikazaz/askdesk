@@ -22,7 +22,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.core.logging import get_logger
 from app.ingest.chunking import ChunkDraft, build_embed_text, chunk_blocks
-from app.ingest.parsing import NO_TEXT, ParseError, parse_document
+from app.ingest.ocr import make_ocr
+from app.ingest.parsing import NO_TEXT, OcrEngine, ParseError, parse_document
 from app.ingest.pii import compile_roll_pattern, find_personal_data
 from app.models import Chunk, Document, Workspace
 from app.providers.base import Embedder, EmbeddingError, EmbeddingUnavailable
@@ -34,6 +35,7 @@ log = get_logger("app.services.ingest")
 TIMEOUT_REASON = "Processing took longer than 5 minutes. Try a smaller file, then Reprocess."
 FILE_MISSING_REASON = "The stored file is missing. Delete this document and upload it again."
 INTERNAL_REASON = "Something went wrong while processing. Press Reprocess to try again."
+DEFAULT_OCR = object()  # "use the OCR engine from settings"
 
 
 def unavailable_reason(tries: int) -> str:
@@ -54,6 +56,7 @@ class Prepared:
     page_count: int | None
     pii: dict[str, Any] | None
     pages_without_text: int
+    ocr_pages: int = 0
 
 
 def prepare(
@@ -64,9 +67,11 @@ def prepare(
     doc_date: dt.date | None,
     roll_pattern: object,
     settings: Settings,
+    ocr: OcrEngine | None = None,
 ) -> Prepared:
-    """CPU part: parse, check for personal data, chunk and build embed_text. Raises ParseError."""
-    parsed = parse_document(data, mime_type)
+    """CPU part: parse (with OCR for scanned pages), check for personal data, chunk and build
+    embed_text. Raises ParseError."""
+    parsed = parse_document(data, mime_type, ocr=ocr)
     pii = find_personal_data(parsed.full_text(), compile_roll_pattern(roll_pattern))
     chunks = chunk_blocks(
         parsed.blocks,
@@ -76,7 +81,9 @@ def prepare(
     if not chunks:
         raise ParseError(NO_TEXT)
     texts = [build_embed_text(title, doc_date, c.section, c.content) for c in chunks]
-    return Prepared(chunks, texts, parsed.page_count, pii, parsed.pages_without_text)
+    return Prepared(
+        chunks, texts, parsed.page_count, pii, parsed.pages_without_text, parsed.ocr_pages
+    )
 
 
 async def _lock_processing(
@@ -118,8 +125,10 @@ async def ingest_document(
     storage: Storage,
     embedder: Embedder,
     settings: Settings,
+    ocr: OcrEngine | object | None = DEFAULT_OCR,
 ) -> str:
-    """Returns "draft", "failed" or "skipped". Raises TransientIngestError to ask for a retry."""
+    """Returns "draft", "failed" or "skipped". Raises TransientIngestError to ask for a retry.
+    ocr: the OCR engine (default: Tesseract from settings; None turns OCR off)."""
     doc = await session.get(Document, document_id, populate_existing=True)
     if doc is None or doc.status != "processing":
         log.info("ingest_skipped", document_id=str(document_id))
@@ -136,7 +145,13 @@ async def ingest_document(
         return "failed"
     try:
         prepared = prepare(
-            data, mime, title=title, doc_date=doc_date, roll_pattern=roll_pattern, settings=settings
+            data,
+            mime,
+            title=title,
+            doc_date=doc_date,
+            roll_pattern=roll_pattern,
+            settings=settings,
+            ocr=make_ocr(settings) if ocr is DEFAULT_OCR else ocr,  # type: ignore[arg-type]
         )
     except ParseError as exc:
         await mark_failed(session, document_id, str(exc))
@@ -166,6 +181,7 @@ async def ingest_document(
             page=c.page,
             section=c.section,
             token_count=c.token_count,
+            is_ocr=c.is_ocr,
             embedding=vector,
         )
         for i, (c, text, vector) in enumerate(
@@ -183,6 +199,7 @@ async def ingest_document(
         chunks=len(prepared.chunks),
         pages=prepared.page_count,
         pages_without_text=prepared.pages_without_text,
+        ocr_pages=prepared.ocr_pages,
         personal_data=bool(prepared.pii),
     )
     return "draft"

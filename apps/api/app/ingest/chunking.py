@@ -5,8 +5,8 @@ Rules:
   whole sentences repeated from the end of the previous chunk.
 - A chunk never ends in the middle of a sentence. Only a single sentence longer than a whole
   chunk is cut: first at its line breaks (table rows), then between words.
-- A chunk never mixes pages or sections, so each chunk keeps one page and one section and a
-  citation can point to the right place.
+- A chunk never mixes pages, sections or OCR and normal text, so each chunk keeps one page,
+  one section and one OCR flag, and a citation can point to the right place.
 
 Token counts are an estimate (words and punctuation marks). bge-m3's own tokenizer is not
 loaded: it would cost memory for a number that only needs to be roughly right.
@@ -130,6 +130,7 @@ class ChunkDraft:
     page: int | None
     section: str | None
     token_count: int
+    is_ocr: bool = False  # text read by OCR from a scanned page (may contain small errors)
 
 
 def _join(units: list[_Unit]) -> str:
@@ -167,10 +168,11 @@ def _pack(units: list[_Unit], max_tokens: int, overlap_tokens: int) -> list[list
 def chunk_blocks(
     blocks: list[Block], *, max_tokens: int = 400, overlap_tokens: int = 60
 ) -> list[ChunkDraft]:
-    # Runs of consecutive blocks with the same page and section.
+    # Runs of consecutive blocks with the same page, section and OCR flag.
     runs: list[list[Block]] = []
     for block in blocks:
-        if runs and (runs[-1][0].page, runs[-1][0].section) == (block.page, block.section):
+        key = (block.page, block.section, block.is_ocr)
+        if runs and (runs[-1][0].page, runs[-1][0].section, runs[-1][0].is_ocr) == key:
             runs[-1].append(block)
         else:
             runs.append([block])
@@ -185,6 +187,7 @@ def chunk_blocks(
                     page=run[0].page,
                     section=run[0].section,
                     token_count=count_tokens(content),
+                    is_ocr=run[0].is_ocr,
                 )
             )
     return drafts

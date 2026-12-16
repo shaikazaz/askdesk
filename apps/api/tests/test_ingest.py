@@ -8,7 +8,7 @@ import pytest
 from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import delete, func, select, text
 
-from app.ingest.parsing import NO_TEXT
+from app.ingest.parsing import NO_TEXT_AFTER_OCR
 from app.models import Chunk, Document
 from app.providers.base import EmbeddingError, EmbeddingUnavailable
 from app.providers.fakes import FakeEmbedder
@@ -110,7 +110,7 @@ async def test_docx_chunks_keep_sections(staff_client, db_session, storage, sett
     assert await ingest(db_session, storage, settings, doc_id) == "draft"
     chunks = await chunks_of(db_session, doc_id)
     assert all(c.page is None for c in chunks)
-    table = next(c for c in chunks if "Faculty | 10 | 90" in c.content)
+    table = next(c for c in chunks if "Member: Faculty, Books: 10, Days: 90" in c.content)
     assert table.section == "Loan limits"
     assert table.embed_text.startswith("library handbook · Loan limits\n")  # no date yet
 
@@ -159,7 +159,7 @@ async def test_scanned_pdf_fails_with_a_reason(staff_client, db_session, storage
     doc_id = await uploaded(staff_client, name="scan.pdf", data=build_pdf([[], []]))
     assert await ingest(db_session, storage, settings, doc_id) == "failed"
     doc = await get_doc(db_session, doc_id)
-    assert (doc.status, doc.failure_reason) == ("failed", NO_TEXT)
+    assert (doc.status, doc.failure_reason) == ("failed", NO_TEXT_AFTER_OCR)  # OCR found nothing
     assert await chunks_of(db_session, doc_id) == []
 
 
@@ -330,3 +330,52 @@ def test_backoff_grows_and_is_capped():
     waits = [ingest_task.backoff_seconds(n) for n in range(8)]
     assert 10 <= waits[0] <= 15 and 20 <= waits[1] <= 25 and 40 <= waits[2] <= 45
     assert all(w <= 305 for w in waits)
+
+
+# --- C6: scanned pages and tables, end to end ----------------------------------------------
+
+
+async def test_scanned_pdf_becomes_a_draft_with_ocr_chunks(
+    staff_client, db_session, storage, settings
+):
+    doc_id = await uploaded(staff_client, name="holiday_list_scan.pdf", doc_date="2025-01-01")
+    assert await ingest(db_session, storage, settings, doc_id) == "draft"  # real Tesseract
+    chunks = await chunks_of(db_session, doc_id)
+    assert chunks and all(c.is_ocr for c in chunks)
+    assert "Gandhi Jayanti" in " ".join(c.content for c in chunks)
+    shown = (await staff_client.get(f"/documents/{doc_id}/chunks")).json()
+    assert all(c["is_ocr"] is True for c in shown)
+
+
+async def test_ocr_turned_off_keeps_the_old_failure(staff_client, db_session, storage, settings):
+    doc_id = await uploaded(staff_client, name="holiday_list_scan.pdf")
+    outcome = await ingest_service.ingest_document(
+        db_session,
+        document_id=uuid.UUID(doc_id),
+        storage=storage,
+        embedder=FakeEmbedder(),
+        settings=settings,
+        ocr=None,
+    )
+    assert outcome == "failed"
+    assert "OCR is not available" in (await get_doc(db_session, doc_id)).failure_reason
+
+
+async def test_text_pdf_chunks_are_not_marked_ocr(staff_client, db_session, storage, settings):
+    doc_id = await uploaded(staff_client)
+    await ingest(db_session, storage, settings, doc_id)
+    assert not any(c.is_ocr for c in await chunks_of(db_session, doc_id))
+
+
+async def test_calendar_table_rows_are_found_by_keyword_search(
+    staff_client, db_session, storage, settings
+):
+    doc_id = await uploaded(staff_client, name="academic_calendar_table.pdf")
+    await ingest(db_session, storage, settings, doc_id)
+    rows = await db_session.execute(
+        select(Chunk.content).where(
+            Chunk.document_id == uuid.UUID(doc_id),
+            Chunk.tsv.op("@@")(func.websearch_to_tsquery("english", "mid-semester exams")),
+        )
+    )
+    assert "Date: 22 Sep 2025, Day: Monday, Event: Mid-semester exams begin" in rows.scalar_one()

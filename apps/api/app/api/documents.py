@@ -83,6 +83,7 @@ class ChunkOut(BaseModel):
     content: str
     embed_text: str
     has_embedding: bool
+    is_ocr: bool  # read by OCR from a scanned page (SPEC C6)
 
 
 def _out(doc: Document, chunk_count: int | None = None) -> DocumentOut:
@@ -378,6 +379,7 @@ async def list_chunks(
             Chunk.content,
             Chunk.embed_text,
             Chunk.embedding.is_not(None).label("has_embedding"),
+            Chunk.is_ocr,
         )
         .where(Chunk.document_id == doc.id, Chunk.workspace_id == current.workspace_id)
         .order_by(Chunk.chunk_index)

@@ -92,6 +92,8 @@ class Chunk(UUIDPk, WorkspaceScoped, CreatedAt, Base):
     page: Mapped[int | None]
     section: Mapped[str | None] = mapped_column(String(300))
     token_count: Mapped[int]
+    # Read by OCR from a scanned page (SPEC C6): answers may warn that the text can have errors.
+    is_ocr: Mapped[bool] = mapped_column(server_default=text("false"))
     embedding: Mapped[list[float] | None] = mapped_column(Vector(EMBED_DIM))
     tsv: Mapped[str] = mapped_column(
         TSVECTOR, Computed("to_tsvector('english', embed_text)", persisted=True)

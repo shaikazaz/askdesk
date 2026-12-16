@@ -1329,6 +1329,10 @@
           "has_embedding": {
             "type": "boolean",
             "title": "Has Embedding"
+          },
+          "is_ocr": {
+            "type": "boolean",
+            "title": "Is Ocr"
           }
         },
         "type": "object",
@@ -1339,7 +1343,8 @@
           "token_count",
           "content",
           "embed_text",
-          "has_embedding"
+          "has_embedding",
+          "is_ocr"
         ],
         "title": "ChunkOut"
       },

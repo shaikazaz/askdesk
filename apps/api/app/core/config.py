@@ -96,6 +96,11 @@ class Settings(BaseSettings):
     EMBED_TIMEOUT_SECONDS: float = 120
     INGEST_SOFT_TIME_LIMIT_SECONDS: int = 300
     INGEST_MAX_RETRIES: int = 3
+    # OCR for scanned pages (SPEC C6): Tesseract, only on pages with no selectable text.
+    OCR_ENABLED: bool = True
+    OCR_DPI: int = Field(default=300, ge=72, le=300)  # 300 DPI max keeps RAM low
+    OCR_LANGUAGE: str = "eng"
+    OCR_PAGE_TIMEOUT_SECONDS: float = 60
     SENTRY_DSN: str = ""
 
     @field_validator("LLM_PROVIDERS", mode="before")
