@@ -413,3 +413,26 @@ async def test_members_cant_propose_or_approve(as_user, docs):
     assert (await propose(member, docs)).status_code == 403
     response = await post(member, f"/verified-answers/{body['id']}/approve")
     assert response.status_code == 403
+
+
+async def test_a_relative_date_question_cannot_be_proposed_or_approved(
+    as_user, db_session, ws, docs
+):
+    # 9C C1
+    refused = await propose(await as_user("a"), docs, question="Is tomorrow a holiday?")
+    assert refused.status_code == 422 and refused.json()["error"]["code"] == "relative_date"
+    old = VerifiedAnswer(  # an old proposal from before the rule
+        workspace_id=ws.id,
+        question="Holidays this year?",
+        answer="See the list.",
+        status="proposed",
+        proposed_by=None,
+    )
+    db_session.add(old)
+    await db_session.flush()
+    old.group_id = old.id
+    await db_session.flush()
+    b = await as_user("b")
+    response = await post(b, f"/verified-answers/{old.id}/approve")
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "relative_date"

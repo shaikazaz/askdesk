@@ -17,6 +17,7 @@ to the viewer (draft, staff-only for members, replaced, unpublished), using the 
 An answer with no source left, a knowledge gap, or any status but approved is never served.
 """
 
+import datetime as dt
 import re
 import uuid
 from collections.abc import Sequence
@@ -73,8 +74,27 @@ def numbers_in(text: str) -> set[str]:
     return found
 
 
+_RELATIVE_PERIOD = re.compile(
+    r"\b(?:this|next|last|coming|current|previous)\s+(?:year|sem|semester|term|academic year)\b",
+    re.I,
+)
+
+
+def has_relative_date(text: str) -> bool:
+    """9C C1: "tomorrow", "next week", "this year"... The answer depends on the day it is
+    asked, so a verified answer (fixed text) must never be served for it, nor approved."""
+    from app.services.dates import resolve_dates  # here: dates is a leaf module
+
+    if _RELATIVE_PERIOD.search(text):
+        return True
+    return resolve_dates(text, dt.date.today()).found
+
+
 def key_terms_agree(asked: str, verified: str) -> bool:
-    """The near-miss guard: both questions mention exactly the same numbers."""
+    """The near-miss guard: both questions mention exactly the same numbers, and neither
+    depends on today's date ("Is tomorrow a holiday?" asked on two days, 9C C1)."""
+    if has_relative_date(asked) or has_relative_date(verified):
+        return False
     return numbers_in(asked) == numbers_in(verified)
 
 

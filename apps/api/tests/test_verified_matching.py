@@ -199,3 +199,31 @@ def test_threshold_and_guard_decide_every_tuning_pair_right(pair):
         assert decision is True  # near-identical rewordings must match
     # "reworded" (a different sentence for the same need) may go either way: when it
     # doesn't match, normal search answers it.
+
+
+# --- 9C C1: relative dates ----------------------------------------------------------------
+
+
+async def test_a_relative_date_question_never_gets_a_verified_answer(app, member, db_session, ws):
+    # "Is tomorrow a holiday?" verified on Monday must not be served on Tuesday.
+    await add_verified(db_session, ws, question="Is tomorrow a holiday?")
+    use_llm(app, "The lab exam is on 3 November [S1].")
+    _, events = await ask(member, "Is tomorrow a holiday?")
+    assert last(events)["answer_type"] != "verified"
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["Is tomorrow a holiday?", "Any exam next week?", "holidays this year", "kab hai aaj exam"],
+)
+def test_relative_dates_are_recognised(question):
+    from app.services.verified import has_relative_date
+
+    assert has_relative_date(question)
+
+
+@pytest.mark.parametrize("question", ["Is 3 November 2026 a holiday?", "Holidays in 2027"])
+def test_fixed_dates_are_not_relative(question):
+    from app.services.verified import has_relative_date
+
+    assert not has_relative_date(question)

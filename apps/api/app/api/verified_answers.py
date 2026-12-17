@@ -31,6 +31,7 @@ from app.models import Document, Escalation, User, VerifiedAnswer, VerifiedAnswe
 from app.models.verified import VERIFIED_STATUSES
 from app.providers.base import Embedder, EmbeddingError
 from app.services import audit
+from app.services.verified import has_relative_date
 
 router = APIRouter(prefix="/verified-answers", tags=["verified answers"])
 log = get_logger("app.api.verified_answers")
@@ -359,6 +360,19 @@ async def _detail(
     )
 
 
+RELATIVE_DATE = (
+    'This question depends on the day it is asked ("tomorrow", "next week", "this year"). '
+    'Write the real date or year instead, for example "Is 3 November 2026 a holiday?".'
+)
+
+
+def _no_relative_date(question: str) -> None:
+    """9C C1: a verified answer is fixed text; served for "Is tomorrow a holiday?" it would
+    be wrong on every other day."""
+    if has_relative_date(question):
+        raise AppError(422, "relative_date", RELATIVE_DATE)
+
+
 def _public_question(current: CurrentUser, question: str) -> str:
     """SPEC I4 (9C P2): other students see a verified answer's question ("Verified answer
     to: ..."), so phone numbers, emails and roll numbers are masked before it is saved."""
@@ -428,6 +442,7 @@ async def propose(
         docs: list[Document] = []
     else:
         answer_text = _clean(body.answer, ANSWER_MAX, "answer")
+        _no_relative_date(question)
         docs = await _published_docs(session, current, body.document_ids)
     if body.escalation_id is not None:
         found = await session.scalar(
@@ -489,6 +504,7 @@ async def edit(
     await _get(session, current, answer_id)  # 404 first, before any other check
     question = _public_question(current, _clean(body.question, QUESTION_MAX, "question"))
     answer_text = _clean(body.answer, ANSWER_MAX, "answer")
+    _no_relative_date(question)
     docs = await _published_docs(session, current, body.document_ids)
     vector = await _embed(embedder, question)  # before the locks: it is a network call
     base, group = await _get_locked(session, current, answer_id)
@@ -595,6 +611,7 @@ async def approve(
             "self_approval",
             "You proposed this answer, so a different staff member must approve it.",
         )
+    _no_relative_date(answer.question)
     docs = await _sources_for_approval(session, current, answer, body)
     if answer.question_embedding is None:
         answer.question_embedding = await _embed(embedder, answer.question)

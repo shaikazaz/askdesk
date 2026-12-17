@@ -140,6 +140,34 @@
       "asked": "When is the sixth convocation ceremony?",
       "source": "number in words",
       "bge_m3": 0.992
+    },
+    {
+      "kind": "near_miss",
+      "verified": "What are the holidays this year?",
+      "asked": "What are the holidays next year?",
+      "source": "9C C1 (relative year)",
+      "bge_m3": 0.8271
+    },
+    {
+      "kind": "near_miss",
+      "verified": "Is tomorrow a holiday?",
+      "asked": "Is tomorrow a holiday?",
+      "source": "9C C1 (the same words asked on two different days)",
+      "bge_m3": 1.0
+    },
+    {
+      "kind": "near_miss",
+      "verified": "Is there a class next Monday?",
+      "asked": "Is there a class this Monday?",
+      "source": "9C C1 (relative weekday)",
+      "bge_m3": 0.9477
+    },
+    {
+      "kind": "near_miss",
+      "verified": "When does this semester end?",
+      "asked": "When does next semester start?",
+      "source": "9C C1 (relative semester)",
+      "bge_m3": 0.8504
     }
   ]
 }
