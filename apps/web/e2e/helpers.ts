@@ -149,7 +149,10 @@ export async function expectNoSideScroll(page: Page) {
 export async function openMenu(page: Page, name: string) {
   const menuButton = page.getByRole('button', { name: 'Menu' })
   if (await menuButton.isVisible()) await menuButton.click()
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name, exact: true }).first().click()
+  // 9C C9: "My escalations" may carry an unread badge ("1 new answer") in its name
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const exactOrBadge = new RegExp(`^${escaped}(?:\\s*\\d+ new answers?)?$`)
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: exactOrBadge }).first().click()
 }
 
 // Log in as someone else in the same browser (cookies cleared: a fresh session).

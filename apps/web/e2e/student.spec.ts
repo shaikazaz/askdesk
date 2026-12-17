@@ -19,7 +19,8 @@ test('a student signs up, confirms the email, logs in, asks and opens a citation
   const link = new URL(await verifyLinkFor(email))
   expect(link.pathname).toBe('/verify-email')
   await page.goto(link.pathname + link.hash)
-  expect(new URL(page.url()).hash).toBe('') // the token left the address bar
+  await expect(page.getByRole('heading', { name: 'Choose your password' })).toBeVisible()
+  await expect.poll(() => new URL(page.url()).hash).toBe('') // the token left the address bar
   await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
   await page.getByLabel('Password again').fill(PASSWORD)
   await page.getByRole('button', { name: 'Create account' }).click()
