@@ -1,17 +1,19 @@
 # AskDesk Status
 
 ## Current
-Prompt 9D (UI polish with Hallmark + Unslop): built and tested (2026-12-17). Decisions D47-D50 pending owner approval; the owner picks direction A or B in `private/ui/compare.html`.
+Prompt 9D (UI polish with Hallmark + Unslop): done (2026-12-17). Decisions D47-D51 pending owner approval; the owner picks direction A or B in `private/ui/compare.html`.
 - [x] 9C.1 Two directions: A "editorial notice board" (built) and B "modern minimal" (screenshots only), side by side in private/ui/compare.html (D47)
-- [x] 9C.2 DESIGN.md + `@theme` tokens in index.css, self-hosted IBM Plex Sans + Source Serif 4, lucide-react icons (D48)
-- [x] 9C.3 Start page (what it does, example answer with its source, how it works, why to trust it), login/sign-up/2FA restyled through the shared components, chat
-- [x] 9C.4 Staff screens follow the same components (card lists stack on phones; fields at 3:1)
-- [x] 9C.4b ST2 removed-sentence note, ST6 highlighted sentence + "Open page N" (`GET /sources/{chunk_id}/page`), ST7 "From AY" chip, ST8 answer date, ST9 copy answer, ST11 "Source 1" + "My questions to coordinators", ST14 no document list / coordinator only on not-found, WE4 dialog focus trap + inert page, WE5 long names wrap (+ e2e), DO12 chunk preview note, "What's new" (`GET /whats-new`) (D49)
-- [x] 9C.5 Hallmark sloplint 14 FAIL → 0 FAIL, 0 REFLEX; Unslop audit (REPORT); axe in e2e (D50); Lighthouse mobile start page 92 / 100 / 96 / 91 (production build with gzip)
-- [x] Tests (local): web 182 passed + 2 skipped, typecheck clean; API touched files 538 passed; ruff clean. Full Playwright (incl. new look.spec) runs in CI
+- [x] 9C.2 DESIGN.md + `@theme` tokens (Tailwind's own colours switched off: ink, seal, ok, warn, danger, verified), self-hosted IBM Plex Sans + Source Serif 4, lucide-react (D48)
+- [x] 9C.0 Not-AI-generated gate: docs/design/NOT-AI-CHECKLIST.md (all points pass), `src/design-gate.test.ts` (banned words, no "!" or emoji, two radii, one shadow, five sizes, no Tailwind colours); serif "A" favicon instead of a chat bubble
+- [x] 9C.3 Start page (the chat's own components show a real demo answer; "Source 1" opens the real sentence), login/sign-up/2FA, chat (serif answers, 68-character lines)
+- [x] 9C.4 Staff screens: same components, card lists stack on phones, fields at 3:1, Indian dates everywhere, commas instead of dot-joined meta
+- [x] 9C.4a Motion: dialogs fade and rise, supporting sentence flashes once, press scale, newest streamed chunk fades in, skeleton rows, check marks; nothing moves under reduced motion (Playwright)
+- [x] 9C.4b ST2, ST6 (`GET /sources/{chunk_id}/page`), ST7, ST8, ST9, ST11 ("Source 1", "My questions to coordinators", one-tap department link, "Department code", "Search the documents instead"), ST14, WE4, WE5 (+ e2e), DO12, What's new (`GET /whats-new`) (D49)
+- [x] 9C.5 Hallmark sloplint 14 FAIL → 0 FAIL, 0 WARN (3 waivers on record); Unslop audit of start, chat, login, documents: every sign fixed; axe in e2e (D50); Lighthouse mobile start page 92 / 100 / 96 / 91; before/after screenshots of 17 pages in private/ui/
+- [x] Tests (local): web 196 passed + 2 skipped, typecheck clean; API touched files pass; ruff clean. Full Playwright runs in CI
 
 ## Prompt 9C2
-Prompt 9C2 (deep-review fixes, round 2): done (2026-12-17), CI green (runs 50052562938 and 50052578381: API, web, E2E; security 50052562389). Decisions D43-D46 pending owner approval.
+Prompt 9C2 (deep-review fixes, round 2): done (2026-12-17), CI green (runs 50052562938 and 50052578381: API, web, E2E; security 50052562389). Decisions D43-D46, D51 pending owner approval. Added by the no-skip rule: DO9 job token, Redis AOF in dev, QA5 (3d2c1b7).
 - [x] Security/deploy: AC1 2FA enable needs (and no longer grants) re-auth; AC2 login re-checks the password after its lock; QA2 ENV required; QA1 CI never cancels main + more E2E paths; QA9 production refusals; QA10 worker waits for a healthy api
 - [x] Answers: AN1-AN11, ST1 (question counts + code-checked arithmetic), ST2 (one "Not in the documents" line), ST3; grounding eval on local Ollama: correct 50.0 → 54.5 with answer-v4; answer-v6 not adopted (D46)
 - [x] Documents: DO1-DO8, DO10, DO11 (+ QA8 stuck-document sweep); dry run of what reprocessing would change: in the REPORT
