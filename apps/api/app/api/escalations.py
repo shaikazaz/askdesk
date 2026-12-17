@@ -188,6 +188,11 @@ async def create_escalation(
         question = _text(body.question, settings.QUESTION_MAX_CHARS, "question", required=True)
         tried = []
     assert question is not None  # noqa: S101  # required above
+    if body.message_id is not None and await session.scalar(
+        select(Escalation.id).where(Escalation.message_id == body.message_id)
+    ):
+        # 9C2 TR10: refused before counting, so a duplicate doesn't use the daily quota
+        raise AppError(409, "already_escalated", "This answer was already sent to a coordinator.")
     await ratelimit.hit_daily(redis, "escalate", str(current.user.id), settings.ESCALATIONS_PER_DAY)
     escalation = Escalation(
         workspace_id=current.workspace_id,
@@ -201,8 +206,9 @@ async def create_escalation(
     session.add(escalation)
     try:
         await session.commit()
-    except IntegrityError as exc:  # uq_escalations_message_id
+    except IntegrityError as exc:  # uq_escalations_message_id (two clicks at once)
         await session.rollback()
+        await ratelimit.undo_daily(redis, "escalate", str(current.user.id))  # 9C2 TR10
         raise AppError(
             409, "already_escalated", "This answer was already sent to a coordinator."
         ) from exc
@@ -307,6 +313,9 @@ async def take_escalation(
     escalation = await _get(session, current, escalation_id, lock=True)
     if escalation.status == "answered":
         raise _already_answered()
+    if escalation.taken_by is not None and escalation.taken_by != current.user.id:
+        # 9C2 TR5: "Take" silently took it away from a colleague
+        raise AppError(409, "already_taken", "Another staff member is already answering this.")
     escalation.status = "in_progress"
     escalation.taken_by = current.user.id
     escalation.taken_at = utcnow()

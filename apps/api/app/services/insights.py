@@ -61,15 +61,27 @@ class GapGroup:
     examples: list[str] = field(default_factory=list)
 
 
-def group_gaps(items: list[tuple[str, str]]) -> list[GapGroup]:
-    """items: (question, "not_found" | "thumbs_down"), newest first."""
+def group_gaps(items: list[tuple]) -> list[GapGroup]:
+    """items: (question, "not_found" | "thumbs_down"[, answer id]), newest first.
+
+    9C2 TR6: one answer that was "not found" AND got a thumbs-down is ONE gap (counted once,
+    both kinds noted), not two."""
     groups: list[GapGroup] = []
-    for question, kind in items:
+    seen: dict[object, GapGroup] = {}
+    for item in items:
+        question, kind = item[0], item[1]
+        answer_id = item[2] if len(item) > 2 else None
+        if answer_id is not None and answer_id in seen:
+            group = seen[answer_id]
+            setattr(group, kind, getattr(group, kind) + 1)
+            continue
         words = content_words(question)
         group = next((g for g in groups if similar(g.words, words)), None)
         if group is None:
             group = GapGroup(question=question, words=words)
             groups.append(group)
+        if answer_id is not None:
+            seen[answer_id] = group
         group.count += 1
         setattr(group, kind, getattr(group, kind) + 1)
         if question not in group.examples and len(group.examples) < 5:
@@ -157,6 +169,15 @@ async def insights(
             Escalation.workspace_id == workspace_id, Escalation.created_at >= since
         )
     )
+    # 9C2 TR7: the rate is "answers sent to a coordinator" per answer; questions typed
+    # straight into "Ask a coordinator" (no answer) pushed it above 100%.
+    from_answers = await session.scalar(
+        select(func.count()).where(
+            Escalation.workspace_id == workspace_id,
+            Escalation.created_at >= since,
+            Escalation.message_id.is_not(None),
+        )
+    )
     answered = (
         await session.execute(
             select(Escalation.created_at, Escalation.answered_at).where(
@@ -209,8 +230,8 @@ async def insights(
             )
         ).scalars()
     )
-    gap_items = [(asked[m.id], "not_found") for m in not_found if m.id in asked]
-    gap_items += [(asked[m.id], "thumbs_down") for _, m in down_rows if m.id in asked]
+    gap_items = [(asked[m.id], "not_found", m.id) for m in not_found if m.id in asked]
+    gap_items += [(asked[m.id], "thumbs_down", m.id) for _, m in down_rows if m.id in asked]
 
     def median(values: list[int]) -> int | None:
         return int(statistics.median(values)) if values else None
@@ -225,7 +246,7 @@ async def insights(
         "thumbs_down": down,
         "helpful_rate": _pct(up, up + down),
         "escalations": escalations or 0,
-        "escalation_rate": _pct(escalations or 0, questions or 0),
+        "escalation_rate": _pct(min(from_answers or 0, len(answer_rows)), len(answer_rows)),
         "median_response_seconds": median(response_seconds),
         "escalations_answered": len(response_seconds),
         "median_answer_ms": median(latencies),

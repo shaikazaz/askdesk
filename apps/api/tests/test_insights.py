@@ -131,7 +131,8 @@ async def test_insights_numbers(db_client, db_session, settings, world):
     assert data["days"] == 7
     assert (data["questions"], data["answers"], data["not_found"]) == (4, 4, 2)
     assert (data["thumbs_up"], data["thumbs_down"], data["helpful_rate"]) == (1, 2, 33.3)
-    assert (data["escalations"], data["escalation_rate"]) == (2, 50.0)
+    # 9C2 TR7: the rate counts escalations of answers (1 of 4 answers), not direct ones
+    assert (data["escalations"], data["escalation_rate"]) == (2, 25.0)
     assert data["median_response_seconds"] == 7200 and data["escalations_answered"] == 1
     assert data["median_answer_ms"] == 650  # median of 200, 300, 1000, 2000
 
@@ -139,11 +140,15 @@ async def test_insights_numbers(db_client, db_session, settings, world):
 async def test_knowledge_gaps_and_thumbs_down_list(db_client, db_session, settings, world):
     data = (await get_as(db_client, db_session, settings, world["staff"], "/insights")).json()
     gaps = data["knowledge_gaps"]
-    assert [(g["question"], g["count"], g["not_found"], g["thumbs_down"]) for g in gaps] == [
-        ("When is the DBMS exam date?", 2, 1, 1),  # not found AND a thumbs-down
-        ("Hostel wifi password?", 1, 1, 0),
-        ("When is the convocation?", 1, 0, 1),
-    ]
+    assert sorted(
+        (g["question"], g["count"], g["not_found"], g["thumbs_down"]) for g in gaps
+    ) == sorted(
+        [
+            ("When is the DBMS exam date?", 1, 1, 1),  # 9C2 TR6: one answer = one gap
+            ("Hostel wifi password?", 1, 1, 0),
+            ("When is the convocation?", 1, 0, 1),
+        ]
+    )
     down = {d["question"]: d for d in data["thumbs_down_list"]}
     assert set(down) == {"When is the convocation?", "When is the DBMS exam date?"}
     convocation = down["When is the convocation?"]

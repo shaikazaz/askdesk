@@ -436,3 +436,46 @@ async def test_a_relative_date_question_cannot_be_proposed_or_approved(
     response = await post(b, f"/verified-answers/{old.id}/approve")
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "relative_date"
+
+
+# --- 9C2 TR3, TR4, TR8 ---------------------------------------------------------------------------
+
+
+async def test_one_escalation_gets_one_verified_answer(as_user, db_session, ws, people, docs):
+    e = Escalation(workspace_id=ws.id, user_id=people["member"].id, question="Hall tickets?")
+    db_session.add(e)
+    await db_session.flush()
+    a = await as_user("a")
+    assert (await propose(a, docs, escalation_id=str(e.id))).status_code == 201
+    second = await propose(await as_user("b"), docs, escalation_id=str(e.id))
+    assert (second.status_code, second.json()["error"]["code"]) == (409, "already_proposed")
+
+
+async def test_approving_an_answer_closes_the_gap_of_its_escalation(
+    as_user, db_session, ws, people, docs
+):
+    e = Escalation(workspace_id=ws.id, user_id=people["member"].id, question="Hall tickets?")
+    db_session.add(e)
+    await db_session.flush()
+    gap = await propose(
+        await as_user("a"), docs, escalation_id=str(e.id), knowledge_gap=True, document_ids=[]
+    )
+    assert gap.status_code == 201, gap.text
+    answer = (await propose(await as_user("a"), docs, escalation_id=str(e.id))).json()
+    assert (
+        await post(await as_user("b"), f"/verified-answers/{answer['id']}/approve")
+    ).status_code == 200
+    saved = await db_session.get(VerifiedAnswer, uuid.UUID(gap.json()["id"]))
+    await db_session.refresh(saved)
+    assert saved.status == "archived"  # TR3: no longer an open gap
+
+
+async def test_an_old_revision_cannot_be_approved_over_a_newer_edit(as_user, db_session, ws, docs):
+    v1 = await approved_answer(as_user, docs)
+    v2 = (await edit(await as_user("b"), v1["id"], docs)).json()
+    old = await db_session.get(VerifiedAnswer, uuid.UUID(v1["id"]))
+    old.status = "needs_review"
+    await db_session.flush()
+    response = await post(await as_user("b"), f"/verified-answers/{v1['id']}/approve")
+    assert (response.status_code, response.json()["error"]["code"]) == (409, "newer_revision")
+    assert (await db_session.get(VerifiedAnswer, uuid.UUID(v2["id"]))).status == "proposed"

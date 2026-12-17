@@ -168,6 +168,20 @@
       "asked": "When does next semester start?",
       "source": "9C C1 (relative semester)",
       "bge_m3": 0.8504
+    },
+    {
+      "kind": "near_miss",
+      "verified": "What is the fee for Semester IV?",
+      "asked": "What is the fee for Semester VI?",
+      "source": "9C2 TR1 (Roman numerals)",
+      "bge_m3": 0.803
+    },
+    {
+      "kind": "near_miss",
+      "verified": "When is the II year timetable out?",
+      "asked": "When is the III year timetable out?",
+      "source": "9C2 TR1 (Roman numerals)",
+      "bge_m3": 0.8181
     }
   ]
 }

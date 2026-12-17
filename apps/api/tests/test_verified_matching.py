@@ -155,8 +155,8 @@ async def test_the_number_guard_blocks_near_misses_even_with_a_low_threshold(db_
     assert await match(db_session, ws, pair["asked"], min_similarity=0.0) is None
 
 
-def test_five_near_misses_differ_by_a_number():
-    assert len(NUMBER_NEAR_MISSES) == 5
+def test_seven_near_misses_differ_by_a_number():
+    assert len(NUMBER_NEAR_MISSES) == 7  # + 2 Roman-numeral pairs (9C2 TR1)
 
 
 async def test_a_near_miss_nearest_answer_does_not_hide_the_right_one(db_session, ws):
@@ -256,3 +256,13 @@ async def test_not_my_question_leaves_the_rejected_answer_out_of_the_history(
     assert last(events)["answer_type"] == "answer"
     assert len(llm.calls) == 1  # no follow-up rewrite: the history is empty again
     assert "Verified: 12 November, hall B." not in "\n".join(m["content"] for m in llm.calls[0])
+
+
+def test_roman_numerals_next_to_semester_or_year_are_numbers():
+    # 9C2 TR1
+    assert numbers_in("Semester IV fee") == {"4"}
+    assert numbers_in("II year timetable") == {"2"}
+    assert not key_terms_agree("Semester IV fee", "Semester VI fee")
+    assert not key_terms_agree("II year timetable", "III year timetable")
+    assert key_terms_agree("sem iv fee", "Semester 4 fee")
+    assert numbers_in("Can I apply?") == set()  # the pronoun "I" is not a number

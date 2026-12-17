@@ -63,9 +63,26 @@ _NUMBER_WORDS = {
 _TOKEN = re.compile(r"[a-z]+|\d+")
 
 
+_ROMAN = {
+    "i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6,
+    "vii": 7, "viii": 8, "ix": 9, "x": 10, "xi": 11, "xii": 12,
+}  # fmt: skip
+_ROMAN_WORD = r"(xii|xi|x|ix|viii|vii|vi|v|iv|iii|ii|i)"
+_UNIT = r"(?:sem|semester|year|yr|part|unit|module)"
+# 9C2 TR1: "Semester IV" vs "Semester VI", "II year" vs "III year" (only next to these words,
+# so the pronoun "I" never counts)
+_ROMAN_AFTER = re.compile(rf"\b{_UNIT}[\s.-]*{_ROMAN_WORD}\b", re.I)
+_ROMAN_BEFORE = re.compile(rf"\b{_ROMAN_WORD}[\s.-]*{_UNIT}\b", re.I)
+
+
 def numbers_in(text: str) -> set[str]:
-    """Digits and number words as numbers: '6th AY 2025-26' -> {'6', '2025', '26'}."""
-    found = set()
+    """Digits, number words and Roman numerals next to sem/year/part as numbers:
+    '6th AY 2025-26' -> {'6', '2025', '26'}; 'Semester IV' -> {'4'}."""
+    found = {
+        str(_ROMAN[m.group(1).lower()])
+        for pattern in (_ROMAN_AFTER, _ROMAN_BEFORE)
+        for m in pattern.finditer(text)
+    }
     for token in _TOKEN.findall(text.lower()):
         if token.isdigit():
             found.add(str(int(token)))  # "03" == "3"
@@ -147,10 +164,11 @@ async def find_verified_answer(
                     not_(hidden_source),
                 )
             )
-            .order_by(distance, VerifiedAnswer.id)
+            .order_by(distance)  # 9C2 SE4: distance only, so an index can be used
             .limit(CANDIDATES)
         )
     ).all()
+    rows = sorted(rows, key=lambda r: (-float(r[1]), str(r[0].id)))
     for answer, similarity in rows:
         if float(similarity) < min_similarity:
             break  # ordered by distance: the rest are further away

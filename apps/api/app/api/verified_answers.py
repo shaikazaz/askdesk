@@ -453,6 +453,23 @@ async def propose(
         )
         if found is None:
             raise AppError(404, "not_found", "Escalation not found.")
+        if not body.knowledge_gap:
+            # 9C2 TR4: one escalation, one verified answer (edit it to change it); several
+            # approved answers to one question could contradict each other.
+            existing = await session.scalar(
+                select(VerifiedAnswer.id).where(
+                    VerifiedAnswer.workspace_id == current.workspace_id,
+                    VerifiedAnswer.escalation_id == body.escalation_id,
+                    VerifiedAnswer.is_knowledge_gap.is_(False),
+                    VerifiedAnswer.status.in_(("proposed", "approved", "needs_review")),
+                )
+            )
+            if existing is not None:
+                raise AppError(
+                    409,
+                    "already_proposed",
+                    "This escalation already has a verified answer. Edit that one instead.",
+                )
     vector = await _embed(embedder, question)
     answer = VerifiedAnswer(
         workspace_id=current.workspace_id,
@@ -612,6 +629,18 @@ async def approve(
             "You proposed this answer, so a different staff member must approve it.",
         )
     _no_relative_date(answer.question)
+    newer = [
+        a
+        for a in group
+        if a.revision > answer.revision and a.status != "archived" and not a.is_knowledge_gap
+    ]
+    if newer:
+        # 9C2 TR8: approving an old revision silently archived a newer edit
+        raise AppError(
+            409,
+            "newer_revision",
+            f"Revision {max(a.revision for a in newer)} is newer. Approve or edit that one.",
+        )
     docs = await _sources_for_approval(session, current, answer, body)
     if answer.question_embedding is None:
         answer.question_embedding = await _embed(embedder, answer.question)
@@ -633,6 +662,21 @@ async def approve(
     answer.approved_by = current.user.id
     answer.approved_at = utcnow()
     answer.review_reason = None
+    if answer.escalation_id is not None:
+        # 9C2 TR3: a knowledge gap recorded for this escalation is answered now
+        gaps = await session.scalars(
+            select(VerifiedAnswer).where(
+                VerifiedAnswer.workspace_id == current.workspace_id,
+                VerifiedAnswer.escalation_id == answer.escalation_id,
+                VerifiedAnswer.is_knowledge_gap.is_(True),
+                VerifiedAnswer.status == "proposed",
+                VerifiedAnswer.group_id != answer.group_id,
+            )
+        )
+        for gap in gaps:
+            gap.status = "archived"
+            gap.review_reason = "Answered by an approved verified answer."
+            archived.append(str(gap.id))
     _audit(
         session,
         current,

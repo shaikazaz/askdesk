@@ -504,3 +504,29 @@ def test_the_retry_runs_every_hour():
     from app.worker import celery_app
 
     assert celery_app.conf.beat_schedule["escalation-emails"]["task"] == "escalations.retry_emails"
+
+
+# --- 9C2 TR5, TR10 -----------------------------------------------------------------------------
+
+
+async def test_take_does_not_steal_a_colleagues_escalation(as_user, db_session, ws, people):
+    e = await make_escalation(db_session, ws, people["student"])
+    first, second = await as_user("staff"), await as_user("admin")
+    assert (await first.post(f"/escalations/{e.id}/take", headers=csrf(first))).status_code == 200
+    stolen = await second.post(f"/escalations/{e.id}/take", headers=csrf(second))
+    assert (stolen.status_code, stolen.json()["error"]["code"]) == (409, "already_taken")
+    again = await first.post(f"/escalations/{e.id}/take", headers=csrf(first))
+    assert again.status_code == 200  # taking your own again is fine
+
+
+async def test_a_duplicate_escalation_does_not_use_the_daily_quota(
+    app, as_user, db_session, ws, people
+):
+    app.state.settings.ESCALATIONS_PER_DAY = 2
+    client = await as_user("student")
+    answer = await add_answer(db_session, ws, people["student"])
+    assert (await escalate(client, message_id=str(answer.id))).status_code == 201
+    for _ in range(3):  # the same answer again: refused, but not counted
+        assert (await escalate(client, message_id=str(answer.id))).status_code == 409
+    other = await add_answer(db_session, ws, people["student"], "Another question?")
+    assert (await escalate(client, message_id=str(other.id))).status_code == 201

@@ -10,7 +10,7 @@ from app.providers.fakes import FakeLLM
 from app.services.answer import LLM_DOWN_MESSAGE
 from app.services.permissions import Viewer
 from app.services.verified import find_verified_answer
-from tests.ask_helpers import ask, last, names, use_llms
+from tests.ask_helpers import ask, last, use_llms
 from tests.auth_helpers import log_in, make_active_user
 from tests.factories import make_document, make_workspace
 from tests.search_helpers import EMBEDDER, add_verified, make_doc_with_chunks, matching_off
@@ -41,12 +41,32 @@ async def as_role(client, session, settings, ws, role="member"):
     await log_in(client, session, settings, await make_active_user(session, ws, role=role))
 
 
-async def test_outage_serves_a_matching_verified_answer(app, db_client, db_session, settings, ws):
-    va = await add_verified(db_session, ws)
+async def test_outage_with_matching_off_serves_no_verified_answer(
+    app, db_client, db_session, settings, ws
+):
+    # 9C2 TR2: turning verified matching off must stop EVERY path that serves them
+    await add_verified(db_session, ws)
     await as_role(db_client, db_session, settings, ws)
     all_down(app)
     _, events = await ask(db_client, Q)
-    assert names(events) == ["meta", "token", "done"]
+    assert last(events)["answer_type"] == "error"
+    assert last(events)["code"] == "llm_unavailable"
+
+
+async def test_with_matching_on_an_outage_does_not_stop_a_verified_answer(
+    app, db_client, db_session, settings, ws
+):
+    from sqlalchemy import update
+
+    from app.models import FeatureFlag
+
+    va = await add_verified(db_session, ws)
+    await db_session.execute(
+        update(FeatureFlag).where(FeatureFlag.workspace_id == ws.id).values(enabled=True)
+    )
+    await as_role(db_client, db_session, settings, ws)
+    all_down(app)
+    _, events = await ask(db_client, Q)
     assert last(events)["answer_type"] == "verified"
     assert last(events)["verified"]["id"] == str(va.id)
 
