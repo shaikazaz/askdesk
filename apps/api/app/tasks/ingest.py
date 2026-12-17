@@ -35,7 +35,7 @@ def backoff_seconds(retries: int) -> float:
 async def _with_session(work):
     settings = get_settings()
     # NullPool: each task opens its own connection and closes it at the end.
-    engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
+    engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool, hide_parameters=True)
     try:
         async with AsyncSession(engine, expire_on_commit=False) as session:
             return await work(session)

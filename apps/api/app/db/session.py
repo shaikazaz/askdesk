@@ -13,7 +13,11 @@ from sqlalchemy.ext.asyncio import (
 
 def make_engine(url: str) -> AsyncEngine:
     # Small pool: the laptop has 8 GB RAM and the VM is small.
-    return create_async_engine(url, pool_pre_ping=True, pool_size=5, max_overflow=5)
+    # hide_parameters (SPEC I4, 9C P5): a failing statement's values (a question, an email)
+    # are never copied into the exception text that ends up in the logs.
+    return create_async_engine(
+        url, pool_pre_ping=True, pool_size=5, max_overflow=5, hide_parameters=True
+    )
 
 
 def make_sessionmaker(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:

@@ -82,6 +82,9 @@ def configure_logging(level: str = "INFO") -> None:
         processors=[
             structlog.stdlib.ProcessorFormatter.remove_processors_meta,
             structlog.processors.format_exc_info,
+            # Again AFTER format_exc_info (9C P5): tracebacks and SQL errors are text only
+            # from here on, and may quote a question or an email.
+            mask_personal_data,
             structlog.processors.JSONRenderer(),
         ],
     )
