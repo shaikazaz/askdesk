@@ -22,6 +22,7 @@ from app.models import (
     VerifiedAnswer,
     VerifiedAnswerSource,
 )
+from app.services.sessions import start_session
 from tests.auth_helpers import PASSWORD, csrf, log_in, make_active_user, make_guest
 from tests.doc_helpers import fixture_bytes
 from tests.factories import make_answer, make_document, make_workspace
@@ -80,6 +81,17 @@ MATRIX: dict[tuple[str, str], Row] = {
     ),
     ("POST", "/auth/guest"): Row(everyone(201)),
     ("GET", "/me"): Row(LOGGED_IN),
+    # SPEC A12, A15: your own devices and password. {session_id} is another device of the
+    # caller's own account, so accounts may log it out.
+    ("GET", "/me/sessions"): Row(ACCOUNTS),
+    ("DELETE", "/me/sessions/{session_id}"): Row(
+        {**ACCOUNTS, "member": 204, "staff": 204, "admin": 204}
+    ),
+    ("POST", "/me/sessions/revoke-others"): Row(ACCOUNTS),
+    ("POST", "/me/password"): Row(
+        {**ACCOUNTS, "member": 204, "staff": 204, "admin": 204},
+        lambda w: {"current_password": PASSWORD, "new_password": "violet tram 77 ladder"},
+    ),
     ("GET", "/admin/users"): Row(ADMIN_ONLY),
     ("PATCH", "/admin/users/{user_id}"): Row(ADMIN_ONLY, lambda w: {"role": "staff"}),
     ("GET", "/admin/audit-logs"): Row(ADMIN_ONLY),
@@ -241,6 +253,8 @@ async def world(db_session, settings):
         "failed": await make_document(db_session, ws, status="failed"),
         "term": await _glossary_term(db_session, ws),
     }
+    for role in ("member", "staff", "admin", "guest"):  # a second device of each account
+        w[f"device_{role}"] = (await start_session(db_session, settings, w[role])).session_id
     return w | await _answers_and_review(db_session, w)
 
 
@@ -291,6 +305,7 @@ async def test_role_gets_expected_status(
         term_id=world["term"].id,
         message_id=world[f"answer_{role}" if role != "anonymous" else "answer_member"].id,
         review_id=world["review"].id,
+        session_id=world[f"device_{role}" if role != "anonymous" else "device_member"],
     )
     response = await db_client.request(
         method,

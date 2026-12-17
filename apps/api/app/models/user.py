@@ -1,7 +1,7 @@
 import datetime as dt
 import uuid
 
-from sqlalchemy import CheckConstraint, ForeignKey, String, UniqueConstraint, text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, String, UniqueConstraint, func, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, CreatedAt, Timestamps, UUIDPk, WorkspaceScoped, check_in
@@ -46,6 +46,31 @@ class RefreshToken(UUIDPk, WorkspaceScoped, CreatedAt, Base):
     replaced_by_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("refresh_tokens.id", ondelete="SET NULL")
     )
+
+
+class UserSession(WorkspaceScoped, Base):
+    """One signed-in device (SPEC A11-A13). The id IS the refresh-token family id: one login
+    = one family = one row. Every request checks that its row is not revoked, so "log out
+    this device" works at once, not after the 15-minute access token runs out."""
+
+    __tablename__ = "user_sessions"
+    __table_args__ = (Index("ix_user_sessions_user_id_device_hash", "user_id", "device_hash"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    # SHA-256 of the long-lived device id cookie; the cookie value itself is never stored.
+    device_hash: Mapped[str | None] = mapped_column(String(64))
+    browser: Mapped[str] = mapped_column(String(40), server_default=text("'Unknown browser'"))
+    os: Mapped[str] = mapped_column(String(40), server_default=text("'Unknown OS'"))
+    created_at: Mapped[dt.datetime] = mapped_column(server_default=func.now())  # first seen
+    last_active_at: Mapped[dt.datetime] = mapped_column(server_default=func.now())
+    expires_at: Mapped[dt.datetime]
+    revoked_at: Mapped[dt.datetime | None]
+    revoked_reason: Mapped[str | None] = mapped_column(String(20))
+    # When the password (and 2FA code) was last entered on this device (SPEC A14).
+    reauth_at: Mapped[dt.datetime | None]
 
 
 class EmailToken(UUIDPk, WorkspaceScoped, CreatedAt, Base):

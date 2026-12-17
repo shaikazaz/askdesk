@@ -33,6 +33,16 @@ AUDIT_ACTIONS = (
     "glossary_edit",
     "glossary_delete",
     "reprocess_published",
+    # Login security (SPEC A10-A15)
+    "password_change",
+    "session_revoked",
+    "sessions_revoked_others",
+    "2fa_enabled",
+    "2fa_disabled",
+    "2fa_reset",
+    "backup_codes_regenerated",
+    "backup_code_used",
+    "reauth",
 )
 
 

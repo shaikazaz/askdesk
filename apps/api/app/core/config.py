@@ -163,6 +163,10 @@ class Settings(BaseSettings):
     # cookie is limited to <prefix>/auth so it is not sent with every request.
     API_PATH_PREFIX: str = "/api"
     DEMO_WORKSPACE_SLUG: str = "demo"
+    # Login security (SPEC A11-A14)
+    MAX_SESSIONS_PER_USER: int = Field(default=3, ge=1, le=20)  # a 4th login ends the oldest
+    DEVICE_COOKIE_DAYS: int = 400  # the longest cookie life browsers accept
+    REAUTH_MINUTES: int = 5  # dangerous actions need the password entered this recently
 
     # Rate limits (SPEC A6, A8)
     LOGIN_LIMIT_PER_MINUTE: int = 5  # per IP + email

@@ -128,6 +128,7 @@ class AccessClaims:
     user_id: uuid.UUID
     workspace_id: uuid.UUID
     session_version: int
+    session_id: uuid.UUID | None = None  # the device session (SPEC A12); None = old token
 
 
 def create_access_token(
@@ -137,6 +138,7 @@ def create_access_token(
     workspace_id: uuid.UUID,
     session_version: int,
     expires_at: dt.datetime,
+    session_id: uuid.UUID | None = None,
 ) -> str:
     now = utcnow()
     payload = {
@@ -149,6 +151,8 @@ def create_access_token(
         "exp": expires_at,
         "jti": uuid.uuid4().hex,
     }
+    if session_id is not None:
+        payload["sid"] = str(session_id)
     return jwt.encode(payload, settings.JWT_SECRET.get_secret_value(), algorithm=JWT_ALGORITHM)
 
 
@@ -168,6 +172,7 @@ def decode_access_token(settings: Settings, token: str) -> AccessClaims | None:
             user_id=uuid.UUID(payload["sub"]),
             workspace_id=uuid.UUID(payload["ws"]),
             session_version=int(payload["sv"]),
+            session_id=uuid.UUID(payload["sid"]) if "sid" in payload else None,
         )
     except (jwt.InvalidTokenError, ValueError, TypeError):
         return None

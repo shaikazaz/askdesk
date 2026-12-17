@@ -14,6 +14,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUserDep, RedisDep, SessionDep, SettingsDep
 from app.core import ratelimit
@@ -44,12 +45,14 @@ from app.services.sessions import (
     RefreshRejected,
     clear_session_cookies,
     end_all_sessions,
+    ensure_device_id,
     guest_expires_at,
     revoke_by_token,
     rotate_session,
     set_session_cookies,
     start_session,
 )
+from app.services.useragent import describe, device_label
 
 router = APIRouter(tags=["auth"])
 
@@ -226,6 +229,7 @@ async def login(
     session: SessionDep,
     settings: SettingsDep,
     redis: RedisDep,
+    mailer: MailerDep,
 ) -> MeOut:
     """Check the password and start a session (access + refresh + CSRF cookies)."""
     email = normalize_email(body.email)
@@ -249,10 +253,45 @@ async def login(
     await ratelimit.clear_login_failures(redis, ws_key, email)
     if user.password_hash and needs_rehash(user.password_hash):
         user.password_hash = hash_password(body.password)
+    return await finish_login(request, response, session, settings, mailer, user, ws)
+
+
+async def finish_login(
+    request: Request,
+    response: Response,
+    session: AsyncSession,
+    settings: Settings,
+    mailer: mail.Mailer,
+    user: User,
+    ws: Workspace,
+) -> MeOut:
+    """Start the session once every check passed (password, and the 2FA code if on):
+    device cookie, session cookies, and the new-login email (SPEC A11, A13)."""
+    device_id = ensure_device_id(request, response, settings)
     user.last_login_at = utcnow()
-    issued = await start_session(session, settings, user)
+    issued = await start_session(
+        session,
+        settings,
+        user,
+        device_id=device_id,
+        user_agent=request.headers.get("user-agent"),
+    )
     await session.commit()
     set_session_cookies(response, settings, issued)
+    if issued.new_device or issued.ended:
+        browser, system = describe(request.headers.get("user-agent"))
+        await mailer.send(
+            mail.new_login_message(
+                settings,
+                user.email,
+                workspace_name=ws.name,
+                workspace_slug=ws.slug,
+                when=user.last_login_at,
+                device=device_label(browser, system),
+                new_device=issued.new_device,
+                ended=[(device_label(e.browser, e.os), e.created_at) for e in issued.ended],
+            )
+        )
     return me_out(user, ws, None)
 
 

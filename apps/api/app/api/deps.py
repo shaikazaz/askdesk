@@ -13,7 +13,7 @@ from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.security import decode_access_token, utcnow
 from app.db.session import get_session
-from app.models import User, Workspace
+from app.models import User, UserSession, Workspace
 from app.services.sessions import ACCESS_COOKIE, guest_expires_at
 
 LOGIN_REQUIRED = "Please log in."
@@ -38,6 +38,7 @@ class CurrentUser:
     user: User
     workspace: Workspace
     guest_expires_at: dt.datetime | None
+    device: UserSession | None = None  # this browser's session (SPEC A12, A14)
 
     @property
     def role(self) -> str:
@@ -52,10 +53,11 @@ async def get_current_user(
     request: Request, session: SessionDep, settings: SettingsDep
 ) -> CurrentUser:
     """The user behind a valid access cookie. The role is read from the database on every
-    request, so a role change works at once; a password reset ends old tokens at once."""
+    request, so a role change works at once; a password reset ends old tokens at once, and
+    so does logging out a device (its session row is revoked)."""
     token = request.cookies.get(ACCESS_COOKIE)
     claims = decode_access_token(settings, token) if token else None
-    if claims is None:
+    if claims is None or claims.session_id is None:  # no "sid": a token from before 9A
         raise AppError(401, "unauthorized", LOGIN_REQUIRED)
     user = await session.get(User, claims.user_id, populate_existing=True)
     if (
@@ -68,10 +70,13 @@ async def get_current_user(
     guest_end = guest_expires_at(settings, user) if user.is_guest else None
     if guest_end is not None and guest_end <= utcnow():
         raise AppError(401, "unauthorized", LOGIN_REQUIRED)
+    device = await session.get(UserSession, claims.session_id, populate_existing=True)
+    if device is None or device.revoked_at is not None or device.user_id != user.id:
+        raise AppError(401, "unauthorized", LOGIN_REQUIRED)
     workspace = await session.get(Workspace, user.workspace_id, populate_existing=True)
     if workspace is None:
         raise AppError(401, "unauthorized", LOGIN_REQUIRED)
-    return CurrentUser(user=user, workspace=workspace, guest_expires_at=guest_end)
+    return CurrentUser(user=user, workspace=workspace, guest_expires_at=guest_end, device=device)
 
 
 CurrentUserDep = Annotated[CurrentUser, Depends(get_current_user)]
@@ -94,3 +99,14 @@ def require_roles(
 
 
 AdminDep = Annotated[CurrentUser, Depends(require_roles("admin"))]
+
+
+async def require_account(current: CurrentUserDep) -> CurrentUser:
+    """A real account (not a demo guest), any role. The account pages (devices, password,
+    2FA setup) use this, so they work before a staff member has set up 2FA."""
+    if current.user.is_guest:
+        raise AppError(403, "forbidden", NOT_ALLOWED)
+    return current
+
+
+AccountDep = Annotated[CurrentUser, Depends(require_account)]

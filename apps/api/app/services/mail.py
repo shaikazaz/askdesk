@@ -6,13 +6,17 @@ Links carry the token after "#", so it is never sent to a server or written to a
 """
 
 import asyncio
+import datetime as dt
 from typing import Protocol
+from zoneinfo import ZoneInfo
 
 from fastapi import Request
 
 from app.core.config import FAKE, Settings
 from app.providers.base import EmailMessage
 from app.providers.fakes import FakeEmailSender
+
+KOLKATA = ZoneInfo("Asia/Kolkata")
 
 
 class Mailer(Protocol):
@@ -96,3 +100,54 @@ def escalation_answered_message(
             f"You can also read it in AskDesk: {link}\n"
         ),
     )
+
+
+def _india_time(moment: dt.datetime) -> str:
+    return moment.astimezone(KOLKATA).strftime("%d %B %Y, %H:%M") + " (India time)"
+
+
+def new_login_message(
+    settings: Settings,
+    to: str,
+    *,
+    workspace_name: str,
+    workspace_slug: str,
+    when: dt.datetime,
+    device: str,
+    new_device: bool,
+    ended: list[tuple[str, dt.datetime]],
+) -> EmailMessage:
+    """A sign-in from a new device, or one that logged out an older device (SPEC A11, A13).
+    Browser and OS come from the User-Agent; no IP or location service is used."""
+    base = settings.APP_BASE_URL.rstrip("/")
+    lines = [
+        "Hello,",
+        "",
+        f"Your {workspace_name} account on AskDesk was just used to sign in"
+        + (" from a device it has not used before:" if new_device else ":"),
+        "",
+        f"  When:   {_india_time(when)}",
+        f"  Device: {device}",
+        "",
+    ]
+    if ended:
+        lines.append(
+            f"You can be signed in on at most {settings.MAX_SESSIONS_PER_USER} devices, so "
+            "we logged out the oldest:"
+        )
+        lines += [f"  - {label}, signed in {_india_time(start)}" for label, start in ended]
+        lines.append("")
+    lines += [
+        "If this was you, you don't need to do anything.",
+        "",
+        "Not you? Reset your password now (it logs you out on every device):",
+        f"{base}/w/{workspace_slug}/forgot-password",
+        "",
+        f"You can see and log out your devices in AskDesk: {base}/devices",
+    ]
+    subject = (
+        "New sign-in to your AskDesk account"
+        if new_device
+        else "A device was logged out of your AskDesk account"
+    )
+    return EmailMessage(to=to, subject=subject, text="\n".join(lines) + "\n")

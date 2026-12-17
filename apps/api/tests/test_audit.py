@@ -39,6 +39,16 @@ def test_spec_actions_are_all_allowed():  # A9 + F2
         "glossary_edit",
         "glossary_delete",
         "reprocess_published",
+        # SPEC A10-A15: login security
+        "password_change",
+        "session_revoked",
+        "sessions_revoked_others",
+        "2fa_enabled",
+        "2fa_disabled",
+        "2fa_reset",
+        "backup_codes_regenerated",
+        "backup_code_used",
+        "reauth",
     }
 
 
