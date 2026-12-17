@@ -92,9 +92,18 @@ async def reset_database(url: str) -> None:
     admin = create_async_engine(
         parsed.set(database="postgres"), isolation_level="AUTOCOMMIT", poolclass=NullPool
     )
+    name = parsed.database or ""
+    # A database name can't be a bound parameter; only a plain *_e2e name is ever formatted
+    # into the statement (accepted Semgrep finding, docs/SECURITY.md).
+    if not re.fullmatch(r"[a-z0-9_]+_e2e", name):
+        raise E2ESetupError(f"refusing to reset a database not named *_e2e: {name!r}")
     async with admin.connect() as conn:
-        await conn.execute(text(f'DROP DATABASE IF EXISTS "{parsed.database}" WITH (FORCE)'))
-        await conn.execute(text(f'CREATE DATABASE "{parsed.database}"'))
+        drop = f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'
+        create = f'CREATE DATABASE "{name}"'
+        # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
+        await conn.execute(text(drop))
+        # nosemgrep: python.sqlalchemy.security.audit.avoid-sqlalchemy-text.avoid-sqlalchemy-text
+        await conn.execute(text(create))
     await admin.dispose()
 
 

@@ -39,6 +39,7 @@ ADMIN = ("admin",)
 IDOR: dict[tuple[str, str], tuple[str, ...]] = {
     ("PATCH", "/admin/users/{user_id}"): ADMIN,
     ("DELETE", "/admin/users/{user_id}/2fa"): ADMIN,
+    ("DELETE", "/admin/users/{user_id}/data"): ADMIN,
     ("GET", "/documents/{document_id}"): ADMIN,
     ("GET", "/documents/{document_id}/chunks"): ADMIN,
     ("PATCH", "/documents/{document_id}"): ADMIN,

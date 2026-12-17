@@ -56,6 +56,7 @@ async def test_login_sets_three_cookies_with_safe_flags(db_client, user):
         "name": "CSE Dept",
         "is_demo": False,
         "example_questions": [],
+        "roll_number_pattern": None,  # SPEC I4: none set in this workspace
     }
     assert body["is_guest"] is False
 

@@ -6,17 +6,17 @@ workspace is answered with 404, exactly like one that does not exist (SPEC A1).
 
 import datetime as dt
 import uuid
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import BaseModel
 from sqlalchemy import func, select
 
-from app.api.deps import AdminDep, ReauthDep, SessionDep
+from app.api.deps import AdminDep, ReauthDep, SessionDep, SettingsDep
 from app.core.errors import AppError
 from app.models import AuditLog, FeatureFlag, User, Workspace
 from app.models.user import ROLES
-from app.services import audit, flags, twofactor
+from app.services import audit, data_deletion, flags, mail, twofactor
 from app.services.sessions import TWOFA_RESET, end_all_sessions
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -258,3 +258,27 @@ async def set_flag(key: str, body: FlagIn, current: AdminDep, session: SessionDe
     await session.commit()
     default, text = flags.FLAGS[key]
     return FlagOut(key=key, enabled=body.enabled, default=default, description=text)
+
+
+@router.delete(
+    "/users/{user_id}/data",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a user's data and account (SPEC I4; re-auth, audited)",
+)
+async def delete_user_data(
+    user_id: uuid.UUID,
+    current: AdminDep,
+    _fresh: ReauthDep,
+    session: SessionDep,
+    settings: SettingsDep,
+    mailer: Annotated[mail.Mailer, Depends(mail.get_mailer)],
+) -> Response:
+    """The same deletion as DELETE /me, for a user of the admin's own workspace (audited
+    "data_deletion" with the admin as actor). Not the last admin (409)."""
+    target = await data_deletion.lock_target(session, current.workspace_id, user_id)
+    if target is None:
+        raise AppError(404, "not_found", "User not found.")
+    await data_deletion.delete_user_data(
+        session, settings, mailer, target=target, actor=current.user, by="admin"
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

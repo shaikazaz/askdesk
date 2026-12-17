@@ -78,7 +78,7 @@ export function EscalationDetailPage() {
             <section aria-label="Answer" className="flex flex-col gap-3">
               <div className="rounded-lg bg-green-50 p-3">
                 <p className="text-xs font-semibold uppercase tracking-wide text-green-800">
-                  Answered by {e.answered_by_email} · {formatWhen(e.answered_at)}
+                  Answered by {e.answered_by_email ?? 'Deleted user'} · {formatWhen(e.answered_at)}
                   {e.response_seconds != null && ` · response time ${duration(e.response_seconds)}`}
                 </p>
                 <p className="whitespace-pre-wrap break-words text-slate-900">{e.answer}</p>

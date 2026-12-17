@@ -25,6 +25,14 @@ export function AdminUsersPage() {
   })
   const [change, setChange] = useState<Change | null>(null)
   const [resetFor, setResetFor] = useState<UserOut | null>(null)
+  const [deleteFor, setDeleteFor] = useState<UserOut | null>(null)
+  // SPEC I4: delete a user's data (re-auth dialog opens by itself; the last admin is refused).
+  const deleteData = useMutation({
+    mutationFn: (user: UserOut) =>
+      unwrap(api.DELETE('/admin/users/{user_id}/data', { params: { path: { user_id: user.id } } })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: USERS_KEY }),
+    onSettled: () => setDeleteFor(null),
+  })
   // SPEC A10: a lost phone. Needs re-auth (the dialog opens by itself); ends their sessions.
   const resetTwoFactor = useMutation({
     mutationFn: (user: UserOut) =>
@@ -50,6 +58,8 @@ export function AdminUsersPage() {
       {setRole.isError && <Alert>{errorMessage(setRole.error)}</Alert>}
       {resetTwoFactor.isError && <Alert>{errorMessage(resetTwoFactor.error)}</Alert>}
       {resetTwoFactor.isSuccess && <Alert kind="success">2FA was reset. They set it up again at their next login.</Alert>}
+      {deleteData.isError && <Alert>{errorMessage(deleteData.error)}</Alert>}
+      {deleteData.isSuccess && <Alert kind="success">Their data was deleted and they got a confirmation email.</Alert>}
 
       <ul className="flex flex-col gap-2">
         {users.data?.map((user) => (
@@ -68,6 +78,11 @@ export function AdminUsersPage() {
             {user.two_factor_enabled && user.id !== me?.id && (
               <Button variant="secondary" onClick={() => setResetFor(user)} aria-label={`Reset 2FA of ${user.email}`}>
                 Reset 2FA
+              </Button>
+            )}
+            {user.id !== me?.id && (
+              <Button variant="secondary" onClick={() => setDeleteFor(user)} aria-label={`Delete user data of ${user.email}`}>
+                Delete user data
               </Button>
             )}
             <label className="flex items-center gap-2 text-sm text-slate-700">
@@ -103,6 +118,23 @@ export function AdminUsersPage() {
           busy={resetTwoFactor.isPending}
           onConfirm={() => resetTwoFactor.mutate(resetFor)}
           onCancel={() => setResetFor(null)}
+        />
+      )}
+      {deleteFor && (
+        <ConfirmDialog
+          title={`Delete the data of ${deleteFor.email}?`}
+          message={
+            <p>
+              Their account, questions and answers, feedback, questions to coordinators, devices and 2FA are deleted at
+              once, and they are logged out everywhere. Documents and answers they wrote as staff stay, shown as
+              &ldquo;Deleted user&rdquo;. This can&apos;t be undone.
+            </p>
+          }
+          confirmLabel="Delete user data"
+          danger
+          busy={deleteData.isPending}
+          onConfirm={() => deleteData.mutate(deleteFor)}
+          onCancel={() => setDeleteFor(null)}
         />
       )}
       {change && (

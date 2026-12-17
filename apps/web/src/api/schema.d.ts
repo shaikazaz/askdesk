@@ -222,7 +222,13 @@ export interface paths {
         get: operations["me_me_get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete my data and my account (SPEC I4; re-auth required)
+         * @description Deletes the caller's questions, answers, feedback, escalations, devices, 2FA and
+         *     account; staff content stays as "Deleted user". The last admin gets 409. A confirmation
+         *     email goes out first; every device is logged out at once (its session row is gone).
+         */
+        delete: operations["delete_my_data_me_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -547,6 +553,27 @@ export interface paths {
         put: operations["set_flag_admin_feature_flags__key__put"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/users/{user_id}/data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a user's data and account (SPEC I4; re-auth, audited)
+         * @description The same deletion as DELETE /me, for a user of the admin's own workspace (audited
+         *     "data_deletion" with the admin as actor). Not the last admin (409).
+         */
+        delete: operations["delete_user_data_admin_users__user_id__data_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2548,6 +2575,24 @@ export interface operations {
             };
         };
     };
+    delete_my_data_me_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     list_devices_me_sessions_get: {
         parameters: {
             query?: never;
@@ -2961,6 +3006,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["FlagOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_user_data_admin_users__user_id__data_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

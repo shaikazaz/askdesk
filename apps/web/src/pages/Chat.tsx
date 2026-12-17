@@ -412,7 +412,7 @@ export function ChatPage() {
         <div id="question-help" className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <span>
             Don&apos;t type personal information (phone numbers, roll numbers, addresses).{' '}
-            <Link to="/privacy" className="inline-flex min-h-11 items-center underline">
+            <Link to="/privacy" className="inline-flex min-h-11 min-w-11 items-center justify-center underline">
               Privacy
             </Link>
           </span>

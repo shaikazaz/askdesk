@@ -278,7 +278,7 @@ export function VerifiedCard({ item, children }: { item: Verified; children?: Re
         </div>
       )}
       <p className="text-sm text-slate-500">
-        Proposed by {item.proposed_by_email ?? 'a removed user'} · {formatWhen(item.created_at)}
+        Proposed by {item.proposed_by_email ?? 'Deleted user'} · {formatWhen(item.created_at)}
         {item.approved_by_email && item.status === 'approved' && ` · approved by ${item.approved_by_email}`}
         {item.rejected_by_email && item.status === 'rejected' && ` · rejected by ${item.rejected_by_email}`}
       </p>

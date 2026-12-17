@@ -151,3 +151,23 @@ def new_login_message(
         else "A device was logged out of your AskDesk account"
     )
     return EmailMessage(to=to, subject=subject, text="\n".join(lines) + "\n")
+
+
+def data_deleted_message(
+    settings: Settings, to: str, workspace_name: str, *, by: str
+) -> EmailMessage:
+    """SPEC I4: sent to the address just before it is deleted."""
+    who = "you asked" if by == "self" else "an admin of your workspace asked"
+    return EmailMessage(
+        to=to,
+        subject="Your AskDesk data was deleted",
+        text=(
+            f"Hello,\n\nAs {who}, your {workspace_name} account on AskDesk and its data were "
+            "deleted: your questions and answers, feedback, questions to coordinators, "
+            "signed-in devices and two-factor settings. You were logged out everywhere.\n\n"
+            "Documents and answers you wrote as staff stay, shown as written by "
+            '"Deleted user".\n\n'
+            "This is the last email AskDesk sends to this address. If you didn't expect this, "
+            "contact your department's AskDesk coordinator.\n"
+        ),
+    )

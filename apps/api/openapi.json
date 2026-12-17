@@ -395,6 +395,19 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Delete my data and my account (SPEC I4; re-auth required)",
+        "description": "Deletes the caller's questions, answers, feedback, escalations, devices, 2FA and\naccount; staff content stays as \"Deleted user\". The last admin gets 409. A confirmation\nemail goes out first; every device is logged out at once (its session row is gone).",
+        "operationId": "delete_my_data_me_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
       }
     },
     "/me/sessions": {
@@ -952,6 +965,43 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/users/{user_id}/data": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Delete a user's data and account (SPEC I4; re-auth, audited)",
+        "description": "The same deletion as DELETE /me, for a user of the admin's own workspace (audited\n\"data_deletion\" with the admin as actor). Not the last admin (409).",
+        "operationId": "delete_user_data_admin_users__user_id__data_delete",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",

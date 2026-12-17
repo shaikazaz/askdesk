@@ -45,6 +45,22 @@ Never a whole rule.
 |------|---------|--------------|-----------|
 | gitleaks | `generic-api-key` in `apps/api/tests/test_production_guard.py:26` (commit a6853836) | Test data: base64 of the readable string "test-only-key-not-the-dev-key-!!", used to prove production accepts a real-looking key. Not a real secret; nothing to rotate. | 2027-06-30 |
 | gitleaks | `generic-api-key` in `apps/api/tests/test_two_factor.py:82` (commit a6853836) | Test data: base64 of "real-looking-key-for-the-test-01". Not a real secret. | 2027-06-30 |
+| Trivy config | DS-0002 "no non-root USER" in `apps/api/Dockerfile`, `apps/web/Dockerfile`, `apps/web/e2e.Dockerfile` | Dev/test images only: the code is bind-mounted from Windows, the uploads volume is root-owned, the e2e image is Microsoft's official Playwright image. They never run on the server. The production images (Prompt 10) must run as a non-root user. Scoped in `.trivyignore.yaml` (expires 2027-01-31). | 2027-01-31 (Prompt 10) |
+| Semgrep | `avoid-sqlalchemy-text` in `apps/api/scripts/e2e_setup.py` (DROP/CREATE DATABASE) | A database name can't be a bound parameter. The e2e setup only runs in the e2e test stack and only on a name matching `[a-z0-9_]+_e2e` (checked just before). Inline `nosemgrep` on those two lines only. | 2027-06-30 |
+
+Fixed instead of accepted: Semgrep `avoid-sqlalchemy-text` in `app/services/search.py` (`SET LOCAL hnsw.ef_search` with an f-string; now `set_config(..., :value, true)` with a bound parameter).
+
+## Scan results (first run, 2026-12-17, Security run 50008862272)
+| Tool | Result |
+|------|--------|
+| gitleaks (114 commits) | no leaks (after the 2 test-key fingerprints above) |
+| Bandit (medium+) | 0 |
+| pip-audit (66 production packages) | no known vulnerabilities |
+| npm audit (production, high+) | 0 vulnerabilities |
+| Semgrep (115 rules, 239 files) | 3 ERROR findings: 1 fixed, 2 accepted (above) |
+| Trivy fs (uv.lock, package-lock.json, secrets) | 0 |
+| Trivy config (3 Dockerfiles) | DS-0002 x3: accepted for dev images (above) |
+| Trivy image | weekly / by hand only (not run yet) |
 
 Allowlist files: `.gitleaksignore` (fingerprints), `.trivyignore.yaml` (id + paths +
 statement + expiry). `test_ci_files.py` refuses unscoped entries.

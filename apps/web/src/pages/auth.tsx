@@ -4,7 +4,7 @@
 // page reads it once, removes it from the address bar, and never logs it.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, type ReactNode, useRef, useState, useEffect } from 'react'
-import { Link, Navigate, useNavigate, useParams } from 'react-router'
+import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { ApiError, type Me, api, errorMessage, unwrap } from '../api/client'
 import {
   ME_KEY,
@@ -121,7 +121,9 @@ export function LoginPage() {
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
   const [step, setStep] = useState<'password' | 'code'>('password')
-  const [notice, setNotice] = useState('')
+  // A message passed by the page that sent us here (e.g. "Your data was deleted", SPEC I4).
+  const location = useLocation()
+  const [notice, setNotice] = useState(() => (location.state as { notice?: string } | null)?.notice ?? '')
   const finish = (me: Me) => {
     rememberWorkspace(slug)
     queryClient.clear()

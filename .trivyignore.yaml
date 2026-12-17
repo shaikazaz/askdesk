@@ -1,5 +1,15 @@
 # Exact Trivy findings accepted after review: each one needs a statement, the paths it
 # applies to and an expiry date (docs/SECURITY.md, "Accepted findings"). Never a whole rule.
 vulnerabilities: []
-misconfigurations: []
+misconfigurations:
+  - id: DS-0002
+    paths:
+      - "apps/api/Dockerfile"
+      - "apps/web/Dockerfile"
+      - "apps/web/e2e.Dockerfile"
+    statement: >-
+      Dev and test images only (bind-mounted code, a root-owned uploads volume, the official
+      Playwright image). They never run on the server; the production images of Prompt 10
+      must run as a non-root user.
+    expired_at: 2027-01-31
 secrets: []

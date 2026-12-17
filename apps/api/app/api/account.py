@@ -6,15 +6,16 @@ to set up 2FA can see their devices or log out others. Someone else's session is
 
 import datetime as dt
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Request, Response, status
+from fastapi import APIRouter, Depends, Request, Response, status
 from pydantic import BaseModel, Field
 
-from app.api.deps import AccountDep, RedisDep, SessionDep, SettingsDep
+from app.api.deps import AccountDep, ReauthDep, RedisDep, SessionDep, SettingsDep
 from app.core import ratelimit
 from app.core.errors import AppError
 from app.core.security import hash_password, password_problem, utcnow, verify_password
-from app.services import audit
+from app.services import audit, data_deletion, mail
 from app.services.sessions import (
     LOGGED_OUT_HERE,
     OTHERS_LOGGED_OUT,
@@ -164,3 +165,29 @@ async def change_password(
     await session.commit()
     await ratelimit.clear_login_failures(redis, ws_key, user.email)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete(
+    "",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete my data and my account (SPEC I4; re-auth required)",
+)
+async def delete_my_data(
+    current: AccountDep,
+    _fresh: ReauthDep,
+    session: SessionDep,
+    settings: SettingsDep,
+    mailer: Annotated[mail.Mailer, Depends(mail.get_mailer)],
+) -> Response:
+    """Deletes the caller's questions, answers, feedback, escalations, devices, 2FA and
+    account; staff content stays as "Deleted user". The last admin gets 409. A confirmation
+    email goes out first; every device is logged out at once (its session row is gone)."""
+    target = await data_deletion.lock_target(session, current.workspace_id, current.user.id)
+    if target is None:  # deleted by an admin a moment ago
+        raise AppError(404, "not_found", "Account not found.")
+    await data_deletion.delete_user_data(
+        session, settings, mailer, target=target, actor=current.user, by="self"
+    )
+    response = Response(status_code=status.HTTP_204_NO_CONTENT)
+    clear_session_cookies(response, settings)
+    return response

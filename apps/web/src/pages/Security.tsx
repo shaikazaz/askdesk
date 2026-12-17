@@ -360,6 +360,58 @@ function TwoFactorSection() {
   )
 }
 
+export const DELETE_WORD = 'DELETE'
+export const DATA_DELETED = 'Your data was deleted. You were logged out everywhere.'
+
+// SPEC I4: delete my data. Typed confirmation, then the server asks "Confirm it's you"
+// (re-auth dialog, SPEC A14) if the password wasn't entered in the last 5 minutes.
+function DeleteMyData() {
+  const { data: me } = useMe()
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const [typed, setTyped] = useState('')
+  const remove = useMutation({
+    mutationFn: () => unwrap(api.DELETE('/me')),
+    onSuccess: () => {
+      const slug = me?.workspace.slug ?? ''
+      navigate(slug ? `/w/${slug}/login` : '/', { replace: true, state: { notice: DATA_DELETED } })
+      queryClient.clear()
+      queryClient.setQueryData(ME_KEY, null)
+    },
+  })
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    if (typed.trim() === DELETE_WORD) remove.mutate()
+  }
+  return (
+    <section aria-labelledby="delete-title" className="rounded-xl border border-red-200 bg-white p-4">
+      <h2 id="delete-title" className="mb-2 text-lg font-semibold text-red-800">
+        Delete my data
+      </h2>
+      <p className="text-slate-700">
+        This deletes your account and everything you asked: questions and answers, feedback, questions to
+        coordinators, signed-in devices and two-factor settings. It can&apos;t be undone. Documents and answers you wrote
+        as staff stay, shown as written by &ldquo;Deleted user&rdquo;. You get one last email to confirm.
+      </p>
+      <form className="mt-3 flex flex-col gap-3" onSubmit={submit}>
+        <TextField
+          label={`Type ${DELETE_WORD} to confirm`}
+          autoComplete="off"
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+        />
+        {remove.isError && <Alert>{errorMessage(remove.error)}</Alert>}
+        <Button type="submit" variant="danger" busy={remove.isPending} disabled={typed.trim() !== DELETE_WORD}>
+          Delete my data
+        </Button>
+      </form>
+      <Link className="mt-2 inline-flex min-h-11 items-center text-sm text-blue-800 underline" to="/privacy">
+        How AskDesk uses your data
+      </Link>
+    </section>
+  )
+}
+
 export function SecurityPage() {
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 py-4">
@@ -369,6 +421,7 @@ export function SecurityPage() {
       <Link className="inline-flex min-h-11 items-center self-start text-blue-800 underline" to="/devices">
         See where you are signed in (Devices)
       </Link>
+      <DeleteMyData />
     </div>
   )
 }
