@@ -22,6 +22,13 @@ vulnerabilities:
       urllib3 inside the base image's own pip (python:3.13-slim), which the app never runs: it
       runs from /opt/venv, installed by uv. Prompt 10's production image removes pip.
     expired_at: 2027-01-31
+  - id: CVE-2026-97689
+    purls:
+      - "pkg:pypi/urllib3@2.7.0"
+    statement: >-
+      urllib3 inside the base image's own pip (python:3.13-slim), which the app never runs: it
+      runs from /opt/venv, installed by uv. Prompt 10's production image removes pip.
+    expired_at: 2027-01-31
   - id: CVE-2025-47273
     purls:
       - "pkg:pypi/setuptools@70.3.0"

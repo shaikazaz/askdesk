@@ -7,7 +7,7 @@ Approve or change each row (details in the sections below). Rows taken while the
 
 | # | Prompt | Decision in short | Owner |
 |---|--------|-------------------|-------|
-| D61 | 9F | Weekly image scan: Debian security updates at build; fail only on fixable findings; web dev image scanned for OS packages; 4 pip-internal CVEs accepted until 2027-01-31 (pip removed in production) | ☐ approve ☐ change |
+| D61 | 9F | Weekly image scan: Debian security updates at build; fail only on fixable findings; web dev image scanned for OS packages; 5 pip-internal CVEs accepted until 2027-01-31 (pip removed in production) | ☐ approve ☐ change |
 | D60 | 9F | Keyword search ignores comparison words (difference, vs, explain, meaning); Ollama findings: small-model misses caught by the number guard; prompt-example change left for the owner's Groq run | ☐ approve ☐ change |
 | D59 | 9F | Longevity: DEMO_TODAY 2026-12-17 for the demo only; images pinned by digest; Dependabot weekly without majors; weekly CI with browser tests; fresh-clone job; MAINTENANCE.md | ☐ approve ☐ change |
 | D58 | 9E | MIT licence; README numbers only from files (pilot 89.5% correct, not 92.9%: no file has that number) | ☐ approve ☐ change |
