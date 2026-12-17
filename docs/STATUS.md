@@ -1,6 +1,13 @@
 # AskDesk Status
 
 ## Current
+Prompt 9C (fixes from the whole-project review): in progress (2026-12-17). Decisions D37+ pending owner approval.
+- [x] 9C.0 Beat running in the dev worker; stale STATUS lines; empty folder/probe file deleted
+- [x] Part P privacy: P1 questions masked before LLM/DB; P2 verified-answer questions masked; P3 audit keeps question length only (migration 0012); P4 draft preview skips unconfirmed personal data; P5 tracebacks/SQL errors masked; P6 Insights screen masked; P7 stale open escalations deleted; P8 privacy page matches the code; P9 email only to the taker; P10 orphan files deleted daily
+- [ ] Part Q quota and abuse
+- [ ] Part C student correctness
+
+## Prompt 9B
 Prompt 9B (security and privacy, SPEC I1-I4): built and tested (2026-12-17); human checks pending (see the REPORT). Decisions D29-D36 pending owner approval (one table at the top of DECISIONS.md).
 - [x] 9B.0 Human checks of 9A and 8B recorded (below)
 - [x] 9B.1 Dev robustness: `restart: unless-stopped` for the dev api and worker (worker watchfiles already watches only /app/app); test_compose.py
