@@ -1,7 +1,17 @@
 import datetime as dt
 import uuid
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, String, UniqueConstraint, func, text
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, CreatedAt, Timestamps, UUIDPk, WorkspaceScoped, check_in
@@ -29,6 +39,13 @@ class User(UUIDPk, WorkspaceScoped, Timestamps, Base):
     last_login_at: Mapped[dt.datetime | None]
     # Bumped on password reset / logout-everywhere so old access tokens stop working.
     session_version: Mapped[int] = mapped_column(server_default=text("0"))
+    # TOTP 2FA (SPEC A10): Fernet-encrypted secrets, never stored in clear text. The pending
+    # one is shown during setup and becomes the real one when the first code matches.
+    totp_secret_enc: Mapped[str | None] = mapped_column(Text)
+    totp_pending_enc: Mapped[str | None] = mapped_column(Text)
+    totp_enabled_at: Mapped[dt.datetime | None]
+    # The last 30-second step whose code was accepted: a code can't be used twice.
+    totp_last_step: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class RefreshToken(UUIDPk, WorkspaceScoped, CreatedAt, Base):
@@ -71,6 +88,18 @@ class UserSession(WorkspaceScoped, Base):
     revoked_reason: Mapped[str | None] = mapped_column(String(20))
     # When the password (and 2FA code) was last entered on this device (SPEC A14).
     reauth_at: Mapped[dt.datetime | None]
+
+
+class BackupCode(UUIDPk, WorkspaceScoped, CreatedAt, Base):
+    """Single-use 2FA backup codes (SPEC A10), stored as Argon2id hashes; shown once."""
+
+    __tablename__ = "backup_codes"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), index=True
+    )
+    code_hash: Mapped[str] = mapped_column(String(255))
+    used_at: Mapped[dt.datetime | None]
 
 
 class EmailToken(UUIDPk, WorkspaceScoped, CreatedAt, Base):

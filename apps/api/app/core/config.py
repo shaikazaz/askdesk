@@ -4,6 +4,7 @@ Required values have no default: if one is missing, building Settings raises an 
 and the app refuses to start.
 """
 
+import base64
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
@@ -17,6 +18,9 @@ _PARENTS = Path(__file__).resolve().parents
 _REPO_ROOT_ENV = _PARENTS[4] / ".env" if len(_PARENTS) > 4 else None
 
 FAKE = "fake"
+# Dev and test only: a fixed, publicly known key, so local 2FA secrets survive restarts. The
+# app refuses to start with it when ENV=production (SPEC A10).
+DEV_TOTP_ENCRYPTION_KEY = base64.urlsafe_b64encode(b"askdesk-dev-only-totp-key-32byte").decode()
 KNOWN_LLM_PROVIDERS = {"ollama", "groq", "gemini", FAKE}
 
 
@@ -167,6 +171,11 @@ class Settings(BaseSettings):
     MAX_SESSIONS_PER_USER: int = Field(default=3, ge=1, le=20)  # a 4th login ends the oldest
     DEVICE_COOKIE_DAYS: int = 400  # the longest cookie life browsers accept
     REAUTH_MINUTES: int = 5  # dangerous actions need the password entered this recently
+    # TOTP 2FA (SPEC A10). The secrets are encrypted at rest with this Fernet key (.env).
+    TOTP_ENCRYPTION_KEY: SecretStr = SecretStr(DEV_TOTP_ENCRYPTION_KEY)
+    TOTP_ISSUER: str = "AskDesk"
+    TWOFA_PENDING_MINUTES: int = 5  # password OK -> this long to enter the code
+    TWOFA_LIMIT_PER_MINUTE: int = 5  # code attempts per IP + user (failures also lock out)
 
     # Rate limits (SPEC A6, A8)
     LOGIN_LIMIT_PER_MINUTE: int = 5  # per IP + email
@@ -228,6 +237,28 @@ class Settings(BaseSettings):
         if self.ENV == "production" and self.fake_providers():
             raise ValueError(
                 f"fake providers are not allowed when ENV=production: {self.fake_providers()}"
+            )
+        return self
+
+    @field_validator("TOTP_ENCRYPTION_KEY")
+    @classmethod
+    def _check_totp_key(cls, value: SecretStr) -> SecretStr:
+        try:
+            raw = base64.urlsafe_b64decode(value.get_secret_value().encode())
+        except ValueError:
+            raw = b""
+        if len(raw) != 32:
+            raise ValueError("TOTP_ENCRYPTION_KEY must be a Fernet key (32 url-safe base64 bytes)")
+        return value
+
+    @model_validator(mode="after")
+    def _no_dev_totp_key_in_production(self) -> "Settings":
+        if (
+            self.ENV == "production"
+            and self.TOTP_ENCRYPTION_KEY.get_secret_value() == DEV_TOTP_ENCRYPTION_KEY
+        ):
+            raise ValueError(
+                "TOTP_ENCRYPTION_KEY is the dev key: set a real key in .env when ENV=production"
             )
         return self
 

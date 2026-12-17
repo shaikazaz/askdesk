@@ -3,7 +3,13 @@
 import pytest
 
 from app.core.config import Settings
-from scripts.e2e_setup import E2ESetupError, check_safe, empty_folder, redis_db
+from scripts.e2e_setup import (
+    E2ESetupError,
+    check_safe,
+    check_totp_secret,
+    empty_folder,
+    redis_db,
+)
 
 
 def e2e_settings(**kw) -> Settings:
@@ -65,3 +71,13 @@ def test_refuses_the_dev_and_test_redis_databases(url):
 def test_redis_db_number():
     assert redis_db("redis://redis:6379/1") == 1
     assert redis_db("redis://localhost:6379") == 0
+
+
+@pytest.mark.parametrize("secret", ["", "short", "lowercase-not-base32", "A1B0" * 5])
+def test_refuses_a_missing_or_bad_totp_secret(secret):
+    with pytest.raises(E2ESetupError, match="E2E_TOTP_SECRET"):
+        check_totp_secret(secret)
+
+
+def test_accepts_a_base32_totp_secret():
+    check_totp_secret("JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP")

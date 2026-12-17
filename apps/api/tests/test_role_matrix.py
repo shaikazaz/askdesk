@@ -23,7 +23,7 @@ from app.models import (
     VerifiedAnswerSource,
 )
 from app.services.sessions import start_session
-from tests.auth_helpers import PASSWORD, csrf, log_in, make_active_user, make_guest
+from tests.auth_helpers import PASSWORD, csrf, log_in, make_active_user, make_guest, totp_code
 from tests.doc_helpers import fixture_bytes
 from tests.factories import make_answer, make_document, make_workspace
 from tests.search_helpers import add_chunk
@@ -88,6 +88,24 @@ MATRIX: dict[tuple[str, str], Row] = {
         {**ACCOUNTS, "member": 204, "staff": 204, "admin": 204}
     ),
     ("POST", "/me/sessions/revoke-others"): Row(ACCOUNTS),
+    # SPEC A10: the login's 2FA step needs the 5-minute pending cookie, which nobody here has.
+    ("POST", "/auth/2fa/verify"): Row(everyone(401), lambda w: {"code": "123456"}),
+    # Your own 2FA. Staff and admins already have it on (required for them): setup/enable
+    # say 409, and they may not turn it off (403); the member has it off (409 where needed).
+    ("GET", "/me/2fa"): Row(ACCOUNTS),
+    ("POST", "/me/2fa/setup"): Row({**ACCOUNTS, "staff": 409, "admin": 409}),
+    ("POST", "/me/2fa/enable"): Row(
+        {**ACCOUNTS, "member": 409, "staff": 409, "admin": 409}, lambda w: {"code": "123456"}
+    ),
+    ("POST", "/me/2fa/disable"): Row({**ACCOUNTS, "member": 409, "staff": 403, "admin": 403}),
+    ("POST", "/me/2fa/backup-codes"): Row({**ACCOUNTS, "member": 409}),
+    # SPEC A14: re-auth with the password (+ the 2FA code for staff and admins)
+    ("POST", "/me/reauth"): Row(
+        {**ACCOUNTS, "member": 204, "staff": 204, "admin": 204},
+        lambda w: {"password": PASSWORD, "code": totp_code()},
+    ),
+    # SPEC A10: an admin resets another user's 2FA ({user_id} = the target, who has 2FA)
+    ("DELETE", "/admin/users/{user_id}/2fa"): Row(ADMIN_ONLY | {"admin": 204}),
     ("POST", "/me/password"): Row(
         {**ACCOUNTS, "member": 204, "staff": 204, "admin": 204},
         lambda w: {"current_password": PASSWORD, "new_password": "violet tram 77 ladder"},
@@ -242,7 +260,8 @@ async def world(db_session, settings):
         "admin": await make_active_user(db_session, ws, role="admin"),
         "guest": await make_guest(db_session, demo),
         "login_user": await make_active_user(db_session, ws),
-        "target": await make_active_user(db_session, ws),  # the user whose role is changed
+        # the user whose role is changed and whose 2FA an admin resets
+        "target": await make_active_user(db_session, ws, two_factor=True),
         # Documents in the state each endpoint needs to succeed.
         "doc": published,
         "chunk": await add_chunk(db_session, published, "The DBMS exam is on Monday."),

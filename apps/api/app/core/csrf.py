@@ -5,7 +5,9 @@ state-changing request (POST, PUT, PATCH, DELETE) the web app copies it into the
 X-CSRF-Token header. Another site can make the browser send our cookies, but it cannot read
 them, so it cannot copy the value into the header.
 
-Exempt (no session exists yet): signup, login, verify email, password reset, guest session.
+Exempt (no session exists yet): signup, login, the login's 2FA step, verify email, password
+reset, guest session. The 2FA step's pending cookie is SameSite=Lax and path-limited, so
+another site can't send it with a cross-site POST.
 This is a pure ASGI middleware, so it also covers every endpoint added later.
 """
 
@@ -31,6 +33,7 @@ EXEMPT_PATHS = [
     re.compile(r"^/auth/verify-email$"),
     re.compile(r"^/auth/password-reset/confirm$"),
     re.compile(r"^/auth/guest$"),
+    re.compile(r"^/auth/2fa/verify$"),
 ]
 
 

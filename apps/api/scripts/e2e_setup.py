@@ -8,11 +8,14 @@ Run by the `api-e2e` service of the docker compose "e2e" profile before the API 
    (processed with the configured embedder: the fake one in the e2e profile).
 
 The account password comes from E2E_PASSWORD (a throwaway value in docker-compose.yml).
+Staff and admin accounts have 2FA on with E2E_TOTP_SECRET (also a throwaway test value;
+Playwright computes the codes from it). The student has no 2FA (optional for members).
 It refuses to run when ENV=production or with real AI providers.
 """
 
 import asyncio
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -33,6 +36,7 @@ from app.models import User
 from app.providers.factory import get_embedder
 from app.seed import SeedInput, run_seed
 from app.seed_demo import run_seed_demo
+from app.services import twofactor
 from app.services.storage import DiskStorage
 
 E2E_SLUG = "e2e"
@@ -94,7 +98,12 @@ async def reset_database(url: str) -> None:
     await admin.dispose()
 
 
-async def seed(settings, password: str) -> list[str]:
+def check_totp_secret(secret: str) -> None:
+    if not re.fullmatch(r"[A-Z2-7]{16,64}", secret):
+        raise E2ESetupError("set E2E_TOTP_SECRET (base32, 16-64 characters: A-Z and 2-7)")
+
+
+async def seed(settings, password: str, totp_secret: str) -> list[str]:
     engine = make_engine(settings.DATABASE_URL)
     storage = DiskStorage(settings.STORAGE_DIR)
     embedder = get_embedder(settings)
@@ -128,6 +137,19 @@ async def seed(settings, password: str) -> list[str]:
                     )
                 )
                 report.append(f"Created {role} {email}.")
+            await session.flush()
+            staff_and_admins = (
+                await session.execute(
+                    select(User).where(
+                        User.workspace_id == admin.workspace_id,
+                        User.role.in_(twofactor.REQUIRED_ROLES),
+                    )
+                )
+            ).scalars()
+            for user in staff_and_admins:  # SPEC A10: required for them
+                user.totp_secret_enc = twofactor.encrypt_secret(settings, totp_secret)
+                user.totp_enabled_at = utcnow()
+                report.append(f"2FA on for {user.email}.")
             await session.commit()
             for slug, require_demo in ((settings.DEMO_WORKSPACE_SLUG, True), (E2E_SLUG, False)):
                 report += await run_seed_demo(
@@ -148,10 +170,12 @@ def main() -> int:
     settings = get_settings()
     database = make_url(settings.DATABASE_URL).database or ""
     password = os.environ.get("E2E_PASSWORD", "")
+    totp_secret = os.environ.get("E2E_TOTP_SECRET", "")
     try:
         check_safe(settings, database)
         if len(password) < 10:
             raise E2ESetupError("set E2E_PASSWORD (at least 10 characters)")
+        check_totp_secret(totp_secret)
     except E2ESetupError as exc:
         print(f"e2e setup stopped: {exc}", file=sys.stderr)
         return 1
@@ -159,7 +183,7 @@ def main() -> int:
     empty_folder(Path(settings.STORAGE_DIR))
     asyncio.run(reset_redis(settings.REDIS_URL))
     subprocess.run(["alembic", "upgrade", "head"], check=True)  # noqa: S607
-    for line in asyncio.run(seed(settings, password)):
+    for line in asyncio.run(seed(settings, password, totp_secret)):
         print(line)
     print(f"e2e database {database} is ready.")
     return 0

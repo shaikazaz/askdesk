@@ -8,15 +8,16 @@ import datetime as dt
 import uuid
 from typing import Any, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Response, status
 from pydantic import BaseModel
 from sqlalchemy import func, select
 
-from app.api.deps import AdminDep, SessionDep
+from app.api.deps import AdminDep, ReauthDep, SessionDep
 from app.core.errors import AppError
 from app.models import AuditLog, FeatureFlag, User, Workspace
 from app.models.user import ROLES
-from app.services import audit, flags
+from app.services import audit, flags, twofactor
+from app.services.sessions import TWOFA_RESET, end_all_sessions
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -31,6 +32,7 @@ class UserOut(BaseModel):
     is_active: bool
     created_at: dt.datetime
     last_login_at: dt.datetime | None
+    two_factor_enabled: bool = False
 
 
 class RoleIn(BaseModel):
@@ -55,6 +57,7 @@ def _user_out(u: User) -> UserOut:
         is_active=u.is_active,
         created_at=u.created_at,
         last_login_at=u.last_login_at,
+        two_factor_enabled=twofactor.is_enabled(u),
     )
 
 
@@ -78,9 +81,10 @@ async def list_users(
 
 @router.patch("/users/{user_id}", response_model=UserOut)
 async def change_role(
-    user_id: uuid.UUID, body: RoleIn, current: AdminDep, session: SessionDep
+    user_id: uuid.UUID, body: RoleIn, current: AdminDep, _fresh: ReauthDep, session: SessionDep
 ) -> UserOut:
-    """Change a user's role. The last admin of a workspace cannot lose the admin role."""
+    """Change a user's role (re-auth, SPEC A14). The last admin of a workspace cannot lose
+    the admin role. A new staff member or admin must set up 2FA at their next request."""
     # Lock the workspace row: role changes in one workspace run one at a time, so two
     # admins demoting each other at once cannot leave the workspace with no admin.
     await session.execute(
@@ -128,6 +132,49 @@ async def change_role(
     )
     await session.commit()
     return _user_out(target)
+
+
+@router.delete("/users/{user_id}/2fa", status_code=status.HTTP_204_NO_CONTENT)
+async def reset_two_factor(
+    user_id: uuid.UUID, current: AdminDep, _fresh: ReauthDep, session: SessionDep
+) -> Response:
+    """Reset another user's 2FA (lost phone; SPEC A10, re-auth A14): the secret and backup
+    codes are deleted and every session of that user ends. Staff and admins set it up again
+    at their next login. Your own 2FA: ask another admin, or `python -m app.reset_2fa`."""
+    target = (
+        await session.execute(
+            select(User)
+            .where(
+                User.id == user_id,
+                User.workspace_id == current.workspace_id,
+                User.is_guest.is_(False),
+            )
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if target is None:
+        raise AppError(404, "not_found", "User not found.")
+    if target.id == current.user.id:
+        raise AppError(
+            409,
+            "own_two_factor",
+            "You can't reset your own 2FA here. Ask another admin, or use the command line tool.",
+        )
+    if not twofactor.is_enabled(target) and not target.totp_pending_enc:
+        raise AppError(409, "two_factor_off", "This user has no two-factor authentication.")
+    await twofactor.turn_off(session, target)
+    ended = await end_all_sessions(session, target, TWOFA_RESET)
+    audit.record(
+        session,
+        workspace_id=current.workspace_id,
+        actor_user_id=current.user.id,
+        action="2fa_reset",
+        target_type="user",
+        target_id=target.id,
+        details={"email": target.email, "sessions_ended": ended},
+    )
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/audit-logs", response_model=list[AuditOut])

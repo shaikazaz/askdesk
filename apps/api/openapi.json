@@ -129,7 +129,7 @@
           "auth"
         ],
         "summary": "Login",
-        "description": "Check the password and start a session (access + refresh + CSRF cookies).",
+        "description": "Check the password and start a session (access + refresh + CSRF cookies).\nWith 2FA on, a correct password gives only a 5-minute \"2FA pending\" cookie (not a\nsession): the code goes to POST /auth/2fa/verify (SPEC A10).",
         "operationId": "login_w__slug__auth_login_post",
         "parameters": [
           {
@@ -152,6 +152,56 @@
               }
             }
           }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/MeOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TwoFactorRequiredOut"
+                    }
+                  ],
+                  "title": "Response Login W  Slug  Auth Login Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/2fa/verify": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Verify Two Factor",
+        "description": "Second login step: the 2FA pending cookie + a TOTP code or an unused backup code.\nRate-limited; failures count toward the login lockout (SPEC A6, A10). Generic errors.",
+        "operationId": "verify_two_factor_auth_2fa_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__api__auth__CodeIn"
+              }
+            }
+          },
+          "required": true
         },
         "responses": {
           "200": {
@@ -347,6 +397,283 @@
         }
       }
     },
+    "/me/sessions": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "List Devices",
+        "description": "The signed-in devices, most recently active first (SPEC A12).",
+        "operationId": "list_devices_me_sessions_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DeviceOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Devices Me Sessions Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/sessions/{session_id}": {
+      "delete": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Log Out Device",
+        "description": "Log out one device. Its next request gets 401 at once (not after 15 minutes).",
+        "operationId": "log_out_device_me_sessions__session_id__delete",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Session Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/sessions/revoke-others": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Log Out Other Devices",
+        "description": "\"Log out all other devices\": every session except this browser's.",
+        "operationId": "log_out_other_devices_me_sessions_revoke_others_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokedOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/password": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Change Password",
+        "description": "Change the password (SPEC A15 rules). Needs the current password; other devices are\nlogged out, this one stays signed in. Wrong passwords count toward the login lockout.",
+        "operationId": "change_password_me_password_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChangeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/2fa": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Two Factor Status",
+        "operationId": "two_factor_status_me_2fa_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TwoFactorStatusOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/2fa/setup": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Start Setup",
+        "description": "A new secret to scan. Nothing changes until /2fa/enable gets a matching code; asking\nagain replaces the pending secret.",
+        "operationId": "start_setup_me_2fa_setup_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/2fa/enable": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Enable",
+        "description": "Turn 2FA on with the first code from the app; returns the 10 backup codes once.",
+        "operationId": "enable_me_2fa_enable_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/app__api__twofactor__CodeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupCodesOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/2fa/disable": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Disable",
+        "description": "Members only (re-auth): staff and admins must keep 2FA.",
+        "operationId": "disable_me_2fa_disable_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
+      }
+    },
+    "/me/2fa/backup-codes": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Regenerate Backup Codes",
+        "description": "10 new backup codes (re-auth); every old code stops working.",
+        "operationId": "regenerate_backup_codes_me_2fa_backup_codes_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupCodesOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/reauth": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Reauthenticate",
+        "description": "Confirm it's you: the password, plus a 2FA code when 2FA is on. Unlocks dangerous\nactions on this device for REAUTH_MINUTES. Wrong attempts count toward the login lockout.\nErrors are 403, not 401 (a 401 would make the web app refresh the session).",
+        "operationId": "reauthenticate_me_reauth_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReauthIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/users": {
       "get": {
         "tags": [
@@ -414,7 +741,7 @@
           "admin"
         ],
         "summary": "Change Role",
-        "description": "Change a user's role. The last admin of a workspace cannot lose the admin role.",
+        "description": "Change a user's role (re-auth, SPEC A14). The last admin of a workspace cannot lose\nthe admin role. A new staff member or admin must set up 2FA at their next request.",
         "operationId": "change_role_admin_users__user_id__patch",
         "parameters": [
           {
@@ -448,6 +775,43 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/users/{user_id}/2fa": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Reset Two Factor",
+        "description": "Reset another user's 2FA (lost phone; SPEC A10, re-auth A14): the secret and backup\ncodes are deleted and every session of that user ends. Staff and admins set it up again\nat their next login. Your own 2FA: ask another admin, or `python -m app.reset_2fa`.",
+        "operationId": "reset_two_factor_admin_users__user_id__2fa_delete",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -897,7 +1261,7 @@
           "documents"
         ],
         "summary": "Delete Document",
-        "description": "Delete a document, its chunks and its file. Its verified answers need review.",
+        "description": "Delete a document, its chunks and its file (re-auth, SPEC A14). Its verified answers\nneed review.",
         "operationId": "delete_document_documents__document_id__delete",
         "parameters": [
           {
@@ -2659,6 +3023,23 @@
         ],
         "title": "AuditOut"
       },
+      "BackupCodesOut": {
+        "properties": {
+          "backup_codes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Backup Codes",
+            "description": "Shown once. Each works one time."
+          }
+        },
+        "type": "object",
+        "required": [
+          "backup_codes"
+        ],
+        "title": "BackupCodesOut"
+      },
       "Body_upload_document_documents_post": {
         "properties": {
           "file": {
@@ -2826,6 +3207,48 @@
           "is_ocr"
         ],
         "title": "ChunkOut"
+      },
+      "DeviceOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "browser": {
+            "type": "string",
+            "title": "Browser"
+          },
+          "os": {
+            "type": "string",
+            "title": "Os"
+          },
+          "first_seen": {
+            "type": "string",
+            "format": "date-time",
+            "title": "First Seen"
+          },
+          "last_active": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Active"
+          },
+          "current": {
+            "type": "boolean",
+            "title": "Current",
+            "description": "This browser."
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "browser",
+          "os",
+          "first_seen",
+          "last_active",
+          "current"
+        ],
+        "title": "DeviceOut"
       },
       "DocumentOut": {
         "properties": {
@@ -3662,6 +4085,17 @@
               }
             ],
             "title": "Guest Expires At"
+          },
+          "two_factor_enabled": {
+            "type": "boolean",
+            "title": "Two Factor Enabled",
+            "default": false
+          },
+          "two_factor_setup_required": {
+            "type": "boolean",
+            "title": "Two Factor Setup Required",
+            "description": "Staff or admin without 2FA: only the account pages work until it is set up.",
+            "default": false
           }
         },
         "type": "object",
@@ -3673,6 +4107,26 @@
           "workspace"
         ],
         "title": "MeOut"
+      },
+      "PasswordChangeIn": {
+        "properties": {
+          "current_password": {
+            "type": "string",
+            "maxLength": 1024,
+            "title": "Current Password"
+          },
+          "new_password": {
+            "type": "string",
+            "maxLength": 1024,
+            "title": "New Password"
+          }
+        },
+        "type": "object",
+        "required": [
+          "current_password",
+          "new_password"
+        ],
+        "title": "PasswordChangeIn"
       },
       "ProposeIn": {
         "properties": {
@@ -3726,6 +4180,32 @@
           "question"
         ],
         "title": "ProposeIn"
+      },
+      "ReauthIn": {
+        "properties": {
+          "password": {
+            "type": "string",
+            "maxLength": 1024,
+            "title": "Password"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 20
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "password"
+        ],
+        "title": "ReauthIn"
       },
       "RejectIn": {
         "properties": {
@@ -3863,6 +4343,19 @@
           "created_at"
         ],
         "title": "RevisionOut"
+      },
+      "RevokedOut": {
+        "properties": {
+          "logged_out": {
+            "type": "integer",
+            "title": "Logged Out"
+          }
+        },
+        "type": "object",
+        "required": [
+          "logged_out"
+        ],
+        "title": "RevokedOut"
       },
       "RoleIn": {
         "properties": {
@@ -4051,6 +4544,31 @@
           "hits"
         ],
         "title": "SearchOut"
+      },
+      "SetupOut": {
+        "properties": {
+          "secret": {
+            "type": "string",
+            "title": "Secret",
+            "description": "For typing into the app by hand."
+          },
+          "otpauth_uri": {
+            "type": "string",
+            "title": "Otpauth Uri"
+          },
+          "qr_svg": {
+            "type": "string",
+            "title": "Qr Svg",
+            "description": "The QR code as an SVG data: URI (made on this server)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "secret",
+          "otpauth_uri",
+          "qr_svg"
+        ],
+        "title": "SetupOut"
       },
       "SignupIn": {
         "properties": {
@@ -4546,6 +5064,43 @@
         ],
         "title": "TriedSource"
       },
+      "TwoFactorRequiredOut": {
+        "properties": {
+          "two_factor_required": {
+            "type": "boolean",
+            "const": true,
+            "title": "Two Factor Required",
+            "default": true
+          }
+        },
+        "type": "object",
+        "title": "TwoFactorRequiredOut",
+        "description": "The password was right; now the 2FA code (POST /auth/2fa/verify) within 5 minutes."
+      },
+      "TwoFactorStatusOut": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required",
+            "description": "Staff and admins must have 2FA."
+          },
+          "backup_codes_left": {
+            "type": "integer",
+            "title": "Backup Codes Left"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled",
+          "required",
+          "backup_codes_left"
+        ],
+        "title": "TwoFactorStatusOut"
+      },
       "UserOut": {
         "properties": {
           "id": {
@@ -4586,6 +5141,11 @@
               }
             ],
             "title": "Last Login At"
+          },
+          "two_factor_enabled": {
+            "type": "boolean",
+            "title": "Two Factor Enabled",
+            "default": false
           }
         },
         "type": "object",
@@ -5031,6 +5591,37 @@
           "is_demo"
         ],
         "title": "WorkspaceOut"
+      },
+      "app__api__auth__CodeIn": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 20,
+            "minLength": 1,
+            "title": "Code",
+            "description": "6-digit code or a backup code."
+          }
+        },
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "CodeIn"
+      },
+      "app__api__twofactor__CodeIn": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 20,
+            "minLength": 1,
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code"
+        ],
+        "title": "CodeIn"
       }
     }
   }

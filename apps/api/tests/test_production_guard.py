@@ -22,6 +22,8 @@ REAL = {
     "SEARCH_REWRITE_PROVIDERS": "groq,ollama",
     "EMBED_PROVIDER": "ollama",
     "EMAIL_PROVIDER": "smtp",
+    # A real-looking Fernet key (test data): production refuses the dev 2FA key (SPEC A10).
+    "TOTP_ENCRYPTION_KEY": "dGVzdC1vbmx5LWtleS1ub3QtdGhlLWRldi1rZXktISE=",
 }
 
 

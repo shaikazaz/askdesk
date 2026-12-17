@@ -14,10 +14,13 @@ from app.core.errors import AppError
 from app.core.security import decode_access_token, utcnow
 from app.db.session import get_session
 from app.models import User, UserSession, Workspace
+from app.services import twofactor
 from app.services.sessions import ACCESS_COOKIE, guest_expires_at
 
 LOGIN_REQUIRED = "Please log in."
 NOT_ALLOWED = "You don't have permission to do this."
+SETUP_2FA = "Set up two-factor authentication first (Account → Two-factor authentication)."
+REAUTH = "Please confirm it's you: enter your password again."
 
 
 def get_app_settings(request: Request) -> Settings:
@@ -86,13 +89,17 @@ def require_roles(
     *roles: str, allow_guests: bool = False
 ) -> Callable[..., Coroutine[Any, Any, CurrentUser]]:
     """Dependency: 401 if not logged in, 403 if the role is not allowed.
-    Guests have the member role but may only ask questions (SPEC A8)."""
+    Guests have the member role but may only ask questions (SPEC A8).
+    Staff and admins without 2FA get 403 "two_factor_setup_required" everywhere until they
+    set it up (SPEC A10); the account pages use AccountDep, which has no such gate."""
 
     async def _check(current: CurrentUserDep) -> CurrentUser:
         if current.user.is_guest and not allow_guests:
             raise AppError(403, "forbidden", NOT_ALLOWED)
         if current.role not in roles:
             raise AppError(403, "forbidden", NOT_ALLOWED)
+        if twofactor.setup_required(current.user):
+            raise AppError(403, "two_factor_setup_required", SETUP_2FA)
         return current
 
     return _check
@@ -110,3 +117,21 @@ async def require_account(current: CurrentUserDep) -> CurrentUser:
 
 
 AccountDep = Annotated[CurrentUser, Depends(require_account)]
+
+
+def recently_authenticated(current: CurrentUser, settings: Settings) -> bool:
+    """The password (and 2FA code) was entered on this device in the last REAUTH_MINUTES:
+    at login, or in the re-auth dialog (SPEC A14)."""
+    at = current.device.reauth_at if current.device else None
+    return at is not None and utcnow() - at <= dt.timedelta(minutes=settings.REAUTH_MINUTES)
+
+
+async def require_reauth(current: CurrentUserDep, settings: SettingsDep) -> CurrentUser:
+    """Dependency for dangerous actions: 403 "reauth_required" unless this device entered
+    the password recently. The web app then shows the re-auth dialog and retries."""
+    if not recently_authenticated(current, settings):
+        raise AppError(403, "reauth_required", REAUTH)
+    return current
+
+
+ReauthDep = Annotated[CurrentUser, Depends(require_reauth)]

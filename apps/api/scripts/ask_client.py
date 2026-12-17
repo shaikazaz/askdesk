@@ -31,9 +31,21 @@ from pathlib import Path
 import httpx
 
 try:  # run as a script: scripts/ is on sys.path
-    from docs_client import ApiError, DocsClient
+    from docs_client import (
+        ApiError,
+        DocsClient,
+        default_device_file,
+        load_device_id,
+        save_device_id,
+    )
 except ImportError:  # imported by the tests as scripts.ask_client
-    from scripts.docs_client import ApiError, DocsClient
+    from scripts.docs_client import (
+        ApiError,
+        DocsClient,
+        default_device_file,
+        load_device_id,
+        save_device_id,
+    )
 
 SESSION_COOKIES = ("access_token", "csrf_token")
 _SENTENCE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(\"'])")
@@ -372,13 +384,17 @@ def main(argv: list[str] | None = None) -> int:
     if not args.guest:
         password = os.environ.get("ASKDESK_PASSWORD") or getpass.getpass("Password: ")
     timeout = httpx.Timeout(600, connect=10)  # a local model can be slow
+    device_file = default_device_file()
+    known_device = None if args.guest else load_device_id(device_file)
     with httpx.Client(base_url=args.api, timeout=timeout) as http:
-        client = AskClient(http)
+        client = AskClient(http, device_id=known_device)
         try:
             if args.guest:
                 client.start_guest()
             else:
-                client.login(args.workspace, args.email, password)
+                client.login(args.workspace, args.email, password)  # asks the 2FA code if on
+                if client.device_id and client.device_id != known_device:
+                    save_device_id(device_file, client.device_id)
             return run(args, client)
         except ApiError as exc:
             print(f"Error: {exc}", file=sys.stderr)
@@ -389,6 +405,8 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 1
+        finally:
+            client.logout()  # frees this run's place in the 3-device limit
 
 
 if __name__ == "__main__":

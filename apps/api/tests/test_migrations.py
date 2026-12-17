@@ -22,6 +22,7 @@ EXPECTED_TABLES = {
     "users",
     "refresh_tokens",
     "user_sessions",
+    "backup_codes",
     "email_tokens",
     "documents",
     "chunks",

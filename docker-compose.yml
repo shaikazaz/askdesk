@@ -182,6 +182,9 @@ services:
       ESCALATIONS_PER_DAY: "1000"
       # Throwaway password for the seeded e2e accounts (test data only, not a secret).
       E2E_PASSWORD: playwright-only-pass-7341
+      # Throwaway 2FA secret of the seeded e2e staff and admin (test data only, not a
+      # secret): Playwright computes their codes from it (SPEC A10).
+      E2E_TOTP_SECRET: E2ETESTONLYTOTPSECRETAAAAAAAAAAA
     command: >-
       sh -c "python scripts/e2e_setup.py &&
       uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --no-access-log"
@@ -256,6 +259,7 @@ services:
       E2E_BASE_URL: http://web-e2e:4173
       MAILPIT_URL: http://mailpit:8025
       E2E_PASSWORD: playwright-only-pass-7341
+      E2E_TOTP_SECRET: E2ETESTONLYTOTPSECRETAAAAAAAAAAA
       CI: ${CI:-}
     volumes:
       - ./apps/web:/app

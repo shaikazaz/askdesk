@@ -118,4 +118,8 @@ async def test_outside_admin_can_log_in_but_outsiders_cannot_sign_up(db_client, 
         "/w/cse-pilot/auth/signup", json={"email": "friend@gmail.com", "password": SECRET}
     )
     assert signup.status_code == 422
-    assert outbox == []
+    # Only the new-login email of the admin's first sign-in (SPEC A11); nothing for the
+    # refused sign-up.
+    assert [(m.to, m.subject) for m in outbox] == [
+        ("owner@gmail.com", "New sign-in to your AskDesk account")
+    ]

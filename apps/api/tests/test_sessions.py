@@ -21,7 +21,10 @@ async def ws(db_session):
 
 @pytest.fixture
 async def user(db_session, ws):
-    return await make_active_user(db_session, ws, email="ravi@college.edu", role="staff")
+    # Password-only login (SPEC A3). The 2FA step is tested in test_two_factor.py.
+    return await make_active_user(
+        db_session, ws, email="ravi@college.edu", role="staff", two_factor=False
+    )
 
 
 def cookie_headers(response) -> dict[str, str]:

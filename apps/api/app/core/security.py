@@ -176,3 +176,60 @@ def decode_access_token(settings: Settings, token: str) -> AccessClaims | None:
         )
     except (jwt.InvalidTokenError, ValueError, TypeError):
         return None
+
+
+# --- 2FA pending token (SPEC A10) -----------------------------------------------------------
+# After a correct password, a user with 2FA gets this short-lived token (5 minutes) instead of
+# a session. Only POST /auth/2fa/verify accepts it; decode_access_token refuses it ("typ").
+
+PENDING_TYP = "2fa_pending"
+
+
+@dataclass(frozen=True)
+class PendingClaims:
+    user_id: uuid.UUID
+    workspace_id: uuid.UUID
+    session_version: int
+    jti: str
+
+
+def create_pending_token(
+    settings: Settings,
+    *,
+    user_id: uuid.UUID,
+    workspace_id: uuid.UUID,
+    session_version: int,
+    expires_at: dt.datetime,
+) -> str:
+    payload = {
+        "sub": str(user_id),
+        "ws": str(workspace_id),
+        "sv": session_version,
+        "typ": PENDING_TYP,
+        "aud": JWT_AUDIENCE,
+        "iat": utcnow(),
+        "exp": expires_at,
+        "jti": uuid.uuid4().hex,
+    }
+    return jwt.encode(payload, settings.JWT_SECRET.get_secret_value(), algorithm=JWT_ALGORITHM)
+
+
+def decode_pending_token(settings: Settings, token: str) -> PendingClaims | None:
+    try:
+        payload = jwt.decode(
+            token,
+            settings.JWT_SECRET.get_secret_value(),
+            algorithms=[JWT_ALGORITHM],
+            audience=JWT_AUDIENCE,
+            options={"require": ["sub", "ws", "sv", "typ", "exp", "iat", "jti"]},
+        )
+        if payload["typ"] != PENDING_TYP:
+            return None
+        return PendingClaims(
+            user_id=uuid.UUID(payload["sub"]),
+            workspace_id=uuid.UUID(payload["ws"]),
+            session_version=int(payload["sv"]),
+            jti=str(payload["jti"]),
+        )
+    except (jwt.InvalidTokenError, ValueError, TypeError):
+        return None

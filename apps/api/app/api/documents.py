@@ -21,7 +21,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import CurrentUser, SessionDep, SettingsDep, require_roles
+from app.api.deps import CurrentUser, ReauthDep, SessionDep, SettingsDep, require_roles
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.logging import get_logger
@@ -532,9 +532,14 @@ async def unpublish_document(
 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_document(
-    document_id: uuid.UUID, current: StaffDep, session: SessionDep, storage: StorageDep
+    document_id: uuid.UUID,
+    current: StaffDep,
+    _fresh: ReauthDep,
+    session: SessionDep,
+    storage: StorageDep,
 ) -> Response:
-    """Delete a document, its chunks and its file. Its verified answers need review."""
+    """Delete a document, its chunks and its file (re-auth, SPEC A14). Its verified answers
+    need review."""
     doc = await _get_doc(session, current, document_id, lock=True)
     needs_review = await _mark_linked_answers(
         session, current, doc, f'Source "{doc.title}" was deleted.'

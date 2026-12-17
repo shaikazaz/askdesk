@@ -3,8 +3,10 @@
 import pytest
 from sqlalchemy import select
 
+from app.core.security import utcnow
 from app.models import AuditLog
-from tests.auth_helpers import csrf, log_in, make_active_user, make_guest
+from app.services import twofactor
+from tests.auth_helpers import TOTP_SECRET, csrf, log_in, make_active_user, make_guest
 from tests.factories import make_workspace
 
 
@@ -80,6 +82,14 @@ async def test_role_change_applies_at_once(db_client, make_client, db_session, s
     await log_in(db_client, db_session, settings, admin)
     await set_role(db_client, member.id, "admin")
     # Same access token as before: the role is read from the database on each request.
+    # A new admin must first set up 2FA (SPEC A10) ...
+    response = await member_client.get("/admin/users")
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "two_factor_setup_required"
+    # ... and then the admin pages work with the same token.
+    member.totp_secret_enc = twofactor.encrypt_secret(settings, TOTP_SECRET)
+    member.totp_enabled_at = utcnow()
+    await db_session.flush()
     assert (await member_client.get("/admin/users")).status_code == 200
 
 

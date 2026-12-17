@@ -21,6 +21,8 @@ from app.core import ratelimit
 from app.core.config import Settings
 from app.core.errors import AppError, current_request_id, error_response
 from app.core.security import (
+    create_pending_token,
+    decode_pending_token,
     email_domain,
     hash_password,
     is_valid_email,
@@ -31,7 +33,7 @@ from app.core.security import (
     verify_password,
 )
 from app.models import User, Workspace
-from app.services import mail
+from app.services import audit, mail, twofactor
 from app.services.accounts import (
     RESET_PASSWORD,
     VERIFY_EMAIL,
@@ -126,6 +128,21 @@ class MeOut(BaseModel):
     is_guest: bool
     workspace: WorkspaceOut
     guest_expires_at: dt.datetime | None = None
+    two_factor_enabled: bool = False
+    two_factor_setup_required: bool = Field(
+        default=False,
+        description="Staff or admin without 2FA: only the account pages work until it is set up.",
+    )
+
+
+class TwoFactorRequiredOut(BaseModel):
+    """The password was right; now the 2FA code (POST /auth/2fa/verify) within 5 minutes."""
+
+    two_factor_required: Literal[True] = True
+
+
+class CodeIn(BaseModel):
+    code: str = Field(min_length=1, max_length=20, description="6-digit code or a backup code.")
 
 
 def me_out(user: User, workspace: Workspace, guest_expires_at: dt.datetime | None) -> MeOut:
@@ -141,6 +158,8 @@ def me_out(user: User, workspace: Workspace, guest_expires_at: dt.datetime | Non
             example_questions=example_questions(workspace),
         ),
         guest_expires_at=guest_expires_at,
+        two_factor_enabled=twofactor.is_enabled(user),
+        two_factor_setup_required=twofactor.setup_required(user),
     )
 
 
@@ -220,7 +239,7 @@ async def verify_email(body: TokenIn, session: SessionDep) -> VerifiedOut:
     return VerifiedOut()
 
 
-@router.post("/w/{slug}/auth/login", response_model=MeOut)
+@router.post("/w/{slug}/auth/login", response_model=MeOut | TwoFactorRequiredOut)
 async def login(
     slug: Slug,
     body: LoginIn,
@@ -230,8 +249,10 @@ async def login(
     settings: SettingsDep,
     redis: RedisDep,
     mailer: MailerDep,
-) -> MeOut:
-    """Check the password and start a session (access + refresh + CSRF cookies)."""
+) -> MeOut | TwoFactorRequiredOut:
+    """Check the password and start a session (access + refresh + CSRF cookies).
+    With 2FA on, a correct password gives only a 5-minute "2FA pending" cookie (not a
+    session): the code goes to POST /auth/2fa/verify (SPEC A10)."""
     email = normalize_email(body.email)
     ip = ratelimit.client_ip(request)
     await ratelimit.hit(redis, "login", f"{ip}|{slug}|{email}", settings.LOGIN_LIMIT_PER_MINUTE, 60)
@@ -250,9 +271,102 @@ async def login(
         # Only shown with the right password, so it reveals nothing to a stranger.
         raise AppError(403, "email_not_verified", NOT_VERIFIED)
 
-    await ratelimit.clear_login_failures(redis, ws_key, email)
     if user.password_hash and needs_rehash(user.password_hash):
         user.password_hash = hash_password(body.password)
+    if twofactor.is_enabled(user):
+        # The failure count is NOT cleared yet: wrong codes count toward the same lockout,
+        # so a known password does not open unlimited code guessing.
+        await session.commit()
+        expires = utcnow() + dt.timedelta(minutes=settings.TWOFA_PENDING_MINUTES)
+        pending = create_pending_token(
+            settings,
+            user_id=user.id,
+            workspace_id=ws.id,
+            session_version=user.session_version,
+            expires_at=expires,
+        )
+        response.set_cookie(
+            PENDING_COOKIE,
+            pending,
+            max_age=settings.TWOFA_PENDING_MINUTES * 60,
+            httponly=True,
+            secure=settings.COOKIE_SECURE,
+            samesite="lax",
+            path=_pending_path(settings),
+        )
+        return TwoFactorRequiredOut()
+    await ratelimit.clear_login_failures(redis, ws_key, email)
+    return await finish_login(request, response, session, settings, mailer, user, ws)
+
+
+PENDING_COOKIE = "twofa_pending"
+BAD_CODE = "The code is not correct. Try again, or use a backup code."
+PENDING_EXPIRED = "Your sign-in took too long. Please log in again."
+
+
+def _pending_path(settings: Settings) -> str:
+    return f"{settings.API_PATH_PREFIX.rstrip('/')}/auth/2fa"
+
+
+@router.post("/auth/2fa/verify", response_model=MeOut)
+async def verify_two_factor(
+    body: CodeIn,
+    request: Request,
+    response: Response,
+    session: SessionDep,
+    settings: SettingsDep,
+    redis: RedisDep,
+    mailer: MailerDep,
+) -> MeOut:
+    """Second login step: the 2FA pending cookie + a TOTP code or an unused backup code.
+    Rate-limited; failures count toward the login lockout (SPEC A6, A10). Generic errors."""
+    claims = decode_pending_token(settings, request.cookies.get(PENDING_COOKIE) or "")
+    if claims is None:
+        raise AppError(401, "two_factor_expired", PENDING_EXPIRED)
+    ip = ratelimit.client_ip(request)
+    await ratelimit.hit(redis, "2fa", f"{ip}|{claims.user_id}", settings.TWOFA_LIMIT_PER_MINUTE, 60)
+    user = await session.get(User, claims.user_id, populate_existing=True)
+    ws = await session.get(Workspace, claims.workspace_id)
+    if (
+        user is None
+        or ws is None
+        or user.workspace_id != ws.id
+        or not user.is_active
+        or user.session_version != claims.session_version
+        or not twofactor.is_enabled(user)
+        or await redis.exists(f"2fa:used:{claims.jti}")
+    ):
+        raise AppError(401, "two_factor_expired", PENDING_EXPIRED)
+    ws_key, email = str(ws.id), user.email
+    await ratelimit.ensure_not_locked(redis, ws_key, email)
+    user = await twofactor.lock_user(session, user)
+    method = await twofactor.check_second_factor(session, settings, user, body.code)
+    if method is None:
+        await session.rollback()  # expires `user`: use the email read above
+        await ratelimit.record_login_failure(
+            redis, ws_key, email, settings.LOCKOUT_FAILURES, settings.LOCKOUT_MINUTES * 60
+        )
+        raise AppError(401, "invalid_code", BAD_CODE)
+    # The pending token works once: a second verify with it is refused.
+    await redis.set(f"2fa:used:{claims.jti}", "1", ex=settings.TWOFA_PENDING_MINUTES * 60 + 60)
+    if method == twofactor.BACKUP:
+        audit.record(
+            session,
+            workspace_id=ws.id,
+            actor_user_id=user.id,
+            action="backup_code_used",
+            target_type="user",
+            target_id=user.id,
+            details={"left": await twofactor.backup_codes_left(session, user.id)},
+        )
+    await ratelimit.clear_login_failures(redis, ws_key, user.email)
+    response.delete_cookie(
+        PENDING_COOKIE,
+        path=_pending_path(settings),
+        httponly=True,
+        secure=settings.COOKIE_SECURE,
+        samesite="lax",
+    )
     return await finish_login(request, response, session, settings, mailer, user, ws)
 
 
