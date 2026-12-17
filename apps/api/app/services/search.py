@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.models import Chunk, Document
 from app.services.permissions import Viewer, visible_chunks
-from app.services.query_text import without_hinglish_stop_words
+from app.services.query_text import without_frame_words, without_hinglish_stop_words
 
 
 @dataclass(frozen=True)
@@ -148,6 +148,7 @@ async def _keyword_search(
     any_word: bool = False,
     min_share: float = 0.5,
 ) -> list[tuple[Chunk, Document]]:
+    question = without_frame_words(question)  # 9F: "difference", "vs", "explain" ...
     if any_word:
         lexemes = await question_lexemes(session, without_hinglish_stop_words(question))
         if not lexemes:

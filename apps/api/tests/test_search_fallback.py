@@ -133,3 +133,32 @@ def test_partial_matches_need_a_fair_vector_match(mode, best, weak):
         keyword_mode=mode,
     )
     assert result.is_weak(0.50, any_min_similarity=0.40) is weak
+
+
+# 9F Part 3: "difference between OD and ML" was weak although the attendance policy explains
+# both: "difference" is in no circular, so only the half-of-the-words fallback matched, and
+# its vector match (0.341 with bge-m3) was just under the 0.35 bar. Words that only frame a
+# comparison or an explanation are not words a document must contain.
+LEAVE = "On-duty (OD) days count as present. Medical leave (ML) is not counted as present."
+
+
+async def test_comparison_words_are_not_required_in_the_document(db_session, settings):
+    workspace = await make_workspace(db_session)
+    await make_doc_with_chunks(db_session, workspace, [LEAVE], title="Attendance policy")
+    for question in (
+        "difference between OD and ML",
+        "OD vs ML",
+        "compare OD and ML",
+        "explain the meaning of OD and ML",
+    ):
+        result = await search(db_session, settings, workspace, question, use_vector=False)
+        assert result.keyword_mode == "all", question
+        assert [h.chunk.content for h in result.hits] == [LEAVE], question
+
+
+def test_frame_words_are_dropped_but_a_question_of_only_them_is_kept():
+    from app.services.query_text import without_frame_words
+
+    assert without_frame_words("difference between OD and ML") == "between OD and ML"
+    assert without_frame_words("What does OD mean? explain") == "What does OD mean?"
+    assert without_frame_words("difference vs comparison") == "difference vs comparison"

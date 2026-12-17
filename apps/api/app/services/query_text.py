@@ -26,3 +26,28 @@ def content_words(text: str) -> list[str]:
 
 def without_hinglish_stop_words(text: str) -> str:
     return " ".join(content_words(text))
+
+
+# 9F Part 3: words that only frame a question ("difference between OD and ML", "OD vs ML",
+# "explain the meaning of OD") are in no circular, so a keyword search that needs every word
+# found nothing. They are dropped from the keyword query only (the vector search keeps them).
+FRAME_WORDS = frozenset(
+    [
+        "difference",
+        "differences",
+        "compare",
+        "comparison",
+        "versus",
+        "vs",
+        "explain",
+        "explanation",
+        "meaning",
+    ]
+)
+_FRAME = re.compile(r"(?<![\w'-])(?:" + "|".join(sorted(FRAME_WORDS)) + r")\.?(?![\w'-])", re.I)
+
+
+def without_frame_words(text: str) -> str:
+    """The question without frame words; unchanged if nothing else would be left."""
+    rest = re.sub(r"\s{2,}", " ", _FRAME.sub(" ", text)).strip()
+    return rest if content_words(_FRAME.sub(" ", rest)) and rest else text
