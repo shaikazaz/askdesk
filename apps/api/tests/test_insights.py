@@ -333,3 +333,29 @@ async def test_no_answers_this_week_is_409(db_client, db_session, settings):
     staff = await make_active_user(db_session, ws, role="staff")
     response = await make_review(db_client, db_session, settings, staff)
     assert response.status_code == 409
+
+
+async def test_the_insights_screen_masks_personal_data(db_client, db_session, settings):
+    # 9C P6: only the CSV masked; the screen showed raw questions, answers and comments.
+    ws = await make_workspace(db_session, settings={"roll_number_pattern": r"AP\d{7}"})
+    member = await make_active_user(db_session, ws)
+    answer = await make_answer(
+        db_session,
+        ws,
+        member,
+        question="AP2211003 here, call 9876543210: fee?",
+        content="Mail ravi@gmail.com [S1].",
+        answer_type="not_found",
+        created_at=NOW - H,
+    )
+    db_session.add(feedback(answer, member, "down", "wrong", "my email is x.y@gmail.com"))
+    await db_session.flush()
+    staff = await make_active_user(db_session, ws, role="staff")
+    data = (await get_as(db_client, db_session, settings, staff, "/insights")).json()
+    text = str(data)
+    for raw in ("AP2211003", "9876543210", "ravi@gmail.com", "x.y@gmail.com"):
+        assert raw not in text
+    (row,) = data["thumbs_down_list"]
+    assert row["question"] == "AP*****03 here, call 98******10: fee?"
+    assert row["comment"] == "my email is x***@gmail.com"
+    assert data["knowledge_gaps"][0]["question"] == row["question"]

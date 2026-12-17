@@ -21,7 +21,7 @@ from app.api.deps import CurrentUser, SessionDep, require_roles
 from app.core.errors import AppError
 from app.core.logging import get_logger
 from app.core.security import utcnow
-from app.ingest.pii import compile_roll_pattern, mask_personal_data
+from app.ingest.pii import compile_roll_pattern, mask_personal_data, workspace_roll_pattern
 from app.models import Message, ReviewBatch, Workspace
 from app.services.csv_safe import to_csv
 from app.services.insights import citation_list, insights, questions_for
@@ -106,6 +106,18 @@ async def get_insights(
 ) -> InsightsOut:
     """Questions, helpful rate, escalations and knowledge gaps of the last `days` days."""
     data = await insights(session, current.workspace_id, days=days, now=utcnow())
+    # SPEC I4 (9C P6): the screen masks personal data like the CSV does.
+    roll = workspace_roll_pattern(current.workspace)
+
+    def mask(text: str | None) -> str | None:
+        return None if text is None else mask_personal_data(text, roll)
+
+    for gap in data["knowledge_gaps"]:
+        gap["question"] = mask(gap["question"])
+        gap["examples"] = [mask(x) for x in gap["examples"]]
+    for row in data["thumbs_down_list"]:
+        for key in ("question", "answer", "comment"):
+            row[key] = mask(row[key])
     return InsightsOut(**data)
 
 

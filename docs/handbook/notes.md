@@ -995,3 +995,8 @@ Beat now runs in the dev worker (recreated; log shows "beat: Starting..."); stal
 **Fix (2 sentences):** the masking processor ran before `format_exc_info`, so a traceback (or an SQL error that quotes its parameters) reached the log with phone numbers and emails in clear. The formatter now masks again after `format_exc_info`, and every engine uses `hide_parameters=True`.
 **Files:** `app/core/logging.py`, `app/db/session.py`, `app/tasks/ingest.py`. **Tests:** `tests/test_log_masking.py` (+3: structlog traceback, stdlib traceback, real failing SQL statement).
 **Interview Q:** *Why isn't hide_parameters enough?* Postgres itself quotes a bad value in its error message ("invalid input syntax: …"), so the final log text must be masked too. **Interview Q:** *Why does processor order matter in structlog?* Each processor sees the event as the previous ones left it; a processor that turns objects into text creates new text no earlier processor has seen.
+
+## P9C P6 Staff Insights screen masks personal data (SPEC I4, G2)
+**Fix (2 sentences):** only the review CSV masked; `GET /insights` returned raw questions, answers and feedback comments. The endpoint now masks knowledge-gap questions and examples and the thumbs-down list (question, answer, comment) with the workspace roll pattern, like the CSV.
+**Files:** `app/api/insights.py`. **Tests:** `tests/test_insights.py::test_the_insights_screen_masks_personal_data`.
+**Interview Q:** *Why mask in the API and not in React?* Anything the API sends can be read in the browser's network tab; the screen is not the boundary. **Interview Q:** *Doesn't masking hide useful signal?* Staff need the topic, not the student's number; the question's words stay.
