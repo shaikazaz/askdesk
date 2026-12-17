@@ -144,3 +144,10 @@ def test_dependabot_watches_every_kind_of_dependency():
     kinds = {u["package-ecosystem"] for u in data["updates"]}
     assert {"uv", "npm", "github-actions", "docker"} <= kinds
     assert all(u["schedule"]["interval"] == "weekly" for u in data["updates"])
+    # the stack is fixed: no major upgrades as weekly PRs (Python stays 3.13)
+    for update in data["updates"]:
+        assert {"dependency-name": "*", "update-types": ["version-update:semver-major"]} in update[
+            "ignore"
+        ], update["package-ecosystem"]
+    docker = next(u for u in data["updates"] if u["package-ecosystem"] == "docker")
+    assert {"dependency-name": "python", "versions": [">=3.14"]} in docker["ignore"]
