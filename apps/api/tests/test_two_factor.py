@@ -73,6 +73,12 @@ PROD = {
     "SMTP_PASSWORD": "test-only-smtp-password",
     "EMAIL_FROM": "AskDesk <sender@example.org>",
     "APP_BASE_URL": "https://askdesk.example.org",
+    # 9C Q10: a developer's .env may hold bigger caps (environment variables win over
+    # _env_file=None); production needs the free-budget caps.
+    "COOKIE_SECURE": "true",
+    "DAILY_REQUEST_CAP": "35",
+    "LLM_GLOBAL_DAILY_CAP": "80",
+    "DEMO_DAILY_CAP": "10",
 }
 
 

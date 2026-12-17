@@ -406,4 +406,5 @@ def test_day_months_reads_the_usual_forms():
     assert day_months("on 3rd of Dec, and December 25") == {(3, 12), (25, 12)}
     assert day_months("03.11.2026 and 2027-01-04") == {(3, 11), (4, 1)}
     assert day_months("3-5 November") == {(3, 11), (5, 11)}
+    assert day_months("Deepavali 29-Oct-2027, Holi 14/Mar") == {(29, 10), (14, 3)}
     assert day_months("May I know the fee? 2026 batch") == set()
