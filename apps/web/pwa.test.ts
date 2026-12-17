@@ -71,6 +71,8 @@ describe('no offline caching of logged-in pages', () => {
   it('the dev and preview servers send Cache-Control: no-store', () => {
     const config = read('vite.config.ts')
     expect(config).toContain("export const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' }")
-    expect(config.match(/headers: NO_STORE_HEADERS/g)).toHaveLength(2)
+    // dev server: no-store only; preview (e2e): no-store + the security headers (SPEC I2)
+    expect(config.match(/headers: NO_STORE_HEADERS,/g)).toHaveLength(1)
+    expect(config).toContain('headers: { ...NO_STORE_HEADERS, ...webSecurityHeaders(cspMode) }')
   })
 })
