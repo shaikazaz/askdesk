@@ -246,12 +246,17 @@ def _common(s: Settings, *, cloud: bool = False) -> dict:
     }
 
 
-def _key(s: Settings, name: str) -> str:
+def key_is_set(s: Settings, name: str) -> bool:
+    """A real key: not empty and not the .env.example placeholder ("your-...")."""
     secret = getattr(s, name)
     value = secret.get_secret_value() if secret is not None else ""
-    if not value or value.startswith("your-"):
+    return bool(value) and not value.startswith("your-")
+
+
+def _key(s: Settings, name: str) -> str:
+    if not key_is_set(s, name):
         raise ProviderNotAvailableError(f"{name} is not set: put it in .env to use this provider")
-    return value
+    return getattr(s, name).get_secret_value()
 
 
 def build_ollama(s: Settings) -> OpenAICompatibleLLM:

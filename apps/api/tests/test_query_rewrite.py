@@ -127,6 +127,20 @@ def test_the_rewrite_chain_uses_groq_only_with_a_key(settings):
     assert clients[0].model == settings.SEARCH_REWRITE_GROQ_MODEL
 
 
+def test_the_env_example_placeholder_key_counts_as_no_key(settings):
+    # 9F fresh-clone CI job: .env.example has GROQ_API_KEY=your-groq-api-key; the rewrite
+    # chain took it for a key, the Groq builder refused it, and the app did not start.
+    from pydantic import SecretStr
+
+    example = settings.model_copy(
+        update={
+            "SEARCH_REWRITE_PROVIDERS": ["groq", "ollama"],
+            "GROQ_API_KEY": SecretStr("your-groq-api-key"),
+        }
+    )
+    assert [c.provider for c in get_search_rewrite_chain(example).clients] == ["ollama"]
+
+
 def test_gemini_is_not_allowed_for_rewrites():
     from pydantic import ValidationError
 

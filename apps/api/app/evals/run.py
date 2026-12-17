@@ -51,6 +51,7 @@ from app.evals.grading import (
 from app.models import Chunk, Conversation, Message, User, Workspace
 from app.providers.chain import AllProvidersFailed, DataScope
 from app.providers.factory import get_embedder, get_llm_chain, get_search_rewrite_chain
+from app.providers.openai_compat import key_is_set
 from app.services import profiles
 from app.services.answer import AskContext, answer_events
 from app.services.permissions import Viewer
@@ -189,10 +190,7 @@ async def _workspace(session: AsyncSession, slug: str) -> Workspace:
 
 
 def rewrite_model(settings: Settings) -> str:
-    key = settings.GROQ_API_KEY
-    groq = (
-        key is not None and key.get_secret_value() and "groq" in settings.SEARCH_REWRITE_PROVIDERS
-    )
+    groq = key_is_set(settings, "GROQ_API_KEY") and "groq" in settings.SEARCH_REWRITE_PROVIDERS
     return settings.SEARCH_REWRITE_GROQ_MODEL if groq else settings.OLLAMA_CHAT_MODEL
 
 

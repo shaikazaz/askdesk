@@ -17,6 +17,7 @@ from app.providers.openai_compat import (
     build_groq,
     build_ollama,
     build_search_rewrite_groq,
+    key_is_set,
 )
 from app.providers.smtp import SmtpEmailSender
 
@@ -97,8 +98,8 @@ def get_search_rewrite_chain(settings: Settings, budget: "ModelBudget | None" = 
             ensure_no_fakes_in_production(settings)
             clients.append(FakeLLM())
         elif name == "groq":
-            key = settings.GROQ_API_KEY
-            if key is not None and key.get_secret_value():
+            # 9F: the .env.example placeholder is no key (a fresh clone did not start)
+            if key_is_set(settings, "GROQ_API_KEY"):
                 clients.append(build_search_rewrite_groq(settings))
         elif name == "ollama":
             clients.append(build_ollama(settings))
