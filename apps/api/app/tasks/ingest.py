@@ -150,3 +150,24 @@ def reprocess_published_task(self, document_id: str) -> str:
     except Exception:
         log.exception("reprocess_published_crashed", document_id=document_id)
         return "failed"
+
+
+async def run_sweep_stuck() -> dict[str, int]:
+    from redis.asyncio import Redis
+
+    from app.core.security import utcnow
+    from app.services.ingest_queue import CeleryIngestQueue
+
+    redis = Redis.from_url(get_settings().REDIS_URL)
+    try:
+        return await _with_session(
+            lambda session: ingest.sweep_stuck(session, CeleryIngestQueue(), redis, utcnow())
+        )
+    finally:
+        await redis.aclose()
+
+
+@celery_app.task(name="documents.sweep_stuck")
+def sweep_stuck_documents() -> dict[str, int]:
+    """Every 15 minutes (9C2 QA8): documents stuck in "processing"."""
+    return asyncio.run(run_sweep_stuck())

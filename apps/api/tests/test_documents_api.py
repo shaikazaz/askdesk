@@ -394,3 +394,55 @@ async def test_new_version_with_the_same_file_is_a_duplicate(staff_client):
     first = (await upload(staff_client)).json()
     r = await upload(staff_client, path=f"/documents/{first['id']}/versions")
     assert (r.status_code, r.json()["error"]["code"]) == (409, "duplicate_file")
+
+
+async def test_a_new_version_copies_the_live_version_not_the_clicked_one(
+    staff_client, db_session, ws
+):
+    # 9C2 DO4: v1 "everyone" (replaced), v2 "staff" (live): a v3 started from v1's page must
+    # stay staff-only like v2.
+    v1 = await make_document(
+        db_session,
+        ws,
+        title="Old title",
+        visibility="everyone",
+        status="replaced",
+        doc_date=dt.date(2025, 1, 1),
+    )
+    await make_document(
+        db_session,
+        ws,
+        title="Exam Rules (staff)",
+        visibility="staff",
+        status="published",
+        doc_date=dt.date(2025, 6, 1),
+        version=2,
+        version_group_id=v1.version_group_id,
+    )
+    r = await upload(staff_client, name="exam_rules_v2.pdf", path=f"/documents/{v1.id}/versions")
+    assert r.status_code == 201, r.text
+    assert (r.json()["version"], r.json()["title"], r.json()["visibility"]) == (
+        3,
+        "Exam Rules (staff)",
+        "staff",
+    )
+
+
+async def test_two_versions_at_once_get_a_clear_409(staff_client, db_session, ws, monkeypatch):
+    # 9C2 DO10: the second of two simultaneous uploads hit the version unique key -> 500
+    # (or "already uploaded", which was wrong)
+    import app.api.documents as documents
+
+    v1 = await make_document(db_session, ws, status="draft")
+    real_lock = documents._lock_group
+
+    async def stale_lock(session, current, group_id):
+        rows = await real_lock(session, current, group_id)
+        await make_document(  # the other upload committed v2 meanwhile
+            db_session, ws, status="draft", version=2, version_group_id=v1.version_group_id
+        )
+        return rows
+
+    monkeypatch.setattr(documents, "_lock_group", stale_lock)
+    r = await upload(staff_client, name="exam_rules_v2.pdf", path=f"/documents/{v1.id}/versions")
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "version_conflict")

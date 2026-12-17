@@ -245,6 +245,10 @@ export function DocumentDetailPage() {
           </Button>
         </Alert>
       )}
+      {doc.status === 'published' && doc.failure_reason && (
+        // 9C2 DO11: a reprocess of the live version that changed nothing
+        <Alert kind="info">{doc.failure_reason}</Alert>
+      )}
       {action.isError && <Alert>{errorMessage(action.error)}</Alert>}
 
       <Section title="Actions">

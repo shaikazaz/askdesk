@@ -427,3 +427,67 @@ async def test_document_that_is_only_a_logo_fails_with_a_clear_reason(
     )
     assert outcome == "failed"
     assert (await get_doc(db_session, doc_id)).failure_reason == ingest_service.TOO_LITTLE_TEXT
+
+
+async def test_personal_data_in_a_heading_is_found(staff_client, db_session, storage, settings):
+    # 9C2 DO5: section headings were skipped by the B7 scan, but they are in the chunks
+    pdf = build_pdf(
+        [
+            [
+                Para("Warden: 98765 43210", size=16, bold=True),
+                Para(
+                    "The hostel gate closes at 9 p.m. every day of the week, also on public "
+                    "holidays, and late entry needs the written permission of the warden."
+                ),
+            ]
+        ]
+    )
+    doc_id = await uploaded(staff_client, name="hostel.pdf", data=pdf)
+    await ingest(db_session, storage, settings, doc_id)
+    assert (await get_doc(db_session, doc_id)).pii_findings["counts"]["phone"] == 1
+
+
+async def test_a_rerun_with_new_personal_data_needs_a_new_confirmation(
+    staff_client, db_session, storage, settings
+):
+    # 9C2 DO6: the old confirmation covered 1 phone number; the re-run finds 2
+    pdf = build_pdf(
+        [[Para("Call 98765 43210 or 91234 56789 for the hostel office, every working day.")]]
+    )
+    doc_id = await uploaded(staff_client, name="office.pdf", data=pdf)
+    doc = await get_doc(db_session, doc_id)
+    doc.pii_findings = {"counts": {"phone": 1, "email": 0, "roll_number": 0}, "samples": []}
+    doc.pii_confirmed_at = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+    await db_session.commit()
+    await ingest(db_session, storage, settings, doc_id)
+    doc = await get_doc(db_session, doc_id)
+    assert doc.pii_findings["counts"]["phone"] == 2
+    assert doc.pii_confirmed_at is None  # must be confirmed again before publishing
+
+
+async def test_a_document_stuck_in_processing_is_requeued_once_then_failed(
+    db_session, ws, redis
+):
+    # 9C2 QA8: a lost job (worker restart, Redis restart) left it "processing" for ever
+    from app.core.security import utcnow
+    from app.services.ingest_queue import RecordingIngestQueue
+
+    now = utcnow()
+    stuck = await make_document(db_session, ws, status="processing")
+    stuck.updated_at = now - dt.timedelta(minutes=31)
+    fresh = await make_document(db_session, ws, status="processing")
+    await db_session.flush()
+    queue = RecordingIngestQueue()
+    first = await ingest_service.sweep_stuck(db_session, queue, redis, now)
+    assert first == {"requeued": 1, "failed": 0}
+    assert queue.queued == [stuck.id] and fresh.status == "processing"
+    later = now + dt.timedelta(minutes=31)
+    second = await ingest_service.sweep_stuck(db_session, queue, redis, later)
+    assert second == {"requeued": 1, "failed": 1}  # `fresh` is now stuck too: its first try
+    assert (await get_doc(db_session, stuck.id)).failure_reason == ingest_service.STUCK_REASON
+
+
+def test_the_sweep_runs_every_15_minutes():
+    from app.worker import celery_app
+
+    assert celery_app.conf.beat_schedule["stuck-documents"]["task"] == "documents.sweep_stuck"

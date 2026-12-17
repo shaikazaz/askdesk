@@ -222,9 +222,17 @@ async def _store_and_queue(
     try:
         session.add(doc)
         await session.commit()
-    except IntegrityError:  # the same file uploaded twice at the same moment
+    except IntegrityError as exc:
         await session.rollback()
         await asyncio.to_thread(storage.delete, doc.storage_key)
+        # 9C2 DO10: say which race it was (two versions at once, or the same file twice)
+        if "version" in str(exc.orig):
+            raise AppError(
+                409,
+                "version_conflict",
+                "Another new version of this document was uploaded at the same moment. "
+                "Reload the page and try again.",
+            ) from None
         raise AppError(409, "duplicate_file", "This file has already been uploaded.") from None
     except BaseException:
         await asyncio.to_thread(storage.delete, doc.storage_key)
@@ -287,18 +295,25 @@ async def upload_new_version(
     visibility: Annotated[Visibility | None, Form()] = None,
     doc_date: Annotated[dt.date | None, Form(description="YYYY-MM-DD; needed to publish")] = None,
 ) -> DocumentOut:
-    """Upload a revised file as the next version of a document (SPEC B5). The old version
-    stays live until the new one is published. Title and visibility default to the old ones."""
+    """Upload a revised file as the next version of a document (SPEC B5). The published
+    version stays live until the new one is published. Title and visibility default to the
+    published version's (else the newest version's)."""
     base = await _get_doc(session, current, document_id)
     checked = await _read_upload(file, settings)
     await _refuse_duplicate(session, current, checked.sha256)
     group = await _lock_group(session, current, base.version_group_id)
+    # 9C2 DO4: the defaults come from the live (published) version, else the newest one, not
+    # from whichever version was clicked: a staff-only v2 must not be followed by an
+    # "everyone" v3 copied from v1.
+    model = next((d for d in group if d.status == "published"), None) or max(
+        group, key=lambda d: d.version
+    )
     doc = _new_document(
         current,
         storage,
         checked,
-        title=title or base.title,
-        visibility=visibility or base.visibility,
+        title=title or model.title,
+        visibility=visibility or model.visibility,
         doc_date=doc_date,
         version_group_id=base.version_group_id,
         version=max(d.version for d in group) + 1,

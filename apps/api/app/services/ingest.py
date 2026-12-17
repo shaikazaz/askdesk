@@ -27,6 +27,7 @@ from app.ingest.parsing import OcrEngine, ParseError, parse_document
 from app.ingest.pii import compile_roll_pattern, find_personal_data
 from app.models import Chunk, Document, Workspace
 from app.providers.base import Embedder, EmbeddingError, EmbeddingUnavailable
+from app.services import audit
 from app.services.document_states import change_status
 from app.services.storage import Storage, StorageError
 from app.services.vocabulary import refresh_vocabulary
@@ -201,6 +202,12 @@ async def ingest_document(
         )
     )
     doc.page_count = prepared.page_count
+    # 9C2 DO6: a confirmation covers only the findings a person saw; new findings after a
+    # re-run need a new confirmation before publishing.
+    confirmed = doc.pii_findings if doc.pii_confirmed_at is not None else None
+    if not personal_data_covered(confirmed, prepared.pii):
+        doc.pii_confirmed_at = None
+        doc.pii_confirmed_by = None
     doc.pii_findings = prepared.pii
     doc.failure_reason = None
     change_status(doc, "draft")
@@ -229,6 +236,68 @@ def personal_data_covered(old: dict[str, Any] | None, new: dict[str, Any] | None
         return False
     old_counts, new_counts = old.get("counts", {}), new.get("counts", {})
     return all(count <= old_counts.get(kind, 0) for kind, count in new_counts.items())
+
+
+STUCK_AFTER = dt.timedelta(minutes=30)
+STUCK_REASON = (
+    "Processing stopped and did not come back (the worker restarted). Press Reprocess to try "
+    "again."
+)
+
+
+async def sweep_stuck(session: AsyncSession, queue, redis, now: dt.datetime) -> dict[str, int]:
+    """9C2 QA8: a document stuck in "processing" for 30 minutes lost its job (the worker
+    restarted, Redis lost its queue). It is queued again once; if it is still stuck 30
+    minutes later it is marked failed with a reason, so it never hangs for ever."""
+    stuck = (
+        await session.scalars(
+            select(Document).where(
+                Document.status == "processing", Document.updated_at < now - STUCK_AFTER
+            )
+        )
+    ).all()
+    counts = {"requeued": 0, "failed": 0}
+    for doc in stuck:
+        if await redis.set(f"ingest:swept:{doc.id}", "1", ex=86400, nx=True):
+            doc.updated_at = now  # the next sweep waits another 30 minutes
+            await session.commit()
+            await queue.enqueue(doc.id)
+            counts["requeued"] += 1
+        else:
+            doc.failure_reason = STUCK_REASON
+            change_status(doc, "failed")
+            await session.commit()
+            counts["failed"] += 1
+    if stuck:
+        log.warning("stuck_documents_swept", **counts)
+    return counts
+
+
+REPROCESS_NOTES = {
+    "failed": "The last reprocess could not read or embed the file; the old text still answers.",
+    "personal_data": (
+        "The last reprocess found personal data that was never confirmed; the old text still "
+        "answers. Upload a cleaned version."
+    ),
+}
+
+
+async def _note_reprocess(session: AsyncSession, document_id: uuid.UUID, result: str) -> None:
+    """9C2 DO11: a published reprocess that changed nothing was only logged; the admin saw
+    nothing. The document now carries a note (shown on its page) and the audit log a row."""
+    doc = await session.get(Document, document_id, populate_existing=True)
+    if doc is not None and doc.status == "published":
+        doc.failure_reason = REPROCESS_NOTES.get(result)
+        audit.record(
+            session,
+            workspace_id=doc.workspace_id,
+            actor_user_id=None,
+            action="reprocess_published_result",
+            target_type="document",
+            target_id=doc.id,
+            details={"result": result},
+        )
+    await session.commit()
 
 
 async def reingest_published(
@@ -271,6 +340,7 @@ async def reingest_published(
         )
     except (StorageError, ParseError) as exc:
         log.warning("reprocess_published_failed", reason=type(exc).__name__, **log_ctx)
+        await _note_reprocess(session, document_id, "failed")
         return "failed"
     try:
         vectors = await embedder.embed(prepared.embed_texts)
@@ -278,9 +348,11 @@ async def reingest_published(
         raise TransientIngestError(str(exc)) from exc
     except EmbeddingError:
         log.warning("reprocess_published_failed", reason="embedding", **log_ctx)
+        await _note_reprocess(session, document_id, "failed")
         return "failed"
     if not personal_data_covered(confirmed_pii, prepared.pii):
         log.warning("reprocess_published_personal_data", **log_ctx)
+        await _note_reprocess(session, document_id, "personal_data")
         return "personal_data"
 
     doc = (
@@ -316,6 +388,16 @@ async def reingest_published(
         )
     )
     doc.page_count = prepared.page_count
+    doc.failure_reason = None  # an earlier reprocess note is no longer true (DO11)
+    audit.record(
+        session,
+        workspace_id=doc.workspace_id,
+        actor_user_id=None,
+        action="reprocess_published_result",
+        target_type="document",
+        target_id=doc.id,
+        details={"result": "swapped", "old_chunks": old, "chunks": len(prepared.chunks)},
+    )
     await session.flush()
     await refresh_vocabulary(session, doc.workspace_id)  # SPEC D7
     await session.commit()

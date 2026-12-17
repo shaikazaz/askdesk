@@ -107,3 +107,18 @@ def test_committed_fixtures_parse():
     assert any("75% attendance" in b.text for b in rules.blocks)
     handbook = parse_document((fixtures_dir() / "library_handbook.docx").read_bytes(), DOCX_MIME)
     assert any(b.text == "Member: Faculty, Books: 10, Days: 90" for b in handbook.blocks)
+
+
+def test_a_docx_timeout_is_not_reported_as_a_damaged_file(monkeypatch):
+    # 9C2 DO8: SoftTimeLimitExceeded was swallowed into "unreadable"
+    import pytest
+    from celery.exceptions import SoftTimeLimitExceeded
+
+    from app.ingest import parsing
+
+    def slow(_data):
+        raise SoftTimeLimitExceeded()
+
+    monkeypatch.setattr(parsing.docx, "Document", slow)
+    with pytest.raises(SoftTimeLimitExceeded):
+        parsing.parse_docx(b"PK...")

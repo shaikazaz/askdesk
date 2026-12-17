@@ -34,6 +34,11 @@ def make_celery(settings: Settings | None = None) -> Celery:
         beat_schedule={
             "retention-daily": {"task": "retention.daily", "schedule": crontab(hour=3, minute=0)},
             "retention-guests": {"task": "retention.guests", "schedule": crontab(minute=15)},
+            # 9C2 QA8: documents stuck in "processing" (a lost job)
+            "stuck-documents": {
+                "task": "documents.sweep_stuck",
+                "schedule": crontab(minute="*/15"),
+            },
             # 9C C9: coordinator replies whose email was never confirmed
             "escalation-emails": {
                 "task": "escalations.retry_emails",

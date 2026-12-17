@@ -203,7 +203,10 @@ async def test_a_failure_keeps_the_old_chunks(
         embedder = Broken()
     assert await run(db_session, storage, settings, doc.id, embedder) == "failed"
     assert [c.id for c in await chunks_of(db_session, doc.id)] == before
-    assert (await get_doc(db_session, doc.id)).status == "published"
+    after = await get_doc(db_session, doc.id)
+    assert after.status == "published"
+    # 9C2 DO11: the admin sees that the reprocess changed nothing (page note + audit row)
+    assert "old text still answers" in after.failure_reason
 
 
 async def test_ollama_down_asks_for_a_retry_and_keeps_the_chunks(
@@ -238,6 +241,17 @@ async def test_new_personal_data_stops_the_swap(admin_client, db_session, storag
     await db_session.flush()
     assert await run(db_session, storage, settings, doc.id) == "personal_data"
     assert [c.id for c in await chunks_of(db_session, doc.id)] == before
+    assert "personal data" in (await get_doc(db_session, doc.id)).failure_reason  # DO11
+    from sqlalchemy import select
+
+    from app.models import AuditLog
+
+    results = (
+        await db_session.execute(
+            select(AuditLog.details).where(AuditLog.action == "reprocess_published_result")
+        )
+    ).scalars()
+    assert [d["result"] for d in results] == ["personal_data"]
 
 
 @pytest.mark.parametrize(

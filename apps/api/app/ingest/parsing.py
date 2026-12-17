@@ -82,7 +82,16 @@ class ParsedDocument:
     ocr_attempted: bool = False
 
     def full_text(self) -> list[tuple[int | None, str]]:
-        return [(b.page, b.text) for b in self.blocks]
+        """Text for the personal-data scan: every block, and each section heading once
+        (9C2 DO5: headings were skipped, but they go into the chunks' search text)."""
+        out: list[tuple[int | None, str]] = []
+        seen: set[str] = set()
+        for b in self.blocks:
+            if b.section and b.section not in seen:
+                seen.add(b.section)
+                out.append((b.page, b.section))
+            out.append((b.page, b.text))
+        return out
 
 
 def parse_document(data: bytes, mime_type: str, *, ocr: OcrEngine | None = None) -> ParsedDocument:
@@ -266,8 +275,8 @@ def _clean_ocr_line(raw: str) -> str:
     visible = len(line.replace(" ", ""))
     if alnum < 2 or alnum < visible * 0.5:
         return ""
-    if not any(ch.isalpha() for ch in line) and len(line) <= 10:
-        return ""
+    if not any(ch.isalpha() for ch in line) and len(line) <= 10 and not _DATE_IN_LINE.search(line):
+        return ""  # 9C2 DO2: but a line that is only a date ("12.03.2026") is kept
     return fix_ocr_ordinal_dates(line)
 
 
@@ -282,11 +291,25 @@ def _ocr_lines(text: str) -> list[_Line]:
     return lines
 
 
+_SCANNER_STAMP = re.compile(r"scanned\s+(?:with|by)|camscanner|adobe\s+scan", re.IGNORECASE)
+_TINY_TEXT_LETTERS = 12  # "Page 1 of 3" has 6 letters; a real text page has far more
+
+
+def _tiny_text_layer(lines: list[_Line]) -> bool:
+    """9C2 DO7: a scan whose only text is a page number or "Scanned with CamScanner" is a
+    scan: it gets OCR (before, its tiny text layer made it count as a text page)."""
+    letters = sum(ch.isalpha() for ln in lines for ch in ln.text)
+    stamp = all(
+        _SCANNER_STAMP.search(ln.text) or not any(c.isalpha() for c in ln.text) for ln in lines
+    )
+    return letters < _TINY_TEXT_LETTERS or stamp
+
+
 def _read_page(page, ocr: OcrEngine | None) -> _Page:
     tables, boxes = _page_tables(page)
     text_page = page.filter(_outside(boxes)) if boxes else page
     lines = _pdf_lines(text_page)
-    if lines or tables:
+    if tables or (lines and not (ocr is not None and _tiny_text_layer(lines))):
         return _Page(lines, tables)
     if ocr is None:
         return _Page([], had_text=False)
@@ -303,6 +326,15 @@ _DATE_IN_LINE = re.compile(
     r"|\b\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b",
     re.IGNORECASE,
 )
+# Amounts: "Rs. 500", "₹ 2,000", "INR 750", "500/-" (9C2 DO1, DO3)
+_AMOUNT_IN_LINE = re.compile(r"(?:\brs\.?|₹|\binr\b)\s*\d|\d\s*/-", re.IGNORECASE)
+
+
+def _has_date_or_amount(text: str) -> bool:
+    """A line with a date or an amount is content, never a heading or a letterhead."""
+    return bool(_DATE_IN_LINE.search(text) or _AMOUNT_IN_LINE.search(text))
+
+
 _SERIAL_START = re.compile(r"^\d{1,3}[.)]?\s")
 _MAX_OCR_ROW_WORDS = 16
 
@@ -338,7 +370,9 @@ def _is_heading(line: _Line, body_size: float, is_ocr: bool) -> bool:
         return False
     if is_ocr:
         return _is_ocr_heading(text)
-    if len(text) > _MAX_HEADING_CHARS:
+    if len(text) > _MAX_HEADING_CHARS or _has_date_or_amount(text):
+        # 9C2 DO1: "Last date for fee payment: 20 March 2026" in bold is a fact, not a
+        # heading (a heading only names the section and the AI never saw it as text).
         return False
     bigger = line.size >= body_size * 1.15
     short_bold = line.bold and line.size >= body_size and len(text.split()) <= 12
@@ -384,6 +418,8 @@ class _RepeatedLines:
                 key = _letters(ln.text)
                 if not 3 <= len(key) <= _LETTERHEAD_MAX_LETTERS:
                     continue
+                if _has_date_or_amount(ln.text):
+                    continue  # 9C2 DO3: "Date: 12.03.2026" is not "Date: 18.04.2026"
                 group = next((members for rep, members in fuzzy if _similar(rep, key)), None)
                 if group is None:
                     fuzzy.append((key, [(i, ln)]))
@@ -501,6 +537,8 @@ def parse_docx(data: bytes) -> ParsedDocument:
     try:
         document = docx.Document(io.BytesIO(data))
         items = list(document.iter_inner_content())
+    except SoftTimeLimitExceeded:
+        raise  # 9C2 DO8: a timeout is "took too long", not "damaged"
     except Exception as exc:
         raise ParseError(UNREADABLE) from exc
 

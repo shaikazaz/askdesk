@@ -239,7 +239,7 @@ describe('document detail', () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Upload new version' }))
     const dialog = screen.getByRole('dialog')
-    expect(dialog).toHaveTextContent('This becomes version 2')
+    expect(dialog).toHaveTextContent('The published version stays live') // 9C2 DO4
     await user.upload(within(dialog).getByLabelText(/File \(PDF/), new File(['%PDF-1.4'], 'v2.pdf', { type: 'application/pdf' }))
     await user.click(within(dialog).getByRole('button', { name: 'Upload' }))
     await waitFor(() => expect(window.location.pathname).toBe('/documents/doc-9'))

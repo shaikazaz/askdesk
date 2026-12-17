@@ -44,7 +44,8 @@ export function UploadDialog({
       <form onSubmit={submit} className="flex flex-col gap-3">
         {versionOf && (
           <p className="text-sm text-slate-600">
-            This becomes version {versionOf.version + 1}. Version {versionOf.version} stays live until you publish the new one.
+            This becomes a new version. The published version stays live until you publish the new one; title and
+            visibility start from the published version.
           </p>
         )}
         <div className="flex flex-col gap-1">
