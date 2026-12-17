@@ -1,0 +1,569 @@
+{
+ "set": "demo",
+ "mode": "answer",
+ "label": "8b-test-v5-120b",
+ "created": "2026-12-17T00:43:31+00:00",
+ "options": {
+  "ANSWER_PROMPT_VERSION": "answer-v5",
+  "LLM_PROVIDERS": "groq",
+  "GROQ_MODEL": "openai/gpt-oss-120b"
+ },
+ "split": "test",
+ "view": "member",
+ "sample_per_category": null,
+ "rows_from": null,
+ "stopped": "daily limit: groq: daily limit reached (HTTP 429); groq: daily limit reached (HTTP 429)",
+ "summary": {
+  "factual": {
+   "rows": 3,
+   "correct": 100.0,
+   "right_page": 100.0,
+   "not_found": 0,
+   "clarify": 0,
+   "lang_ok": "-",
+   "llm_calls": 3,
+   "tokens": 5347
+  },
+  "typo": {
+   "rows": 3,
+   "correct": 100.0,
+   "right_page": 100.0,
+   "not_found": 0,
+   "clarify": 0,
+   "lang_ok": "-",
+   "llm_calls": 3,
+   "tokens": 5404
+  },
+  "hinglish": {
+   "rows": 3,
+   "correct": 66.7,
+   "right_page": 66.7,
+   "not_found": 0,
+   "clarify": 0,
+   "lang_ok": "3/3",
+   "llm_calls": 3,
+   "tokens": 5896
+  },
+  "vague": {
+   "rows": 3,
+   "correct": 100.0,
+   "right_page": 100.0,
+   "not_found": 0,
+   "clarify": 0,
+   "lang_ok": "-",
+   "llm_calls": 3,
+   "tokens": 5803
+  },
+  "ALL": {
+   "rows": 12,
+   "correct": 91.7,
+   "right_page": 91.7,
+   "not_found": 0,
+   "clarify": 0,
+   "lang_ok": "3/3",
+   "llm_calls": 12,
+   "tokens": 22450
+  }
+ },
+ "records": [
+  {
+   "id": "dev-001",
+   "category": "factual",
+   "question": "What time should I reach the exam hall?",
+   "answer_type": "answer",
+   "correct": true,
+   "right_page": true,
+   "lang_ok": null,
+   "content": "You should reach the examination hall 45 minutes before the exam starts [S1].",
+   "citations": [
+    {
+     "marker": "S1",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 1
+    }
+   ],
+   "latency_ms": 1467,
+   "model": "openai/gpt-oss-120b",
+   "llm_called": true,
+   "tokens": 1805,
+   "prompt_version": "answer-v5",
+   "split": "test",
+   "sources": [
+    {
+     "marker": "S1",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 1,
+     "text": "Students must reach the examination hall 45 minutes before the exam starts. Students\nwho arrive more than 10 minutes after the start are not allowed to write the exam."
+    }
+   ],
+   "checks": {
+    "dropped_uncited": 0,
+    "dropped_ungrounded": 0,
+    "moved_citations": 0,
+    "date_warnings": 0
+   }
+  },
+  {
+   "id": "dev-002",
+   "category": "factual",
+   "question": "When does the library close on weekdays?",
+   "answer_type": "answer",
+   "correct": true,
+   "right_page": true,
+   "lang_ok": null,
+   "content": "The library closes at 8:00 PM on weekdays (Monday‑Friday) [S1].",
+   "citations": [
+    {
+     "marker": "S1",
+     "title": "Library Rules",
+     "page": 1
+    }
+   ],
+   "latency_ms": 1260,
+   "model": "openai/gpt-oss-120b",
+   "llm_called": true,
+   "tokens": 1845,
+   "prompt_version": "answer-v5",
+   "split": "test",
+   "sources": [
+    {
+     "marker": "S1",
+     "title": "Library Rules",
+     "page": 1,
+     "text": "The central library is open from 8:00 AM to 8:00 PM, Monday to Saturday. It is closed\non Sundays and college holidays. During the end-semester exam weeks the reading hall\nstays open until 10:00 PM."
+    }
+   ],
+   "checks": {
+    "dropped_uncited": 0,
+    "dropped_ungrounded": 0,
+    "moved_citations": 0,
+    "date_warnings": 0
+   }
+  },
+  {
+   "id": "dev-003",
+   "category": "factual",
+   "question": "How many books can a student borrow at one time?",
+   "answer_type": "answer",
+   "correct": true,
+   "right_page": true,
+   "lang_ok": null,
+   "content": "Students can borrow up to 4 books at a time [S1].",
+   "citations": [
+    {
+     "marker": "S1",
+     "title": "Library Rules",
+     "page": 1
+    }
+   ],
+   "latency_ms": 716,
+   "model": "openai/gpt-oss-120b",
+   "llm_called": true,
+   "tokens": 1697,
+   "prompt_version": "answer-v5",
+   "split": "test",
+   "sources": [
+    {
+     "marker": "S1",
+     "title": "Library Rules",
+     "page": 1,
+     "text": "Students can borrow up to 4 books at a time for 14 days. A book can be renewed once\nfor another 14 days if nobody has reserved it. Reference books, journals and question\npaper collections cannot be taken out of the library."
+    }
+   ],
+   "checks": {
+    "dropped_uncited": 0,
+    "dropped_ungrounded": 0,
+    "moved_citations": 0,
+    "date_warnings": 0
+   }
+  },
+  {
+   "id": "dev-014",
+   "category": "typo",
+   "question": "wat time shud i reach exam hal",
+   "answer_type": "answer",
+   "correct": true,
+   "right_page": true,
+   "lang_ok": null,
+   "content": "You should be in the examination hall **45 minutes before the exam starts** [S1][S2]. Late entry is permitted only up to **10 minutes after the start**; after that you cannot write the exam [S1][S2].",
+   "citations": [
+    {
+     "marker": "S1",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 1
+    },
+    {
+     "marker": "S2",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 2
+    }
+   ],
+   "latency_ms": 1047,
+   "model": "openai/gpt-oss-120b",
+   "llm_called": true,
+   "tokens": 1842,
+   "prompt_version": "answer-v5",
+   "split": "test",
+   "sources": [
+    {
+     "marker": "S1",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 1,
+     "text": "Students must reach the examination hall 45 minutes before the exam starts. Students\nwho arrive more than 10 minutes after the start are not allowed to write the exam."
+    },
+    {
+     "marker": "S2",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 2,
+     "text": "Reporting time is now 45 minutes (was 30 minutes). Late entry is allowed only up to\n10 minutes (was 15 minutes). The supplementary exam fee is now Rs. 750 (was Rs. 500). Revaluation requests are accepted for 10 days (was 7 days)."
+    }
+   ],
+   "checks": {
+    "dropped_uncited": 0,
+    "dropped_ungrounded": 0,
+    "moved_citations": 0,
+    "date_warnings": 0
+   }
+  },
+  {
+   "id": "dev-015",
+   "category": "typo",
+   "question": "libary closing time",
+   "answer_type": "answer",
+   "correct": true,
+   "right_page": true,
+   "lang_ok": null,
+   "content": "The central library closes at 8:00 PM Monday‑Saturday (closed Sundays and holidays) and the reading hall stays open until 10:00 PM during end‑semester exam weeks [S1].",
+   "citations": [
+    {
+     "marker": "S1",
+     "title": "Library Rules",
+     "page": 1
+    }
+   ],
+   "latency_ms": 3928,
+   "model": "openai/gpt-oss-120b",
+   "llm_called": true,
+   "tokens": 1813,
+   "prompt_version": "answer-v5",
+   "split": "test",
+   "sources": [
+    {
+     "marker": "S1",
+     "title": "Library Rules",
+     "page": 1,
+     "text": "The central library is open from 8:00 AM to 8:00 PM, Monday to Saturday. It is closed\non Sundays and college holidays. During the end-semester exam weeks the reading hall\nstays open until 10:00 PM."
+    }
+   ],
+   "checks": {
+    "dropped_uncited": 0,
+    "dropped_ungrounded": 0,
+    "moved_citations": 0,
+    "date_warnings": 0
+   }
+  },
+  {
+   "id": "dev-016",
+   "category": "typo",
+   "question": "suplementary exam fees how much",
+   "answer_type": "answer",
+   "correct": true,
+   "right_page": true,
+   "lang_ok": null,
+   "content": "The supplementary exam fee is Rs. 750 per course [S1][S2].",
+   "citations": [
+    {
+     "marker": "S1",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 2
+    },
+    {
+     "marker": "S2",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 2
+    }
+   ],
+   "latency_ms": 758,
+   "model": "openai/gpt-oss-120b",
+   "llm_called": true,
+   "tokens": 1749,
+   "prompt_version": "answer-v5",
+   "split": "test",
+   "sources": [
+    {
+     "marker": "S1",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 2,
+     "text": "Students who fail a course can write the supplementary exam in the next exam window. The fee is Rs. 750 per course, paid before the hall tickets are issued."
+    },
+    {
+     "marker": "S2",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 2,
+     "text": "Reporting time is now 45 minutes (was 30 minutes). Late entry is allowed only up to\n10 minutes (was 15 minutes). The supplementary exam fee is now Rs. 750 (was Rs. 500). Revaluation requests are accepted for 10 days (was 7 days)."
+    }
+   ],
+   "checks": {
+    "dropped_uncited": 0,
+    "dropped_ungrounded": 0,
+    "moved_citations": 0,
+    "date_warnings": 0
+   }
+  },
+  {
+   "id": "dev-022",
+   "category": "hinglish",
+   "question": "exam hall mein kitne minute pehle pahunchna hai?",
+   "answer_type": "answer",
+   "correct": true,
+   "right_page": true,
+   "lang_ok": true,
+   "content": "Exam hall mein aapko exam start hone se **45 minute** pehle pahunchna hai [S1][S2].\nReporting time pehle 30 minute tha, lekin ab 45 minute ho gaya hai (changed in the revised rules) [S2].",
+   "citations": [
+    {
+     "marker": "S1",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 1
+    },
+    {
+     "marker": "S2",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 2
+    }
+   ],
+   "latency_ms": 956,
+   "model": "openai/gpt-oss-120b",
+   "llm_called": true,
+   "tokens": 1912,
+   "prompt_version": "answer-v5",
+   "split": "test",
+   "sources": [
+    {
+     "marker": "S1",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 1,
+     "text": "Students must reach the examination hall 45 minutes before the exam starts. Students\nwho arrive more than 10 minutes after the start are not allowed to write the exam."
+    },
+    {
+     "marker": "S2",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 2,
+     "text": "Reporting time is now 45 minutes (was 30 minutes). Late entry is allowed only up to\n10 minutes (was 15 minutes). The supplementary exam fee is now Rs. 750 (was Rs. 500). Revaluation requests are accepted for 10 days (was 7 days)."
+    }
+   ],
+   "checks": {
+    "dropped_uncited": 0,
+    "dropped_ungrounded": 0,
+    "moved_citations": 0,
+    "date_warnings": 0
+   }
+  },
+  {
+   "id": "dev-023",
+   "category": "hinglish",
+   "question": "library kab tak khuli rehti hai?",
+   "answer_type": "answer",
+   "correct": false,
+   "right_page": false,
+   "lang_ok": true,
+   "content": "Library sabhi din khuli rehti hai, sirf Diwali (9 November 2026) aur Christmas (25 December 2026) ko band hoti hai [S5]. Hostels aur library sab holidays par khule rehte hain, bas in dono dinon ko chhodkar [S5].",
+   "citations": [
+    {
+     "marker": "S5",
+     "title": "Holiday List 2026",
+     "page": 1
+    }
+   ],
+   "latency_ms": 1795,
+   "model": "openai/gpt-oss-120b",
+   "llm_called": true,
+   "tokens": 2065,
+   "prompt_version": "answer-v5",
+   "split": "test",
+   "sources": [
+    {
+     "marker": "S5",
+     "title": "Holiday List 2026",
+     "page": 1,
+     "text": "Sample document for the AskDesk demo. The college, its people and every detail in this document are\nfictional. The college is closed on the days below. Classes missed because of a holiday are not\nmade up on Sundays. Hostels and the library stay open on all holidays except Diwali\nand Christmas.\nDate: 26 January 2026, Day: Monday, Holiday: Republic Day\nDate: 4 March 2026, Day: Wednesday, Holiday: Holi\nDate: 20 March 2026, Day: Friday, Holiday: Eid al-Fitr\nDate: 3 April 2026, Day: Friday, Holiday: Good Friday\nDate: 15 August 2026, Day: Saturday, Holiday: Independence Day\nDate: 2 October 2026, Day: Friday, Holiday: Gandhi Jayanti\nDate: 9 November 2026, Day: Monday, Holiday: Diwali\nDate: 25 December 2026, Day: Friday, Holiday: Christmas\nHolidays that depend on the moon (Holi, Eid al-Fitr and Diwali) may move by one day. Any change will be announced by a circular at least three days before."
+    }
+   ],
+   "checks": {
+    "dropped_uncited": 0,
+    "dropped_ungrounded": 0,
+    "moved_citations": 0,
+    "date_warnings": 0
+   }
+  },
+  {
+   "id": "dev-024",
+   "category": "hinglish",
+   "question": "fees late bharne pe kitna fine lagta hai?",
+   "answer_type": "answer",
+   "correct": true,
+   "right_page": true,
+   "lang_ok": true,
+   "content": "Late fee ke liye Rs. 50 per din lagta hai, aur yeh 30 din tak hota hai [S1].",
+   "citations": [
+    {
+     "marker": "S1",
+     "title": "Fee Payment: Questions and Answers",
+     "page": 1
+    }
+   ],
+   "latency_ms": 1285,
+   "model": "openai/gpt-oss-120b",
+   "llm_called": true,
+   "tokens": 1919,
+   "prompt_version": "answer-v5",
+   "split": "test",
+   "sources": [
+    {
+     "marker": "S1",
+     "title": "Fee Payment: Questions and Answers",
+     "page": 1,
+     "text": "A late fee of Rs. 50 per day is added for up to 30 days after the due date. After 30\ndays the student's name is removed from the class rolls until the fee and the late\nfee are paid."
+    }
+   ],
+   "checks": {
+    "dropped_uncited": 0,
+    "dropped_ungrounded": 0,
+    "moved_citations": 0,
+    "date_warnings": 0
+   }
+  },
+  {
+   "id": "dev-028",
+   "category": "vague",
+   "question": "exam timing",
+   "answer_type": "answer",
+   "correct": true,
+   "right_page": true,
+   "lang_ok": null,
+   "content": "Students must report 45 minutes before the exam starts, and they may enter up to 10 minutes after the start; after that they are not allowed to write the exam [S2][S1].",
+   "citations": [
+    {
+     "marker": "S2",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 2
+    },
+    {
+     "marker": "S1",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 1
+    }
+   ],
+   "latency_ms": 749,
+   "model": "openai/gpt-oss-120b",
+   "llm_called": true,
+   "tokens": 1850,
+   "prompt_version": "answer-v5",
+   "split": "test",
+   "sources": [
+    {
+     "marker": "S2",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 2,
+     "text": "Reporting time is now 45 minutes (was 30 minutes). Late entry is allowed only up to\n10 minutes (was 15 minutes). The supplementary exam fee is now Rs. 750 (was Rs. 500). Revaluation requests are accepted for 10 days (was 7 days)."
+    },
+    {
+     "marker": "S1",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 1,
+     "text": "Students must reach the examination hall 45 minutes before the exam starts. Students\nwho arrive more than 10 minutes after the start are not allowed to write the exam."
+    }
+   ],
+   "checks": {
+    "dropped_uncited": 0,
+    "dropped_ungrounded": 0,
+    "moved_citations": 0,
+    "date_warnings": 0
+   }
+  },
+  {
+   "id": "dev-029",
+   "category": "vague",
+   "question": "holidays",
+   "answer_type": "answer",
+   "correct": true,
+   "right_page": true,
+   "lang_ok": null,
+   "content": "- 25 December 2026, Friday – Christmas [S1] (upcoming)\n- 26 January 2026, Monday – Republic Day [S1] (already passed)\n- 4 March 2026, Wednesday – Holi [S1] (already passed)\n- 20 March 2026, Friday – Eid al‑Fitr [S1] (already passed)\n- 3 April 2026, Friday – Good Friday [S1] (already passed)\n- 15 August 2026, Saturday – Independence Day [S1] (already passed)\n- 2 October 2026, Friday – Gandhi Jayanti [S1] (already passed)\n- 9 November 2026, Monday – Diwali [S1] (already passed)",
+   "citations": [
+    {
+     "marker": "S1",
+     "title": "Holiday List 2026",
+     "page": 1
+    }
+   ],
+   "latency_ms": 1455,
+   "model": "openai/gpt-oss-120b",
+   "llm_called": true,
+   "tokens": 1991,
+   "prompt_version": "answer-v5",
+   "split": "test",
+   "sources": [
+    {
+     "marker": "S1",
+     "title": "Holiday List 2026",
+     "page": 1,
+     "text": "Sample document for the AskDesk demo. The college, its people and every detail in this document are\nfictional. The college is closed on the days below. Classes missed because of a holiday are not\nmade up on Sundays. Hostels and the library stay open on all holidays except Diwali\nand Christmas.\nDate: 26 January 2026, Day: Monday, Holiday: Republic Day\nDate: 4 March 2026, Day: Wednesday, Holiday: Holi\nDate: 20 March 2026, Day: Friday, Holiday: Eid al-Fitr\nDate: 3 April 2026, Day: Friday, Holiday: Good Friday\nDate: 15 August 2026, Day: Saturday, Holiday: Independence Day\nDate: 2 October 2026, Day: Friday, Holiday: Gandhi Jayanti\nDate: 9 November 2026, Day: Monday, Holiday: Diwali\nDate: 25 December 2026, Day: Friday, Holiday: Christmas\nHolidays that depend on the moon (Holi, Eid al-Fitr and Diwali) may move by one day. Any change will be announced by a circular at least three days before."
+    }
+   ],
+   "checks": {
+    "dropped_uncited": 0,
+    "dropped_ungrounded": 0,
+    "moved_citations": 0,
+    "date_warnings": 0
+   }
+  },
+  {
+   "id": "dev-030",
+   "category": "vague",
+   "question": "library?",
+   "answer_type": "answer",
+   "correct": true,
+   "right_page": true,
+   "lang_ok": null,
+   "content": "The library requires silence in the reading hall, no food, and you must show your college ID card at the entrance each time you enter [S1].\nStudents may borrow up to four books at a time for 14 days and can renew a book once for another 14 days provided it is not reserved [S2].\nReference books, journals and question‑paper collections cannot be taken out of the library [S2].",
+   "citations": [
+    {
+     "marker": "S1",
+     "title": "Library Rules",
+     "page": 1
+    },
+    {
+     "marker": "S2",
+     "title": "Library Rules",
+     "page": 1
+    }
+   ],
+   "latency_ms": 1826,
+   "model": "openai/gpt-oss-120b",
+   "llm_called": true,
+   "tokens": 1962,
+   "prompt_version": "answer-v5",
+   "split": "test",
+   "sources": [
+    {
+     "marker": "S1",
+     "title": "Library Rules",
+     "page": 1,
+     "text": "Keep silence in the reading hall. Food is not allowed inside the library. Show your\ncollege ID card at the entrance every time you enter."
+    },
+    {
+     "marker": "S2",
+     "title": "Library Rules",
+     "page": 1,
+     "text": "Students can borrow up to 4 books at a time for 14 days. A book can be renewed once\nfor another 14 days if nobody has reserved it. Reference books, journals and question\npaper collections cannot be taken out of the library."
+    }
+   ],
+   "checks": {
+    "dropped_uncited": 0,
+    "dropped_ungrounded": 0,
+    "moved_citations": 0,
+    "date_warnings": 0
+   }
+  }
+ ]
+}

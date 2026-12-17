@@ -16,7 +16,7 @@ Prompt 8B (quality, feedback and evals, SPEC G1-G3, H1-H3; owner's update: stude
 - [x] 7.7 citation chips show the document date and "changed later by ..." / "newer version" hints
 - [ ] 7.1-7.6 answer-v5 vs answer-v4 before/after on Groq (see the REPORT)
 - [ ] HUMAN: check 10 random rows of the pre-graded pilot test CSV (owner_grade column)
-- Tests: API 1690 (Docker), web 107 unit, Playwright 56 (48 + 8 new) at phone and PC sizes in Chromium and WebKit; CI green (run 49919183921)
+- Tests: API 1691 passed + 1 skipped (Docker), web 107 unit, Playwright 56 (48 + 8 new) at phone and PC sizes in Chromium and WebKit; CI green (run 49919183921)
 
 ## Prompt 8A
 Prompt 8A (smart search, SPEC D5-D13): done. The owner's 10-answer spot-check found the seed-grant condition error (fixed in 8B, 0.1).
