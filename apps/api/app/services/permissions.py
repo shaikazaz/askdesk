@@ -7,12 +7,14 @@ Search, answers and source viewers must select documents and chunks through
 - Staff and admins: published documents of any visibility; with preview_drafts=True also
   drafts (SPEC B6). The flag is ignored for members and guests: it can never widen their view.
 - Nobody sees processing, failed, replaced or unpublished documents, or another workspace.
+- Draft preview never includes a draft with personal data nobody has confirmed (SPEC B7,
+  9C P4): its chunks would go to the LLM before a person checked them.
 """
 
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy import ColumnElement, Select, and_, select
+from sqlalchemy import ColumnElement, Select, and_, func, or_, select
 
 from app.models import Chunk, Document
 
@@ -40,8 +42,21 @@ class Viewer:
 def document_filter(viewer: Viewer, *, preview_drafts: bool = False) -> ColumnElement[bool]:
     clauses = [Document.workspace_id == viewer.workspace_id]
     if viewer.is_staff:
-        statuses = ["published", "draft"] if preview_drafts else ["published"]
-        clauses.append(Document.status.in_(statuses))
+        if preview_drafts:
+            # JSON null and SQL NULL both mean "no findings" (old rows hold JSON null).
+            no_unconfirmed_pii = or_(
+                Document.pii_findings.is_(None),
+                func.jsonb_typeof(Document.pii_findings) == "null",
+                Document.pii_confirmed_at.is_not(None),
+            )
+            clauses.append(
+                or_(
+                    Document.status == "published",
+                    and_(Document.status == "draft", no_unconfirmed_pii),
+                )
+            )
+        else:
+            clauses.append(Document.status == "published")
     else:
         clauses.append(Document.status == "published")
         clauses.append(Document.visibility == "everyone")

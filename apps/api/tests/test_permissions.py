@@ -23,8 +23,20 @@ PLANTED = {
     "failed": ("failed", "everyone"),
     "replaced": ("replaced", "everyone"),
     "unpublished": ("unpublished", "everyone"),
+    # 9C P4: drafts with personal data (SPEC B7)
+    "draft-pii-unconfirmed": ("draft", "everyone"),
+    "draft-pii-confirmed": ("draft", "everyone"),
+    "draft-pii-json-null": ("draft", "everyone"),
 }
-NEVER = {"processing", "failed", "replaced", "unpublished", "other-workspace"}
+NEVER = {
+    "processing",
+    "failed",
+    "replaced",
+    "unpublished",
+    "other-workspace",
+    "draft-pii-unconfirmed",
+}
+FINDINGS = {"counts": {"phone": 1, "email": 0, "roll_number": 0}, "samples": []}
 
 
 @pytest.fixture
@@ -41,6 +53,10 @@ async def planted(db_session):
             visibility=visibility,
             doc_date=dt.date(2025, 1, 1),
         )
+        if label.startswith("draft-pii-"):
+            doc.pii_findings = None if label.endswith("json-null") else FINDINGS
+            if label.endswith("-confirmed"):
+                doc.pii_confirmed_at = dt.datetime(2025, 1, 2, tzinfo=dt.UTC)
         db_session.add(
             Chunk(
                 workspace_id=workspace.id,
@@ -86,7 +102,9 @@ async def test_staff_draft_preview_adds_drafts_only(db_session, planted, role):
         "published-staff",
         "draft-everyone",
         "draft-staff",
-    }
+        "draft-pii-confirmed",
+        "draft-pii-json-null",
+    }  # never "draft-pii-unconfirmed": its chunks would reach the LLM (9C P4)
 
 
 @pytest.mark.parametrize("role", ["member", "staff", "admin"])
