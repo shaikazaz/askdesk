@@ -1,7 +1,7 @@
 # AskDesk Status
 
 ## Current
-Prompt 9B (security and privacy, SPEC I1-I4): in progress.
+Prompt 9B (security and privacy, SPEC I1-I4): built and tested (2026-12-17); human checks pending (see the REPORT). Decisions D29-D36 pending owner approval (one table at the top of DECISIONS.md).
 - [x] 9B.0 Human checks of 9A and 8B recorded (below)
 - [x] 9B.1 Dev robustness: `restart: unless-stopped` for the dev api and worker (worker watchfiles already watches only /app/app); test_compose.py
 - [x] 9B.2 I2 headers: API security headers on every response (HSTS only in production), web CSP (vite preview enforce; Caddy snippet for Prompt 10, report-only first: D29), `POST /csp-report` (D30), no CORS (tested)
@@ -10,6 +10,9 @@ Prompt 9B (security and privacy, SPEC I1-I4): in progress.
 - [x] 9B.5 I4 privacy page (/privacy, linked from login/signup, menu, chat footer; review date left for the owner), chat warning for phone/email/roll-number questions (send anyway), phone/email masked in all logs; fix: tests no longer see the owner's real TOTP key
 - [x] 9B.6 I4 retention: daily 03:00 IST + hourly guest job (Celery Beat inside the one dev worker), `python -m app.retention --dry-run|--run`, audit `retention_run` (counts only); periods pending owner approval (D33, D34)
 - [x] 9B.7 I4 delete my data: `DELETE /me` + `DELETE /admin/users/{id}/data` (re-auth, last admin 409, email first, audit without email, staff content as "Deleted user"), web Security + Users screens (D35); scan fixes: Semgrep search.py bound parameter, accepted DS-0002 dev images + e2e DROP DATABASE (D36, SECURITY.md)
+- [x] 9B.8 Whole-project recheck (3 read-only agents): docs/SPEC-CHECK.md (A1-K2: 61 ok, A14 + K1 partial, J deferred; every retrieval path through the permission filter). Fixed: production refuses dev placeholders (JWT example, mail catcher, .local sender, localhost links), make_env generates the 2FA key; a route hidden from the schema now fails the role matrix; stale STATUS lines; pending decisions in one table
+- [x] Tests (local, 2026-12-17): API 2072 passed + 11 skipped (Docker; the 11 need the repo root and run in CI), ruff clean; web 150 unit passed + 2 skipped (Caddy snippet, runs in CI); new Playwright specs (csp, xss, privacy, delete-data) 18/18 on Chromium phone + PC; the full Chromium + WebKit matrix runs in CI
+- [ ] HUMAN 9B: the 🔔 list in the 9B REPORT (privacy page review date, delete-my-data check with a throwaway account, retention dry run, approve D29-D36 + retention periods, start Beat with `docker compose up -d worker`)
 
 ## Prompt 9A
 Prompt 9A (login security, SPEC A10-A15): done; human checks passed (2026-12-17). Decisions D20-D27 pending owner approval (D28 is a plain record).
@@ -178,6 +181,11 @@ Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Gro
 - Private GitHub repo created: https://github.com/shaikazaz/askdesk
 
 ## Known issues
+- SPEC A14: there is no "publish/unpublish many at once" endpoint, so nothing to guard (D21). SPEC K1: no automatic accessibility scan (axe); only role/label selectors and 44 px checks. Suggested: one @axe-core/playwright scan per main page (new dev dependency, owner's call).
+- The running dev worker was started before 9B.6: Celery Beat (retention schedule) starts only after `docker compose up -d worker` recreates it.
+- Dev Docker images run as root (Trivy DS-0002, accepted until Prompt 10): the production images must use a non-root user.
+- Tests import PyYAML and Pillow/pypdfium2, which arrive only through other packages (uvicorn[standard], pdfplumber); add them to the dev group if one of those ever drops them.
+- No README.md at the repo root yet (portfolio: owner's call). An empty, untracked folder `demo_docs;C` sits at the repo root (a mistyped command; safe to delete by hand). An empty file `apps/api/tests/test_zz_probe.py` was committed in Prompt 5 by mistake (delete it if you agree). `evals/public/.gitkeep` is unused.
 - Small local model (qwen2.5:3b) confuses the registration date with the class start ("sem starts 14 December 2026") and drops the Scopus option for the seed grant; Groq gets both right in the eval (pilot-201, pilot-043).
 - Fixed in 9B.1: the dev worker crashed with "Cannot allocate memory (os error 12)" inside watchfiles and stayed down for hours (no restart policy).
 - 2FA secrets are encrypted with TOTP_ENCRYPTION_KEY. Set the real key in .env BEFORE anyone sets up 2FA: secrets made with the dev key can't be read with a new key (that user gets an error at login; fix: `python -m app.reset_2fa`, then set up again). Never change the key later without resetting everyone's 2FA.

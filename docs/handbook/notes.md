@@ -955,3 +955,11 @@ v1 → final on Ollama: Q2 page fixed (citation moved), Q8 whole answer kept and
 **Tests:** `tests/test_delete_my_data.py` (11: every table checked, other users/workspaces untouched, no re-auth → 403, last admin → 409, can't log in, old refresh token refused, other device 401, audit without email, staff content kept, guests 403, admin flow, staff can't); role matrix + IDOR rows; Vitest `DeleteData.test.tsx` (4); Playwright `delete-data.spec.ts`.
 **Interview Q:** *Delete or anonymise?* Delete when nothing else needs the row; anonymise only when other records must keep pointing at it. Here SET NULL on staff content gives the same result as anonymising, with less code.
 **Interview Q:** *Why send the email before deleting?* After the delete we no longer know the address; queuing first is the only way to confirm to the right person.
+
+## P9B.8 Whole-project recheck
+**Feature:** a 25-minute audit by 3 read-only agents (SPEC coverage + permission filter + role matrix; production safety + database + API/web types; tests + docs + leftovers), written up in `docs/SPEC-CHECK.md`, with the small real bugs fixed.
+**Why:** after 9 prompts, gaps hide between features: things no single prompt owned.
+**How:** found and fixed (each with a test): production started with `.env.example` placeholders (JWT example, mail catcher SMTP, `.local` sender, localhost links) and `make_env.py` made no 2FA key → a Settings validator refuses them, make_env generates the key; FastAPI nests included routers, so a route hidden from the OpenAPI schema would escape the role matrix and the IDOR/CSRF tables → a test walks every real route. Listed, not fixed: no bulk publish (A14), no axe scan (K1), no README.
+**Files:** `app/core/config.py` (`_real_settings_in_production`, empty TOTP key = unset), `scripts/make_env.py`, `.env.example`, `tests/test_role_matrix.py` (`all_routes`), `docs/SPEC-CHECK.md`, `docs/DECISIONS.md` (pending table).
+**Interview Q:** *Why refuse placeholders at startup instead of failing later?* A server that starts but can't send emails looks healthy until a student can't verify their account; failing at deploy time is loud and immediate.
+**Interview Q:** *How do you keep an audit cheap?* Time-box it, split it by area, make the readers read-only, and fix only small real bugs on the spot; everything else becomes a listed known issue.
