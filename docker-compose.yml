@@ -96,9 +96,11 @@ services:
     environment: *api_env
     # watchfiles restarts the worker when Python files change (polling, see WATCHFILES_FORCE_POLLING).
     # It watches only /app/app (the last argument), not migrations, tests or data.
+    # --beat: Celery Beat (the retention schedule, SPEC I4) runs inside this one worker: no
+    # extra container on the 8 GB laptop (DECISIONS D34). Its schedule file lives in /tmp.
     command: >-
       watchfiles --filter python
-      "celery -A app.worker.celery_app worker --loglevel=INFO --concurrency=1"
+      "celery -A app.worker.celery_app worker --beat --schedule /tmp/celerybeat-schedule --loglevel=INFO --concurrency=1"
       app
     volumes:
       - ./apps/api:/app

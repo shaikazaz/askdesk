@@ -49,6 +49,7 @@ def test_spec_actions_are_all_allowed():  # A9 + F2
         "backup_codes_regenerated",
         "backup_code_used",
         "reauth",
+        "retention_run",  # SPEC I4
     }
 
 

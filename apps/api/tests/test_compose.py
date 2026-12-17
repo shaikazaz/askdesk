@@ -43,3 +43,12 @@ def test_worker_reloads_only_on_app_code() -> None:
     command = _services()["worker"]["command"]
     assert command.startswith("watchfiles --filter python")
     assert command.rstrip().endswith(" app")  # /app/app only: not migrations, tests, data
+
+
+def test_beat_runs_inside_the_one_dev_worker():
+    # SPEC I4 (DECISIONS D34): no extra container for Celery Beat; the e2e worker has none.
+    services = _services()
+    assert "worker --beat --schedule /tmp/celerybeat-schedule" in services["worker"]["command"]
+    assert "--concurrency=1" in services["worker"]["command"]
+    assert "--beat" not in services["worker-e2e"]["command"]
+    assert not any("beat" in name for name in services)

@@ -4,6 +4,7 @@ Start a worker with:  celery -A app.worker.celery_app worker --concurrency=1
 """
 
 from celery import Celery, signals
+from celery.schedules import crontab
 
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
@@ -12,7 +13,9 @@ from app.core.logging import configure_logging
 def make_celery(settings: Settings | None = None) -> Celery:
     settings = settings or get_settings()
     app = Celery(
-        "askdesk", broker=settings.REDIS_URL, include=["app.tasks.email", "app.tasks.ingest"]
+        "askdesk",
+        broker=settings.REDIS_URL,
+        include=["app.tasks.email", "app.tasks.ingest", "app.tasks.retention"],
     )
     app.conf.update(
         task_serializer="json",
@@ -26,6 +29,12 @@ def make_celery(settings: Settings | None = None) -> Celery:
         timezone="Asia/Kolkata",
         enable_utc=True,
         worker_hijack_root_logger=False,
+        # SPEC I4: retention jobs. Beat runs inside the single worker (`worker --beat`,
+        # DECISIONS D34); the times are Asia/Kolkata (the timezone above).
+        beat_schedule={
+            "retention-daily": {"task": "retention.daily", "schedule": crontab(hour=3, minute=0)},
+            "retention-guests": {"task": "retention.guests", "schedule": crontab(minute=15)},
+        },
     )
     return app
 

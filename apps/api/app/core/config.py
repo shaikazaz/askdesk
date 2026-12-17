@@ -208,6 +208,14 @@ class Settings(BaseSettings):
     OCR_PAGE_TIMEOUT_SECONDS: float = 60
     SENTRY_DSN: str = ""
 
+    # Retention (SPEC I4, Celery Beat). Periods pending owner approval (DECISIONS D33).
+    RETENTION_DAYS: int = Field(default=180, ge=1)  # questions, answers, feedback, escalations
+    AUDIT_RETENTION_DAYS: int = Field(default=365, ge=30)
+    GUEST_RETENTION_HOURS: int = Field(default=24, ge=1)  # after the demo session ended
+    SESSION_RETENTION_DAYS: int = Field(default=30, ge=1)  # ended device sessions
+    TOKEN_RETENTION_DAYS: int = Field(default=7, ge=1)  # used/expired email tokens
+    RETENTION_BATCH_SIZE: int = Field(default=1000, ge=1, le=10_000)
+
     @field_validator("LLM_PROVIDERS", "SEARCH_REWRITE_PROVIDERS", mode="before")
     @classmethod
     def _split_providers(cls, value: object) -> object:

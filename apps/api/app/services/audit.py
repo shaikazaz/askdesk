@@ -43,6 +43,8 @@ AUDIT_ACTIONS = (
     "backup_codes_regenerated",
     "backup_code_used",
     "reauth",
+    # Privacy (SPEC I4)
+    "retention_run",
 )
 
 

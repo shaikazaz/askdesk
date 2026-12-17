@@ -8,6 +8,7 @@ Prompt 9B (security and privacy, SPEC I1-I4): in progress.
 - [x] 9B.3 I1 attack tests: IDOR + CSRF tables from the route list (a new id route without a row fails), SQL injection, prompt injection, XSS (Vitest + Playwright); fix: NUL characters → 422 (were 500); answer links: http(s) + mailto only
 - [x] 9B.4 I3 security workflow (gitleaks, Bandit, pip-audit, npm audit, Semgrep, Trivy fs/config; image scan weekly), docs/SECURITY.md, CI: docs-only pushes skipped, E2E only on app/compose/Dockerfile/lock changes, actions pinned (D31, D32); local gitleaks: 2 test-only keys allowlisted
 - [x] 9B.5 I4 privacy page (/privacy, linked from login/signup, menu, chat footer; review date left for the owner), chat warning for phone/email/roll-number questions (send anyway), phone/email masked in all logs; fix: tests no longer see the owner's real TOTP key
+- [x] 9B.6 I4 retention: daily 03:00 IST + hourly guest job (Celery Beat inside the one dev worker), `python -m app.retention --dry-run|--run`, audit `retention_run` (counts only); periods pending owner approval (D33, D34)
 
 ## Prompt 9A
 Prompt 9A (login security, SPEC A10-A15): built and tested; human checks pending (see the REPORT). Decisions D20-D28 pending owner approval.
