@@ -7,8 +7,9 @@ Only deploy (Prompt 10), reliability (Prompt 11), fixes and docs from here.
 Release candidate: Prompts 9C-9F done (2026-12-17). Next: the owner's checks (the 🔔 list), then Prompt 10 (deploy).
 
 ## Release candidate (2026-12-17, after Prompt 9F)
-- Tests: API 2417 passed (local, Docker; the 21 local skips need the repo root and run in CI, where skips are refused); web 212 passed + 2 skipped (CI-only); Playwright in CI on phone 375x812 and desktop 1280x800, Chromium and WebKit, including 7 human-like journeys (`e2e/journeys.spec.ts`).
-- Acceptance: docs/ACCEPTANCE.md, 150 rows, every row names a real test (checked by script): 139 pass, 11 wait for the owner (8 deployment rows for Prompt 10, 3 real-phone checks).
+- Tests: API 2417 passed before the last fixes, 2437 in CI (local, Docker; the 21 local skips need the repo root and run in CI, where skips are refused); web 212 passed + 2 skipped (CI-only); Playwright in CI on phone 375x812 and desktop 1280x800, Chromium and WebKit, including 7 human-like journeys (`e2e/journeys.spec.ts`).
+- CI green (run 50122320592, commit 9d44c8b): API 2437 passed, 1 skipped (the private pilot set); web unit + build; Playwright 158 passed, 0 flaky, 6 skipped (API-level checks run once, in chromium-desktop); security workflow green on every push.
+- Acceptance: docs/ACCEPTANCE.md, 152 rows, every row names a real test (checked by script): 141 pass, 11 wait for the owner (8 deployment rows for Prompt 10, 3 real-phone checks).
 - Quality, local Ollama qwen2.5:3b (no Groq): demo set 109 rows: correct 59.6%, right page 59.1%; unanswerable 8/8 and canaries 4/4 (nothing leaked). Search alone: hit@5 100% (88 scored), MRR 0.954; pilot search hit@5 92.3%, MRR 0.784. Last Groq number (private pilot, gpt-oss-20b, answer-v4): 89.5% correct on 19 test rows.
 - Known limits: the small local model copies the prompt's worked example and often says NOT_FOUND with the right source (the number guard turns invented numbers into "not found"); the number guard can't see "attend 30" turned into "miss 30" (dev row 117, for the owner's Groq run); real-phone checks and deployment wait for Prompt 10.
 - Longevity: demo date fixed (17 Dec 2026), images pinned by digest, Dependabot weekly (no major versions), CI with browser tests weekly, a fresh-clone job, docs/MAINTENANCE.md.

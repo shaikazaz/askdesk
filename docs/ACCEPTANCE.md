@@ -40,7 +40,7 @@ Checked on 2026-12-17. The suites:
 | AC-013 | admin | [A7, A9] Opens Users, promotes a member to staff, confirms. | Role changes at once. An audit row is written. | `apps/api/tests/test_roles.py::test_admin_promotes_a_member_and_it_is_audited`<br>`apps/web/src/pages/AdminUsers.test.tsx::lists users and changes a role after confirming` | pass |
 | AC-014 | owner/operator | [A7] Adds a new endpoint without a role-matrix row. | The test suite fails until the row is added. Every role gets the expected status. | `apps/api/tests/test_role_matrix.py::test_every_endpoint_is_in_the_matrix`<br>`apps/api/tests/test_role_matrix.py::test_role_gets_expected_status` | pass |
 | AC-015 | admin | [A9] Opens the audit log after publish, replace, delete and role changes. | Every action listed, newest first, paged. A failed action leaves no row. | `apps/api/tests/test_audit.py::test_audit_log_is_newest_first_and_paged`<br>`apps/api/tests/test_audit.py::test_failed_action_writes_no_audit_row` | pass |
-| AC-016 | admin | [A7, A9, A10, A14, I4] Full admin journey: role change with re-auth, reset 2FA, delete a user, audit log. | Each step works and all three actions are in the audit log. | `apps/web/e2e/journeys.spec.ts::6. an admin changes a role with re-auth, resets 2FA, deletes a user, checks the audit log` | pass (CI pending) |
+| AC-016 | admin | [A7, A9, A10, A14, I4] Full admin journey: role change with re-auth, reset 2FA, delete a user, audit log. | Each step works and all three actions are in the audit log. | `apps/web/e2e/journeys.spec.ts::6. an admin changes a role with re-auth, resets 2FA, deletes a user, checks the audit log` | pass |
 
 ## Security
 
@@ -66,7 +66,7 @@ Checked on 2026-12-17. The suites:
 | AC-034 | attacker | [I2] Injects an inline script into a web page. | The CSP blocks it and the report is received. | `apps/web/e2e/csp.spec.ts::an injected inline script is blocked and reported (the watcher works)`<br>`apps/web/security-headers.test.ts::has the agreed directives and no unsafe sources` | pass |
 | AC-035 | owner/operator | [I3] Pushes code. | gitleaks, Bandit, pip-audit, npm audit, Semgrep and Trivy run; no rule silenced wholesale. | `apps/api/tests/test_ci_files.py::test_security_scans_run_weekly_by_hand_and_on_code_changes`<br>`apps/api/tests/test_ci_files.py::test_ignore_files_never_silence_a_whole_rule` | pass |
 | AC-036 | owner/operator | [I3, E1] Starts production with fake providers or dev placeholder secrets. | The app refuses to start. Secrets are never echoed. | `apps/api/tests/test_production_guard.py::test_app_refuses_to_start_in_production_with_fakes`<br>`apps/api/tests/test_production_guard.py::test_production_refuses_dev_placeholders` | pass |
-| AC-037 | attacker | [A3, A4, A13, I1, A10] Attacker journey: other ids, no CSRF, 4th device, XSS, two tabs, offline, 2FA lockout. | Every attack is refused or harmless; the real user stays logged in. | `apps/web/e2e/journeys.spec.ts::7. an attacker-ish visitor: other ids, no CSRF, a 4th device, XSS text, two tabs, offline, 2FA lockout` | pass (CI pending) |
+| AC-037 | attacker | [A3, A4, A13, I1, A10] Attacker journey: other ids, no CSRF, 4th device, XSS, two tabs, offline, 2FA lockout. | Every attack is refused or harmless; the real user stays logged in. | `apps/web/e2e/journeys.spec.ts::7. an attacker-ish visitor: other ids, no CSRF, a 4th device, XSS text, two tabs, offline, 2FA lockout` | pass |
 
 ## Documents
 
@@ -145,7 +145,7 @@ Checked on 2026-12-17. The suites:
 | AC-091 | owner/operator | [DEMO_TODAY] Asks a "tomorrow" question in the demo and in the college. | The demo uses its fixed date; the college uses the real date; /me sends the demo date. | `apps/api/tests/test_demo_only.py::test_the_demo_answers_with_its_own_date`<br>`apps/api/tests/test_demo_only.py::test_me_tells_the_web_app_the_demo_date` | pass |
 | AC-092 | guest (recruiter) | [staff tour] Opens the staff tour from the start page, no account. | Every staff screen with a caption; small pictures for phone and PC. | `apps/web/src/pages/StaffTour.test.tsx::opens without an account and shows every screen with a caption`<br>`apps/web/e2e/demo.spec.ts::the staff tour opens from the start page without an account` | pass |
 | AC-093 | owner/operator | [H1, 9E E5] Runs the demo seed twice; starts production next to a private workspace. | Every file published, v1 replaced, nothing added twice. Production refuses unless demo-only. | `apps/api/tests/test_seed_demo.py::test_seed_demo_publishes_every_file_and_replaces_v1`<br>`apps/api/tests/test_demo_only.py::test_production_refuses_to_start_next_to_a_private_workspace` | pass |
-| AC-094 | guest (recruiter) | [A8, K1, I4] Recruiter journey: every Try-these, a citation, the staff tour, privacy. | Everything works end to end on phone and desktop. | `apps/web/e2e/journeys.spec.ts::1. a recruiter tries the demo: every Try-these button, a citation, the staff tour, privacy` | pass (CI pending) |
+| AC-094 | guest (recruiter) | [A8, K1, I4] Recruiter journey: every Try-these, a citation, the staff tour, privacy. | Everything works end to end on phone and desktop. | `apps/web/e2e/journeys.spec.ts::1. a recruiter tries the demo: every Try-these button, a citation, the staff tour, privacy` | pass |
 
 ## Escalations and verified answers
 
@@ -165,7 +165,7 @@ Checked on 2026-12-17. The suites:
 | AC-106 | student | [F3] Asks "DBMS lab exam date?" when only "DBMS exam" is verified; or "tomorrow". | No verified answer: normal search. Relative-date questions never match. | `apps/api/tests/test_verified_matching.py::test_the_dbms_lab_exam_does_not_get_the_dbms_exam_answer`<br>`apps/api/tests/test_verified_matching.py::test_a_relative_date_question_never_gets_a_verified_answer` | pass |
 | AC-107 | admin | [F3] Turns verified matching off for the workspace. | Matching stops; audited. Staff don't see the switch. | `apps/api/tests/test_verified_matching.py::test_flags_list_set_and_audit`<br>`apps/web/src/pages/trust.test.tsx::staff don’t see the matching switch` | pass |
 | AC-108 | staff | [F4, B5] Publishes a new version of a source; unpublishes another. | Linked verified answers become needs_review and are not served until re-approved. | `apps/api/tests/test_needs_review.py::test_replacing_the_source_stops_the_answer_until_re_approval`<br>`apps/api/tests/test_needs_review.py::test_unpublishing_the_source_needs_new_sources` | pass |
-| AC-109 | staff | [F1-F4, B7, D8, G3] Staff journey: upload, personal data, applies to, escalation, verified answer, second approver, new version, glossary, CSV. | Every step works end to end. | `apps/web/e2e/journeys.spec.ts::4 + 5. staff: upload, personal data, applies to, escalation, verified answer, second approver, new version, glossary, CSV` | pass (CI pending) |
+| AC-109 | staff | [F1-F4, B7, D8, G3] Staff journey: upload, personal data, applies to, escalation, verified answer, second approver, new version, glossary, CSV. | Every step works end to end. | `apps/web/e2e/journeys.spec.ts::4 + 5. staff: upload, personal data, applies to, escalation, verified answer, second approver, new version, glossary, CSV` | pass |
 
 ## Feedback and insights
 
@@ -189,7 +189,7 @@ Checked on 2026-12-17. The suites:
 | AC-120 | owner/operator | [I4] Waits past 180 days; runs `python -m app.retention --dry-run`. | Old messages go daily at 03:00 IST; dry run counts only, deletes nothing. | `apps/api/tests/test_retention.py::test_messages_just_inside_stay_and_just_outside_go`<br>`apps/api/tests/test_retention.py::test_dry_run_counts_the_same_and_deletes_nothing` | pass |
 | AC-121 | student | [I4 delete my data, A14] Security page: Delete my data, types the word, re-auths. | Everything personal deleted; login refused afterwards. | `apps/api/tests/test_delete_my_data.py::test_delete_me_removes_everything_personal`<br>`apps/web/e2e/delete-data.spec.ts::a student deletes their data and can no longer log in` | pass |
 | AC-122 | admin | [I4, A9] Deletes a user's data from Users; tries it on themselves as last admin. | Asks first; audit keeps no email; staff content shows "Deleted user". Last admin refused. | `apps/api/tests/test_delete_my_data.py::test_admin_deletes_a_users_data`<br>`apps/web/src/pages/DeleteData.test.tsx::shows the server refusal (last admin) and stays on the page` | pass |
-| AC-123 | student | [9E E1, F1, G1, A12, I4] ECE student journey: sign-up, two taps, questions, coordinator, badge, devices, delete my data. | Every step works; the login is refused at the end. | `apps/web/e2e/journeys.spec.ts::2. an ECE 2nd-year student, from sign-up to deleting their data` | pass (CI pending) |
+| AC-123 | student | [9E E1, F1, G1, A12, I4] ECE student journey: sign-up, two taps, questions, coordinator, badge, devices, delete my data. | Every step works; the login is refused at the end. | `apps/web/e2e/journeys.spec.ts::2. an ECE 2nd-year student, from sign-up to deleting their data` | pass |
 
 ## Limits and failures
 
@@ -233,4 +233,4 @@ Checked on 2026-12-17. The suites:
 | AC-149 | owner/operator | [K1 longevity] Checks images, actions and updates. | Every image and action is pinned; Dependabot watches every kind of dependency. | `apps/api/tests/test_ci_files.py::test_every_image_is_pinned`<br>`apps/api/tests/test_ci_files.py::test_dependabot_watches_every_kind_of_dependency` | pass |
 | AC-150 | owner/operator | [H1, I3] Runs `git status` before a push. | Nothing from private/ is tracked; README and MIT licence exist. | `apps/api/tests/test_repo_hygiene.py::test_nothing_from_private_is_tracked`<br>`apps/api/tests/test_repo_hygiene.py::test_readme_and_licence` | pass |
 
-Totals: 152 rows. pass: 141 (136 pass + 5 "pass (CI pending)"). 🔔: 11 (3 "pass (local); server: 🔔 Prompt 10", 5 "🔔 owner: Prompt 10 (hosting)", 3 "🔔 owner: phone check"). "🔔 no test": 0. Rows with test "none": 5 (all J1, J4, J5 server items).
+Totals: 152 rows. pass: 141 (journeys green in CI run 50122320592). 🔔: 11 (3 "pass (local); server: 🔔 Prompt 10", 5 "🔔 owner: Prompt 10 (hosting)", 3 "🔔 owner: phone check"). "🔔 no test": 0. Rows with test "none": 5 (all J1, J4, J5 server items).
