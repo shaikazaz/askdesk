@@ -71,9 +71,11 @@ async def two_factor_status(current: AccountDep, session: SessionDep) -> TwoFact
 
 
 @router.post("/2fa/setup", response_model=SetupOut)
-async def start_setup(current: AccountDep, session: SessionDep, settings: SettingsDep) -> SetupOut:
-    """A new secret to scan. Nothing changes until /2fa/enable gets a matching code; asking
-    again replaces the pending secret."""
+async def start_setup(
+    current: AccountDep, _fresh: ReauthDep, session: SessionDep, settings: SettingsDep
+) -> SetupOut:
+    """A new secret to scan (re-auth: 9C2 AC1). Nothing changes until /2fa/enable gets a
+    matching code; asking again replaces the pending secret."""
     user = current.user
     if twofactor.is_enabled(user):
         raise AppError(409, "two_factor_on", "Two-factor authentication is already on.")
@@ -89,11 +91,13 @@ async def enable(
     body: CodeIn,
     request: Request,
     current: AccountDep,
+    _fresh: ReauthDep,
     session: SessionDep,
     settings: SettingsDep,
     redis: RedisDep,
 ) -> BackupCodesOut:
-    """Turn 2FA on with the first code from the app; returns the 10 backup codes once."""
+    """Turn 2FA on with the first code from the app (re-auth); returns the 10 backup codes
+    once."""
     await _limit(redis, settings, request, "2fa_setup", current.user.id)
     user = await twofactor.lock_user(session, current.user)
     if twofactor.is_enabled(user):
@@ -109,8 +113,8 @@ async def enable(
     user.totp_enabled_at = utcnow()
     user.totp_last_step = step  # this code can't be used again at login
     codes = await twofactor.replace_backup_codes(session, user)
-    if current.device is not None:
-        current.device.reauth_at = utcnow()  # password at login + this code just now
+    # 9C2 AC1: enabling 2FA does NOT count as re-auth: on a session left open on a lab PC,
+    # someone could add THEIR phone and then delete the account without the password.
     audit.record(
         session,
         workspace_id=current.workspace_id,

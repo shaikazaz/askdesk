@@ -76,6 +76,9 @@ PROD = {
     # 9C Q10: a developer's .env may hold bigger caps (environment variables win over
     # _env_file=None); production needs the free-budget caps.
     "COOKIE_SECURE": "true",
+    # 9C2 QA9: a login needs STARTTLS; a provider in the list needs its key (test data)
+    "SMTP_STARTTLS": "true",
+    "GROQ_API_KEY": "test-only-groq-key-not-real",
     "DAILY_REQUEST_CAP": "35",
     "LLM_GLOBAL_DAILY_CAP": "80",
     "DEMO_DAILY_CAP": "10",
@@ -585,3 +588,32 @@ async def test_reauth_on_one_device_does_not_unlock_another(
     )
     response = await other.delete(f"/documents/{doc.id}", headers=csrf(other))
     assert response.status_code == 403 and response.json()["error"]["code"] == "reauth_required"
+
+
+async def test_turning_2fa_on_needs_reauth_and_does_not_grant_it(
+    db_client, db_session, settings, ws
+):
+    # 9C2 AC1: on a session left open (re-auth expired), someone could add THEIR phone, get
+    # "fresh" re-auth from the code and then DELETE /me without the password.
+    member = await make_active_user(db_session, ws, two_factor=False)
+    await log_in(db_client, db_session, settings, member)
+    device = (await db_session.execute(select(UserSession))).scalars().one()
+    device.reauth_at = utcnow() - dt.timedelta(minutes=30)
+    await db_session.flush()
+    for path in ("/me/2fa/setup", "/me/2fa/enable"):
+        body = {"code": "123456"} if path.endswith("enable") else None
+        stale = await db_client.post(path, json=body, headers=csrf(db_client))
+        assert stale.status_code == 403 and stale.json()["error"]["code"] == "reauth_required"
+
+    await db_client.post("/me/reauth", json={"password": PASSWORD}, headers=csrf(db_client))
+    setup = (await db_client.post("/me/2fa/setup", headers=csrf(db_client))).json()
+    import pyotp
+
+    code = pyotp.TOTP(setup["secret"]).now()
+    device.reauth_at = utcnow() - dt.timedelta(minutes=4)  # still fresh, but old
+    await db_session.flush()
+    assert (
+        await db_client.post("/me/2fa/enable", json={"code": code}, headers=csrf(db_client))
+    ).status_code == 200
+    await db_session.refresh(device)
+    assert utcnow() - device.reauth_at > dt.timedelta(minutes=3)  # not renewed by enabling

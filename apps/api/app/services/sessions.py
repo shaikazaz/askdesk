@@ -131,7 +131,18 @@ async def start_session(
     ended: list[EndedDevice] = []
     if not user.is_guest:
         # One login at a time per user: two parallel logins can't both see room for one more.
-        await session.execute(select(User.id).where(User.id == user.id).with_for_update())
+        # 9C2 AC2: lock and RE-READ the whole row. If a password reset (or "log out
+        # everywhere") committed after the caller checked the password, the login is refused:
+        # it was made with the old password and would otherwise survive the reset.
+        checked = (user.password_hash, user.session_version)
+        await session.execute(
+            select(User)
+            .where(User.id == user.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if (user.password_hash, user.session_version) != checked:
+            raise LoginRaced
         if device_hash:
             seen = await session.scalar(
                 select(
@@ -190,6 +201,10 @@ async def start_session(
         new_device=new_device,
         ended=tuple(ended),
     )
+
+
+class LoginRaced(Exception):
+    """The password or the session version changed while this login was being checked."""
 
 
 class RefreshRejected(Exception):

@@ -53,6 +53,15 @@ def test_e2e_runs_only_when_the_app_changes():
     filters = step["with"]["filters"]
     for path in ("apps/**", "docker-compose.yml", "**/package-lock.json", "**/uv.lock"):
         assert path in filters
+    for path in ("demo_docs/**", ".env.example", "infra/certs/**"):  # 9C2 QA1
+        assert path in filters
+
+
+def test_runs_on_main_are_never_cancelled():
+    # 9C2 QA1: a cancelled main run left its commits without E2E (the filter compares a push
+    # only with the push before it)
+    cancel = str(_load("ci.yml")["concurrency"]["cancel-in-progress"])
+    assert "pull_request" in cancel and cancel != "True"
 
 
 def test_security_scans_run_weekly_by_hand_and_on_code_changes():

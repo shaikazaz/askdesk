@@ -52,3 +52,20 @@ def test_empty_llm_providers_is_rejected():
 def test_invalid_env_name_is_rejected():
     with pytest.raises(ValidationError):
         make(ENV="staging")
+
+
+def test_env_is_required(monkeypatch):
+    # 9C2 QA2: no silent "development" (production checks off, /docs open)
+    import pytest
+    from pydantic import ValidationError
+
+    from app.core.config import Settings
+
+    monkeypatch.delenv("ENV", raising=False)
+    with pytest.raises(ValidationError, match="ENV"):
+        Settings(
+            _env_file=None,
+            DATABASE_URL="postgresql+asyncpg://u:p@h/d",
+            REDIS_URL="redis://r",
+            JWT_SECRET="x" * 40,
+        )  # type: ignore[call-arg]

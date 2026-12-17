@@ -33,6 +33,9 @@ REAL = {
     # 9C Q10: a developer's .env (environment variables win over _env_file=None) may hold
     # bigger caps or COOKIE_SECURE=false; production needs these.
     "COOKIE_SECURE": "true",
+    # 9C2 QA9: a login needs STARTTLS; a provider in the list needs its key (test data)
+    "SMTP_STARTTLS": "true",
+    "GROQ_API_KEY": "test-only-groq-key-not-real",
     "DAILY_REQUEST_CAP": "35",
     "LLM_GLOBAL_DAILY_CAP": "80",
     "DEMO_DAILY_CAP": "10",
@@ -89,8 +92,10 @@ def test_test_env_builds_fakes(settings):
 
 
 def test_real_provider_without_its_key_gives_a_clear_error():
+    # 9C2 QA9: production now refuses this at startup; the factory still says it clearly
+    # for settings that skipped validation.
     with pytest.raises(ProviderNotAvailableError, match="GROQ_API_KEY"):
-        get_llm_clients(prod())
+        get_llm_clients(unchecked_prod(GROQ_API_KEY=None))
 
 
 def test_production_builds_real_llm_clients():
@@ -127,6 +132,11 @@ def test_production_starts_with_real_settings():
         ({"DAILY_REQUEST_CAP": "500"}, "DAILY_REQUEST_CAP"),
         ({"LLM_GLOBAL_DAILY_CAP": "1000"}, "LLM_GLOBAL_DAILY_CAP"),
         ({"DEMO_DAILY_CAP": "200"}, "DEMO_DAILY_CAP"),
+        # 9C2 QA9
+        ({"SMTP_STARTTLS": "false"}, "SMTP_STARTTLS"),
+        ({"DATABASE_URL": "postgresql+asyncpg://askdesk:changeme@db:5432/askdesk"}, "DATABASE_URL"),
+        ({"GROQ_API_KEY": "your-groq-api-key"}, "GROQ_API_KEY"),
+        ({"GROQ_API_KEY": ""}, "GROQ_API_KEY"),
     ],
 )
 def test_production_refuses_dev_placeholders(override, why):

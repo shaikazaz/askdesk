@@ -11,6 +11,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from sqlalchemy.engine import make_url
 
 # apps/api/app/core/config.py -> parents[4] is the repo root. Inside Docker the code sits at
 # /app/app/core, so there is no repo root; env vars come from docker compose instead.
@@ -27,6 +28,8 @@ KNOWN_LLM_PROVIDERS = {"ollama", "groq", "gemini", FAKE}
 PAID_LLM_PROVIDERS = frozenset({"claude"})
 # Groq's free tier: 100 requests a day per model; keep a margin for retries and evals.
 SAFE_FREE_DAILY_LLM_CALLS = 90
+# 9C2 QA9: the .env.example database password and other obvious ones
+WEAK_DB_PASSWORDS = frozenset({"changeme", "change-me", "askdesk", "password", "postgres", ""})
 
 
 class Settings(BaseSettings):
@@ -38,7 +41,9 @@ class Settings(BaseSettings):
         hide_input_in_errors=True,  # a bad JWT_SECRET must never be echoed in an error
     )
 
-    ENV: Literal["development", "test", "production"] = "development"
+    # 9C2 QA2: required, no default. A server .env without ENV used to mean "development":
+    # every production safety check off and /docs open. Now it refuses to start.
+    ENV: Literal["development", "test", "production"]
     LOG_LEVEL: str = "INFO"
 
     # Required: no defaults.
@@ -323,6 +328,17 @@ class Settings(BaseSettings):
                 problems.append("EMAIL_FROM is the dev sender address")
         if any(h in self.APP_BASE_URL.lower() for h in ("localhost", "127.0.0.1")):
             problems.append("APP_BASE_URL points to this computer (email links would break)")
+        # 9C2 QA9
+        if self.EMAIL_PROVIDER == "smtp" and self.SMTP_USER and not self.SMTP_STARTTLS:
+            problems.append("SMTP_STARTTLS=false with a login (the password would go unencrypted)")
+        db_password = make_url(self.DATABASE_URL).password or ""
+        if db_password.lower() in WEAK_DB_PASSWORDS:
+            problems.append("DATABASE_URL uses the example database password")
+        for name, provider in (("GROQ_API_KEY", "groq"), ("GEMINI_API_KEY", "gemini")):
+            secret = getattr(self, name)
+            value = secret.get_secret_value() if secret is not None else ""
+            if provider in self.LLM_PROVIDERS and (not value or value.startswith("your-")):
+                problems.append(f"{name} is empty or the .env.example placeholder")
         # 9C Q10
         if not self.COOKIE_SECURE:
             problems.append("COOKIE_SECURE=false (session cookies would travel without HTTPS)")

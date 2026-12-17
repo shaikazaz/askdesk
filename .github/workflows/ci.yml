@@ -16,7 +16,10 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # 9C2 QA1: only pull-request runs are cancelled by a newer push. On main every push runs to
+  # the end: the E2E path filter compares a push with the one before it, so a cancelled run's
+  # changes would otherwise never get the browser tests.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   api:
@@ -68,6 +71,11 @@ jobs:
               - "**/package-lock.json"
               - "**/uv.lock"
               - ".github/workflows/ci.yml"
+              # 9C2 QA1: the e2e stack also reads these
+              - "demo_docs/**"
+              - ".env.example"
+              - "infra/certs/**"
+              - "tests/**"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.6"

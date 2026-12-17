@@ -86,6 +86,13 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    # 9C2 QA10: healthy = migrated and serving; the worker waits for it (no old schema)
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
     mem_limit: 512m
 
   worker:
@@ -109,7 +116,7 @@ services:
       - "host.docker.internal:host-gateway"
     depends_on:
       api:
-        condition: service_started  # the api container runs the migrations first
+        condition: service_healthy  # 9C2 QA10: the api ran the migrations and serves
       redis:
         condition: service_healthy
     mem_limit: 512m

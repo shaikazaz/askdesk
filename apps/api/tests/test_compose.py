@@ -52,3 +52,10 @@ def test_beat_runs_inside_the_one_dev_worker():
     assert "--concurrency=1" in services["worker"]["command"]
     assert "--beat" not in services["worker-e2e"]["command"]
     assert not any("beat" in name for name in services)
+
+
+def test_the_dev_worker_waits_for_a_migrated_api() -> None:
+    # 9C2 QA10: "service_started" let the worker run against the old schema
+    services = _services()
+    assert services["worker"]["depends_on"]["api"]["condition"] == "service_healthy"
+    assert "/health" in " ".join(services["api"]["healthcheck"]["test"])

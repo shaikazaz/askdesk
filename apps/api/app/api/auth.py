@@ -46,6 +46,7 @@ from app.services.accounts import (
 )
 from app.services.sessions import (
     REFRESH_COOKIE,
+    LoginRaced,
     RefreshRejected,
     clear_session_cookies,
     end_all_sessions,
@@ -393,6 +394,9 @@ async def verify_two_factor(
     ws_key, email = str(ws.id), user.email
     await ratelimit.ensure_not_locked(redis, ws_key, email, ip)
     user = await twofactor.lock_user(session, user)
+    if user.session_version != claims.session_version:  # 9C2 AC2: a reset won the race
+        await session.rollback()
+        raise AppError(401, "two_factor_expired", PENDING_EXPIRED)
     method = await twofactor.check_second_factor(session, settings, user, body.code)
     if method is None:
         await session.rollback()  # expires `user`: use the email read above
@@ -433,14 +437,18 @@ async def finish_login(
     """Start the session once every check passed (password, and the 2FA code if on):
     device cookie, session cookies, and the new-login email (SPEC A11, A13)."""
     device_id = ensure_device_id(request, response, settings)
+    try:
+        issued = await start_session(
+            session,
+            settings,
+            user,
+            device_id=device_id,
+            user_agent=request.headers.get("user-agent"),
+        )
+    except LoginRaced:  # 9C2 AC2: the password was reset in the meantime
+        await session.rollback()
+        raise AppError(401, "invalid_credentials", BAD_LOGIN) from None
     user.last_login_at = utcnow()
-    issued = await start_session(
-        session,
-        settings,
-        user,
-        device_id=device_id,
-        user_agent=request.headers.get("user-agent"),
-    )
     await session.commit()
     set_session_cookies(response, settings, issued)
     if issued.new_device or issued.ended:

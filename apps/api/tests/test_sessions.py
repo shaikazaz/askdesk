@@ -274,3 +274,28 @@ async def test_old_access_token_dies_when_session_version_changes(db_client, db_
     user.session_version += 1
     await db_session.flush()
     assert (await db_client.get("/me")).status_code == 401
+
+
+async def test_a_login_that_races_a_password_reset_is_refused(db_session, settings):
+    # 9C2 AC2: the login checked the OLD password; a reset committed before the session row
+    # was made. Without the re-read the new session would survive the reset.
+    import pytest
+    from sqlalchemy import update
+
+    from app.models import User
+    from app.services.sessions import LoginRaced, start_session
+    from tests.auth_helpers import make_active_user
+    from tests.factories import make_workspace
+
+    ws = await make_workspace(db_session)
+    user = await make_active_user(db_session, ws)
+    await db_session.execute(  # another request's reset (the ORM object doesn't see it)
+        update(User)
+        .where(User.id == user.id)
+        .values(password_hash="$argon2id$new", session_version=User.session_version + 1)
+        .execution_options(synchronize_session=False)
+    )
+    with pytest.raises(LoginRaced):
+        await start_session(db_session, settings, user)
+    fresh = await make_active_user(db_session, ws)
+    assert (await start_session(db_session, settings, fresh)).session_id  # normal login works
