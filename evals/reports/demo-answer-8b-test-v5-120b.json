@@ -2,7 +2,7 @@
  "set": "demo",
  "mode": "answer",
  "label": "8b-test-v5-120b",
- "created": "2026-12-17T00:43:31+00:00",
+ "created": "2026-12-17T01:18:16+00:00",
  "options": {
   "ANSWER_PROMPT_VERSION": "answer-v5",
   "LLM_PROVIDERS": "groq",
@@ -54,15 +54,25 @@
    "llm_calls": 3,
    "tokens": 5803
   },
+  "abbreviation": {
+   "rows": 2,
+   "correct": 100.0,
+   "right_page": 100.0,
+   "not_found": 0,
+   "clarify": 0,
+   "lang_ok": "-",
+   "llm_calls": 2,
+   "tokens": 3421
+  },
   "ALL": {
-   "rows": 12,
-   "correct": 91.7,
-   "right_page": 91.7,
+   "rows": 14,
+   "correct": 92.9,
+   "right_page": 92.9,
    "not_found": 0,
    "clarify": 0,
    "lang_ok": "3/3",
-   "llm_calls": 12,
-   "tokens": 22450
+   "llm_calls": 14,
+   "tokens": 25871
   }
  },
  "records": [
@@ -556,6 +566,80 @@
      "title": "Library Rules",
      "page": 1,
      "text": "Students can borrow up to 4 books at a time for 14 days. A book can be renewed once\nfor another 14 days if nobody has reserved it. Reference books, journals and question\npaper collections cannot be taken out of the library."
+    }
+   ],
+   "checks": {
+    "dropped_uncited": 0,
+    "dropped_ungrounded": 0,
+    "moved_citations": 0,
+    "date_warnings": 0
+   }
+  },
+  {
+   "id": "dev-034",
+   "category": "abbreviation",
+   "question": "supply exam fee?",
+   "answer_type": "answer",
+   "correct": true,
+   "right_page": true,
+   "lang_ok": null,
+   "content": "The supplementary (supply) exam fee is Rs. 750 per course, payable before hall tickets are issued [S1].",
+   "citations": [
+    {
+     "marker": "S1",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 2
+    }
+   ],
+   "latency_ms": 1541,
+   "model": "openai/gpt-oss-120b",
+   "llm_called": true,
+   "tokens": 1725,
+   "prompt_version": "answer-v5",
+   "split": "test",
+   "sources": [
+    {
+     "marker": "S1",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 2,
+     "text": "Students who fail a course can write the supplementary exam in the next exam window. The fee is Rs. 750 per course, paid before the hall tickets are issued."
+    }
+   ],
+   "checks": {
+    "dropped_uncited": 0,
+    "dropped_ungrounded": 0,
+    "moved_citations": 0,
+    "date_warnings": 0
+   }
+  },
+  {
+   "id": "dev-035",
+   "category": "abbreviation",
+   "question": "reval fee per course",
+   "answer_type": "answer",
+   "correct": true,
+   "right_page": true,
+   "lang_ok": null,
+   "content": "Rs. 300 per course for revaluation [S1].",
+   "citations": [
+    {
+     "marker": "S1",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 2
+    }
+   ],
+   "latency_ms": 1622,
+   "model": "openai/gpt-oss-120b",
+   "llm_called": true,
+   "tokens": 1696,
+   "prompt_version": "answer-v5",
+   "split": "test",
+   "sources": [
+    {
+     "marker": "S1",
+     "title": "Examination Rules 2026 (Revised)",
+     "page": 2,
+     "text": "Students can apply for revaluation within 10 days of the results. The fee is Rs. 300\nper course. The higher of the two marks is kept."
     }
    ],
    "checks": {
