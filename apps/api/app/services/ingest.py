@@ -36,6 +36,10 @@ log = get_logger("app.services.ingest")
 TIMEOUT_REASON = "Processing took longer than 5 minutes. Try a smaller file, then Reprocess."
 FILE_MISSING_REASON = "The stored file is missing. Delete this document and upload it again."
 INTERNAL_REASON = "Something went wrong while processing. Press Reprocess to try again."
+CRASHED_REASON = (
+    "Processing stopped twice (the file may be too large or damaged). "
+    "Try a smaller or re-saved file, then Reprocess."
+)
 TOO_LITTLE_TEXT = (
     "Too little text was found: every page has fewer than 12 real words (a logo or a blank scan)."
 )

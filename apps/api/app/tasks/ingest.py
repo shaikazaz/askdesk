@@ -60,6 +60,28 @@ async def run_mark_failed(document_id: uuid.UUID, reason: str) -> bool:
     return await _with_session(lambda session: ingest.mark_failed(session, document_id, reason))
 
 
+MAX_DELIVERIES = 2  # starts of the same attempt (the first + one re-queue after a crash)
+
+
+def too_many_deliveries(task_id: str, attempt: int) -> bool:
+    """Count this start of the job in Redis (kept a day); True past MAX_DELIVERIES. Keyed by
+    the Celery task id (the same for a re-queued message; a new Reprocess is a new task)."""
+    import redis
+
+    client = redis.Redis.from_url(get_settings().REDIS_URL)
+    try:
+        key = f"ingest:deliveries:{task_id}:{attempt}"
+        with client.pipeline() as pipe:
+            pipe.incr(key)
+            pipe.expire(key, 86400)
+            count, _ = pipe.execute()
+        return int(count) > MAX_DELIVERIES
+    except redis.RedisError:
+        return False  # never block ingestion because the counter is down
+    finally:
+        client.close()
+
+
 @celery_app.task(
     bind=True,
     name="documents.ingest",
@@ -69,6 +91,12 @@ async def run_mark_failed(document_id: uuid.UUID, reason: str) -> bool:
 )
 def ingest_document_task(self, document_id: str) -> str:
     doc_id = uuid.UUID(document_id)
+    if too_many_deliveries(self.request.id or document_id, self.request.retries):
+        # 9C Q7: acks_late re-queues a job whose worker died; a file that kills the worker
+        # (out of memory) would loop forever. The third start of the same attempt gives up.
+        log.error("ingest_crashed_the_worker_twice", document_id=document_id)
+        asyncio.run(run_mark_failed(doc_id, ingest.CRASHED_REASON))
+        return "failed"
     try:
         return asyncio.run(run_ingest(doc_id))
     except SoftTimeLimitExceeded:

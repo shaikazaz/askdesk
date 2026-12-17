@@ -22,6 +22,11 @@ FAKE = "fake"
 # app refuses to start with it when ENV=production (SPEC A10).
 DEV_TOTP_ENCRYPTION_KEY = base64.urlsafe_b64encode(b"askdesk-dev-only-totp-key-32byte").decode()
 KNOWN_LLM_PROVIDERS = {"ollama", "groq", "gemini", FAKE}
+# 9C Q10: providers that are billed per use, not a free daily quota (none is built yet;
+# Claude can be added later through config).
+PAID_LLM_PROVIDERS = frozenset({"claude"})
+# Groq's free tier: 100 requests a day per model; keep a margin for retries and evals.
+SAFE_FREE_DAILY_LLM_CALLS = 90
 
 
 class Settings(BaseSettings):
@@ -310,6 +315,18 @@ class Settings(BaseSettings):
                 problems.append("EMAIL_FROM is the dev sender address")
         if any(h in self.APP_BASE_URL.lower() for h in ("localhost", "127.0.0.1")):
             problems.append("APP_BASE_URL points to this computer (email links would break)")
+        # 9C Q10
+        if not self.COOKIE_SECURE:
+            problems.append("COOKIE_SECURE=false (session cookies would travel without HTTPS)")
+        if not self.APP_BASE_URL.lower().startswith("https://"):
+            problems.append("APP_BASE_URL is not https:// (links and cookies need HTTPS)")
+        if not set(self.LLM_PROVIDERS) & PAID_LLM_PROVIDERS:
+            for name in ("DAILY_REQUEST_CAP", "LLM_GLOBAL_DAILY_CAP", "DEMO_DAILY_CAP"):
+                if getattr(self, name) > SAFE_FREE_DAILY_LLM_CALLS:
+                    problems.append(
+                        f"{name} is above the free Groq budget ({SAFE_FREE_DAILY_LLM_CALLS} calls"
+                        " a day); add a paid provider to LLM_PROVIDERS first"
+                    )
         if problems:
             raise ValueError("not allowed when ENV=production: " + "; ".join(problems))
         return self

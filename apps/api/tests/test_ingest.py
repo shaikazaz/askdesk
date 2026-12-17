@@ -335,6 +335,21 @@ def test_unexpected_error_marks_failed_without_retrying(task_calls):
     assert task_calls["failed"] == [ingest_service.INTERNAL_REASON]
 
 
+def test_a_job_that_keeps_crashing_the_worker_is_failed_on_its_third_start(task_calls, redis):
+    # 9C Q7: acks_late re-queues the job when the worker dies (out of memory); the same
+    # message (same task id) starting a third time means it crashed the worker twice.
+    task_id = str(uuid.uuid4())
+    for _ in range(2):  # the first start + one re-queue after a crash
+        assert ingest_task.ingest_document_task.apply(args=(DOC_ID,), task_id=task_id).get()
+    assert task_calls["failed"] == []
+    third = ingest_task.ingest_document_task.apply(args=(DOC_ID,), task_id=task_id).get()
+    assert third == "failed"
+    assert task_calls["failed"] == [ingest_service.CRASHED_REASON]
+    assert task_calls["ingest"] == 2  # the file was not parsed a third time
+    # Reprocess sends a NEW task: it starts fresh.
+    assert ingest_task.ingest_document_task.apply(args=(DOC_ID,)).get() == "draft"
+
+
 def test_backoff_grows_and_is_capped():
     waits = [ingest_task.backoff_seconds(n) for n in range(8)]
     assert 10 <= waits[0] <= 15 and 20 <= waits[1] <= 25 and 40 <= waits[2] <= 45

@@ -30,6 +30,12 @@ REAL = {
     "SMTP_PASSWORD": "test-only-smtp-password",
     "EMAIL_FROM": "AskDesk <sender@example.org>",
     "APP_BASE_URL": "https://askdesk.example.org",
+    # 9C Q10: a developer's .env (environment variables win over _env_file=None) may hold
+    # bigger caps or COOKIE_SECURE=false; production needs these.
+    "COOKIE_SECURE": "true",
+    "DAILY_REQUEST_CAP": "35",
+    "LLM_GLOBAL_DAILY_CAP": "80",
+    "DEMO_DAILY_CAP": "10",
 }
 
 
@@ -115,6 +121,12 @@ def test_production_starts_with_real_settings():
         ({"SMTP_USER": ""}, "SMTP_USER"),
         ({"EMAIL_FROM": "AskDesk <no-reply@askdesk.local>"}, "EMAIL_FROM"),
         ({"APP_BASE_URL": "http://localhost:5173"}, "APP_BASE_URL"),
+        # 9C Q10
+        ({"COOKIE_SECURE": "false"}, "COOKIE_SECURE"),
+        ({"APP_BASE_URL": "http://askdesk.example.org"}, "APP_BASE_URL"),
+        ({"DAILY_REQUEST_CAP": "500"}, "DAILY_REQUEST_CAP"),
+        ({"LLM_GLOBAL_DAILY_CAP": "1000"}, "LLM_GLOBAL_DAILY_CAP"),
+        ({"DEMO_DAILY_CAP": "200"}, "DEMO_DAILY_CAP"),
     ],
 )
 def test_production_refuses_dev_placeholders(override, why):
@@ -127,3 +139,10 @@ def test_production_refuses_dev_placeholders(override, why):
 def test_development_keeps_the_dev_defaults():
     dev = Settings(_env_file=None, **{**REAL, "ENV": "development", "SMTP_HOST": "localhost"})  # type: ignore[arg-type]
     assert dev.SMTP_HOST == "localhost"
+
+
+def test_the_free_budget_caps_are_accepted_in_production():
+    # 9C Q10: the defaults fit the free Groq budget
+    s = prod()
+    assert (s.DAILY_REQUEST_CAP, s.LLM_GLOBAL_DAILY_CAP, s.DEMO_DAILY_CAP) == (35, 80, 10)
+    assert prod(DAILY_REQUEST_CAP="90").DAILY_REQUEST_CAP == 90

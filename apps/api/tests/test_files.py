@@ -73,6 +73,20 @@ def test_a_zip_bomb_is_refused_before_unpacking():
     assert detect_kind(buf.getvalue()) is None
 
 
+def _docx_unpacking_to(size: int) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", "<x/>")
+        z.writestr("word/document.xml", b"<x/>" + b" " * size)
+    return buf.getvalue()
+
+
+def test_a_docx_that_unpacks_to_more_than_30_mb_is_refused():
+    # 9C Q7: 200 MB of XML could crash the 512 MB worker again and again
+    assert detect_kind(_docx_unpacking_to(31 * MB)) is None
+    assert detect_kind(_docx_unpacking_to(29 * MB)) == "docx"
+
+
 def test_name_must_match_the_content():
     error = rejected(PDF, "handbook.docx")
     assert (error.status_code, error.code) == (415, "file_type_mismatch")

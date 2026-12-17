@@ -18,8 +18,9 @@ DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.docu
 KIND_MIME = {"pdf": PDF_MIME, "docx": DOCX_MIME}
 MIME_KIND = {v: k for k, v in KIND_MIME.items()}
 
-# Zip bomb guard for DOCX: a real document unpacks to far less than this.
-_MAX_DOCX_UNPACKED = 200 * 1024 * 1024
+# Zip bomb guard for DOCX: a real document unpacks to far less than this. 30 MB (was 200,
+# 9C Q7): python-docx holds the whole XML tree in memory, and the worker has 512 MB.
+_MAX_DOCX_UNPACKED = 30 * 1024 * 1024
 _MAX_DOCX_ENTRIES = 5000
 _PAGES = re.compile(rb"<Pages>(\d+)</Pages>")
 
