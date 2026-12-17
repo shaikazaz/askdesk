@@ -60,6 +60,7 @@ test('20 questions at once: every one answered, and the daily count is exact', a
   await api.dispose()
 })
 
+// 12+ words: a page with fewer real words is skipped (CHUNK_MIN_WORDS), so the PDF would fail
 test('5 publishes and 5 unpublishes at once: no server error, one winner for a double publish', async () => {
   test.setTimeout(180_000)
   const { api, csrf } = await session(STAFF_EMAIL)
@@ -69,7 +70,7 @@ test('5 publishes and 5 unpublishes at once: no server error, one winner for a d
     const r = await api.post('/api/documents', {
       headers: await csrf(),
       multipart: {
-        file: { name: `smoke-${word}-${i}.pdf`, mimeType: 'application/pdf', buffer: makePdf([`Smoke ${word} rule ${i}.`, `The ${word} office opens at ${8 + i} AM.`]) },
+        file: { name: `smoke-${word}-${i}.pdf`, mimeType: 'application/pdf', buffer: makePdf([`Smoke ${word} rule ${i}.`, `The ${word} office opens at ${8 + i} AM.`, 'Visitors must sign the register at the front desk.']) },
         title: `Smoke ${word} ${i}`,
         doc_date: '2026-12-01',
       },

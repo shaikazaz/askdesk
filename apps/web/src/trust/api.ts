@@ -103,7 +103,15 @@ export function useEscalation(id: string) {
     queryKey: [...ESCALATIONS_KEY, 'one', id],
     queryFn: () =>
       unwrap(api.GET('/escalations/{escalation_id}', { params: { path: { escalation_id: id } } })) as Promise<StaffEscalation>,
+    // 9F: the worker sends the email a moment after "Send answer"; look again every 3 s for
+    // 2 minutes so "The student was emailed." appears without a reload.
+    refetchInterval: (query) => (emailPending(query.state.data) ? 3000 : false),
   })
+}
+
+export function emailPending(e: StaffEscalation | undefined, now: number = Date.now()): boolean {
+  if (!e || e.status !== 'answered' || e.email_sent_at || !e.answered_at) return false
+  return now - new Date(e.answered_at).getTime() < 120_000
 }
 
 export function useTakeEscalation(id: string) {

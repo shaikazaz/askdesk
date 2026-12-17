@@ -11,6 +11,16 @@ async function shot(page: Page, info: TestInfo, name: string) {
 }
 
 async function expectAccessible(page: Page, screen: string) {
+  // 9D dialogs fade in (180 ms): axe measured contrast mid-fade on a slow runner (CI, 9F) and
+  // saw half-transparent text. Measure the finished screen; looping animations are skipped.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  )
   const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
   const problems = result.violations.map(
     (v) => `${screen}: ${v.id} (${v.impact}) at ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`,

@@ -426,3 +426,16 @@ describe('verified answers and knowledge gaps', () => {
     await waitFor(() => expect(api.calls.some((r) => r.url.endsWith('/g1/archive'))).toBe(true))
   })
 })
+
+describe('9F: the email confirmation appears without a reload', () => {
+  it('looks again only while a fresh answer waits for its email', async () => {
+    const { emailPending } = await import('../trust/api')
+    const now = Date.parse('2026-12-17T10:00:00Z')
+    const answered = { status: 'answered', answered_at: '2026-12-17T09:59:30Z', email_sent_at: null } as StaffEscalation
+    expect(emailPending(answered, now)).toBe(true)
+    expect(emailPending({ ...answered, email_sent_at: '2026-12-17T09:59:40Z' }, now)).toBe(false)
+    expect(emailPending({ ...answered, answered_at: '2026-12-17T09:50:00Z' }, now)).toBe(false) // gave up
+    expect(emailPending({ ...answered, status: 'open', answered_at: null }, now)).toBe(false)
+    expect(emailPending(undefined, now)).toBe(false)
+  })
+})

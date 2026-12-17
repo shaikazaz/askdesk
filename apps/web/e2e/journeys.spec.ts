@@ -353,7 +353,7 @@ test('4 + 5. staff: upload, personal data, applies to, escalation, verified answ
     await dialog.getByLabel(/File \(PDF/).setInputFiles({
       name: `hostel-${word}-v2.pdf`,
       mimeType: 'application/pdf',
-      buffer: makePdf([`Hostel notice ${word} (revised).`, `The ${word} hostel gate now closes at nine in the night.`]),
+      buffer: makePdf([`Hostel notice ${word} (revised).`, `The ${word} hostel gate now closes at nine in the night.`, 'Students must show their ID card at the gate.']),
     })
     await dialog.getByLabel('Document date').fill('2026-12-10')
     await dialog.getByRole('button', { name: 'Upload' }).click()
