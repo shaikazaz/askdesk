@@ -213,10 +213,13 @@ test('2. an ECE 2nd-year student, from sign-up to deleting their data', async ({
   await test.step('a reload mid-chat keeps the chat; copy an answer', async () => {
     await page.reload()
     await expect(page.getByText(lost).first()).toBeVisible()
-    if (browserName === 'chromium') await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+    // The clipboard needs a secure page (HTTPS or localhost); CI opens http://web-e2e:4173,
+    // so "Copied" is checked only where the browser allows it (unit test: chat9d.test.tsx).
+    const clipboard = browserName === 'chromium' && (await page.evaluate(() => window.isSecureContext))
+    if (clipboard) await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     const first = page.getByRole('article', { name: 'Answer' }).first()
     await first.getByRole('button', { name: 'Copy answer' }).click()
-    if (browserName === 'chromium') await expect(first.getByRole('button', { name: 'Copied' })).toBeVisible()
+    if (clipboard) await expect(first.getByRole('button', { name: 'Copied' })).toBeVisible()
   })
 
   await test.step('a coordinator answers: an unread badge, the reply and the email', async () => {
