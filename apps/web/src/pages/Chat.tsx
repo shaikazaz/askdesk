@@ -42,6 +42,7 @@ type AssistantMessage = {
   notMine?: boolean // "Not my question" was pressed
   verifiedOnly?: boolean
   suggestions?: Suggestion[] // SPEC D12: closest documents
+  standalone?: string | null // 9C C5: the follow-up as AskDesk understood it
 }
 type Message = UserMessage | AssistantMessage
 
@@ -199,7 +200,13 @@ export function ChatPage() {
       for await (const event of askStream(body, controller.signal)) {
         if (event.type === 'meta') {
           setConversationId(event.data.conversation_id)
-          update(answerId, (m) => ({ ...m, verifiedOnly: event.data.mode === 'verified_only' }))
+          const standalone = event.data.standalone_question
+          const rewritten = standalone && standalone.trim().toLowerCase() !== clean.trim().toLowerCase()
+          update(answerId, (m) => ({
+            ...m,
+            verifiedOnly: event.data.mode === 'verified_only',
+            standalone: rewritten ? standalone : null,
+          }))
         } else if (event.type === 'token') {
           update(answerId, (m) => ({ ...m, text: m.text + event.data.text }))
         } else if (event.type === 'citation') {
@@ -337,6 +344,7 @@ export function ChatPage() {
               aria-label="Answer"
               className="mr-2 flex flex-col gap-2 rounded-2xl rounded-bl-sm border border-slate-200 bg-white px-4 py-3 shadow-sm sm:mr-16"
             >
+              {m.standalone && <p className="text-sm text-slate-600">Answering: &ldquo;{m.standalone}&rdquo;</p>}
               <AnswerBadges message={m} />
               {m.answerType === 'verified' && m.verifiedQuestion && (
                 <p className="text-sm text-green-800">

@@ -23,14 +23,23 @@
    really quoted from it), and MOVE_MARGIN more than the cited one (ties: no move). The
    number check then runs against the new source. (Groq's Q2 paraphrase shared only the
    generic "within one week after" with the Attendance Policy: 4 of 12 words, no move.)
+6. Whole dates (9C C4): a day with a month in the unit ("3 December", "December 3",
+   "03.12.2026") must be a day + month the cited source has too, so "3 December" is not
+   grounded by "03.11.2026" just because 3 appears somewhere. A source that prints the day
+   and the month apart (a calendar table row) still counts when it names that month and
+   has that day number.
+7. The document's own date (in the label) grounds a number only in a sentence that says
+   "dated" or "issued" (9C C4): an issue date is not an event date. Numbers in the title
+   ("Circular 10", "AY 2025-26") and the page always count.
 If no unit is left, the caller turns the answer into "not found".
 """
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
 from app.services.context import Source
+from app.services.datecheck import find_dates
 
 _MARKER = re.compile(r"\[S(\d+)\]")
 _MARKERS_AFTER_STOP = re.compile(r"([.!?])((?:\s*\[S\d+\])+)")
@@ -47,6 +56,29 @@ MIN_SHARED_RUN = 4  # words in a row the better source must share with the sente
 MIN_QUOTED_SHARE = 0.6  # ... covering this share of the sentence's words
 MOVE_MARGIN = 2  # ... and this many more than the cited source
 _THOUSANDS = re.compile(r"(?<=\d),(?=\d)")
+_MONTH_NUMBER = {
+    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6,
+    "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+}  # fmt: skip
+_MONTH_WORD = (
+    r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
+    r"|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?"
+)
+_ORDINAL = r"(?:st|nd|rd|th)?"
+# "3 December", "3rd of Dec", "3-5 November" / "3 to 5 November" (both days)
+_DAY_MONTH = re.compile(
+    rf"(?<![\d])(\d{{1,2}}){_ORDINAL}(?:\s*(?:-|–|to|and|&)\s*(\d{{1,2}}){_ORDINAL})?"
+    rf"\s+(?:of\s+)?{_MONTH_WORD}(?![a-z])",
+    re.I,
+)
+# "December 3", "Dec. 3rd", "November 3-5"
+_MONTH_DAY = re.compile(
+    rf"(?<![a-z]){_MONTH_WORD}\s+(\d{{1,2}}){_ORDINAL}(?:\s*(?:-|–|to)\s*(\d{{1,2}}){_ORDINAL})?"
+    r"(?![\d])",
+    re.I,
+)
+_MONTH_NAME = re.compile(rf"(?<![a-z]){_MONTH_WORD}(?![a-z])", re.I)
+_DATED = re.compile(r"\b(?:dated|issued|dt\.)", re.I)
 
 
 @dataclass(frozen=True)
@@ -133,13 +165,79 @@ def _supported(n: int, allowed: set[int]) -> bool:
     return False
 
 
+def day_months(text: str) -> set[tuple[int, int]]:
+    """(day, month) of every date in the text that names its day and month together."""
+    found: set[tuple[int, int]] = {(f.day.day, f.day.month) for f in find_dates(text)}
+    for match in _DAY_MONTH.finditer(text):
+        month = _MONTH_NUMBER[match.group(3)[:3].lower()]
+        for raw in (match.group(1), match.group(2)):
+            if raw and 1 <= int(raw) <= 31:
+                found.add((int(raw), month))
+    for match in _MONTH_DAY.finditer(text):
+        month = _MONTH_NUMBER[match.group(1)[:3].lower()]
+        for raw in (match.group(2), match.group(3)):
+            if raw and 1 <= int(raw) <= 31:
+                found.add((int(raw), month))
+    return found
+
+
+def _months_named(text: str) -> set[int]:
+    return {_MONTH_NUMBER[m.group(1)[:3].lower()] for m in _MONTH_NAME.finditer(text)}
+
+
+def _source_numbers(source: Source, unit: str) -> set[int]:
+    """Numbers a citation of this source may state (rule 7: the document date only in a
+    sentence that says "dated"/"issued")."""
+    allowed = numbers_in(source.content) | numbers_in(source.title)
+    if source.page is not None:
+        allowed.add(source.page)
+    if source.section:
+        allowed |= numbers_in(source.section)
+    if source.kind == "catalog" or (source.doc_date and _DATED.search(unit)):
+        allowed |= numbers_in(source.label)
+    return allowed
+
+
+def _date_supported(
+    day_month: tuple[int, int], cited: Iterable[Source], unit: str, trusted: set[tuple[int, int]]
+) -> bool:
+    if day_month in trusted:
+        return True
+    day, month = day_month
+    for source in cited:
+        text = source.content
+        if source.kind == "catalog" or (source.doc_date and _DATED.search(unit)):
+            text = f"{text}\n{source.label}"
+        if day_month in day_months(text):
+            return True
+        # a calendar row that prints the month and the day apart
+        if month in _months_named(text) and day in numbers_in(text) and not day_months(text):
+            return True
+    return False
+
+
 def _missing_numbers(
-    unit: str, cited: list[int], sources: Mapping[int, Source], trusted: set[int] = frozenset()
+    unit: str,
+    cited: list[int],
+    sources: Mapping[int, Source],
+    trusted: set[int] = frozenset(),
+    trusted_dates: set[tuple[int, int]] = frozenset(),
+    whole_dates: bool = True,
 ) -> list[int]:
     allowed: set[int] = set(trusted)
     for n in cited:
-        allowed |= numbers_in(sources[n].label) | numbers_in(sources[n].content)
-    return sorted(n for n in _claimed_numbers(unit) if not _supported(n, allowed))
+        if whole_dates:
+            allowed |= _source_numbers(sources[n], unit)
+        else:  # before 9C: label and content numbers, no date check
+            allowed |= numbers_in(sources[n].label) | numbers_in(sources[n].content)
+    missing = {n for n in _claimed_numbers(unit) if not _supported(n, allowed)}
+    if not whole_dates:
+        return sorted(missing)
+    chosen = [sources[n] for n in cited]
+    for day_month in day_months(_MARKER.sub("", unit)):
+        if not _date_supported(day_month, chosen, unit, trusted_dates):
+            missing.add(day_month[0])
+    return sorted(missing)
 
 
 def _cited(unit: str, sources: Mapping[int, Source]) -> list[int]:
@@ -191,10 +289,16 @@ def repoint(unit: str, sources: Mapping[int, Source]) -> tuple[str, bool]:
 
 
 def ground_answer(
-    text: str, sources: Mapping[int, Source], *, trusted_numbers: set[int] = frozenset()
+    text: str,
+    sources: Mapping[int, Source],
+    *,
+    trusted_numbers: set[int] = frozenset(),
+    trusted_dates: set[tuple[int, int]] = frozenset(),
+    whole_dates: bool = True,
 ) -> Grounded:
-    """trusted_numbers: numbers AskDesk itself gave the model (today's date and the dates it
-    resolved from "tomorrow" or "next week", SPEC D10). They need no source."""
+    """trusted_numbers / trusted_dates: numbers and (day, month) dates AskDesk itself gave the
+    model (the dates it resolved from "tomorrow" or "next week", SPEC D10). They need no
+    source."""
     text = move_markers_before_stop(text)
     kept_paragraphs: list[tuple[str, list[str]]] = []
     kept = uncited = ungrounded = moved = 0
@@ -208,7 +312,9 @@ def ground_answer(
     covers: dict[int, list[int]] = {}
     for _, units, paragraph in lines:
         cover = _cited(units[-1], sources)  # later lines of the paragraph overwrite this
-        missing_last = _missing_numbers(units[-1], cover, sources, trusted_numbers)
+        missing_last = _missing_numbers(
+            units[-1], cover, sources, trusted_numbers, trusted_dates, whole_dates
+        )
         covers[paragraph] = [] if missing_last else cover
     for kind, units, paragraph in lines:
         cover = covers[paragraph]
@@ -218,7 +324,9 @@ def ground_answer(
             if not cited:
                 uncited += 1
                 continue
-            missing = _missing_numbers(unit, cited, sources, trusted_numbers)
+            missing = _missing_numbers(
+                unit, cited, sources, trusted_numbers, trusted_dates, whole_dates
+            )
             if missing:
                 ungrounded += 1
                 unsupported.extend(missing)

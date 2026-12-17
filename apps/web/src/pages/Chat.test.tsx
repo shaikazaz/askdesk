@@ -204,6 +204,19 @@ describe('chat page', () => {
     expect(await within(await screen.findByRole('dialog')).findByRole('alert')).toHaveTextContent('Source not found.')
   })
 
+  it('shows how a follow-up was understood (9C C5)', async () => {
+    mockApi({
+      'GET /me': json(makeMe()),
+      'POST /ask': streamResponse(['meta', { ...META, standalone_question: 'Is tomorrow a holiday for the CSE department?' }], [
+        'done',
+        done('Yes [S1].'),
+      ]),
+    })
+    renderAt('/chat')
+    await typeAndAsk('and for CSE?')
+    expect(await screen.findByText(/Answering: .Is tomorrow a holiday for the CSE department\?./)).toBeInTheDocument()
+  })
+
   it('shows the "Not found" badge', async () => {
     mockApi({
       'GET /me': json(makeMe()),

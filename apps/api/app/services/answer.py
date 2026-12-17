@@ -47,7 +47,7 @@ from app.services.clarify import clarify_message, closest_documents, is_vague
 from app.services.context import add_catalog, build_context
 from app.services.datecheck import date_warnings
 from app.services.freshness import annotate_citations
-from app.services.grounding import ground_answer, numbers_in
+from app.services.grounding import day_months, ground_answer, numbers_in
 from app.services.language import language_note
 from app.services.permissions import Viewer
 from app.services.prompts import answer_messages, format_today, today_in_kolkata
@@ -496,8 +496,18 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     # uncited sentences and sentences with numbers their cited sources don't contain;
     # nothing left -> not found.
     # SPEC D10: today's date and the resolved dates come from AskDesk, not from a source
-    trusted = numbers_in(format_today(today) + " " + " ".join(found.date_notes))
-    grounded = ground_answer(check.text, sources, trusted_numbers=trusted)
+    # 9C C3: ...but only when the question had a relative date. Otherwise an invented
+    # "classes end on 17 December 2026 [S1]" asked on 17 Dec 2026 would pass.
+    resolved = format_today(today) + " " + " ".join(found.date_notes)
+    if s.GROUNDING_WHOLE_DATES and not found.date_notes:
+        resolved = ""
+    grounded = ground_answer(
+        check.text,
+        sources,
+        trusted_numbers=numbers_in(resolved),
+        trusted_dates=day_months(resolved),
+        whole_dates=s.GROUNDING_WHOLE_DATES,
+    )
     checks = {
         "dropped_uncited": grounded.dropped_uncited,
         "dropped_ungrounded": grounded.dropped_ungrounded,

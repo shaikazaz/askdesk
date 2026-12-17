@@ -218,6 +218,10 @@ class Settings(BaseSettings):
     TABLE_ROW_PARENTS: bool = True  # SPEC D9: the answer gets the chunk around the row
     # DECISIONS D14: a note when a cited source prints a date with the wrong weekday
     DATE_CHECK: bool = True
+    # 9C C3 + C4: whole (day, month) dates must be in the cited source, the document's own
+    # date counts only for "dated"/"issued" sentences, and today's date is trusted only for
+    # relative-date questions. A switch only to measure before/after (DECISIONS D42).
+    GROUNDING_WHOLE_DATES: bool = True
     EMBED_BATCH_SIZE: int = 16  # small batches keep Ollama's memory use low on 8 GB RAM
     EMBED_TIMEOUT_SECONDS: float = 120
     INGEST_SOFT_TIME_LIMIT_SECONDS: int = 300

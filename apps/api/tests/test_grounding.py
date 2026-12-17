@@ -8,6 +8,7 @@ import pytest
 from app.services.context import Source, make_label
 from app.services.grounding import (
     better_source,
+    day_months,
     ground_answer,
     move_markers_before_stop,
     numbers_in,
@@ -364,7 +365,45 @@ def test_dates_askdesk_resolved_need_no_source():
     answer = "No: today is 7 December 2026, and your exams start on 04 January 2027 [S1]."
     assert ground_answer(answer, sources).kept == 0  # without the trusted numbers
     trusted = numbers_in("2026-12-07 (Monday)")
-    assert ground_answer(answer, sources, trusted_numbers=trusted).kept == 1
+    dates = day_months("Monday 7 December 2026")
+    assert ground_answer(answer, sources, trusted_numbers=trusted, trusted_dates=dates).kept == 1
+    # 9C C4: the numbers alone are not enough: "7 December" is a whole date
+    assert ground_answer(answer, sources, trusted_numbers=trusted).kept == 0
     # a number that is neither in the source nor trusted is still dropped
     wrong = "Your exams start on 21 January 2027 [S1]."
-    assert ground_answer(wrong, sources, trusted_numbers=trusted).kept == 0
+    assert ground_answer(wrong, sources, trusted_numbers=trusted, trusted_dates=dates).kept == 0
+
+
+# --- 9C C4: whole dates, and the document date only for "dated"/"issued" -----------------
+
+
+def test_a_day_with_the_wrong_month_is_not_grounded():
+    sources = {1: src(1, "The institute will remain closed on 03.11.2026 due to the cyclone.")}
+    assert ground_answer("The institute is closed on 3 November [S1].", sources).kept == 1
+    assert ground_answer("The institute is closed on 3 December [S1].", sources).kept == 0
+    assert ground_answer("It is closed on November 3, 2026 [S1].", sources).kept == 1
+
+
+def test_ranges_and_calendar_rows_still_ground_their_days():
+    sources = {1: src(1, "Mid-term exams: 3rd to 5th November 2026.")}
+    assert ground_answer("Mid-terms run from 3 November to 5 November [S1].", sources).kept == 1
+    row = {1: src(1, "Table columns: Month | Date | Event\nNovember | 14 | Children's Day")}
+    assert ground_answer("Children's Day is on 14 November [S1].", row).kept == 1
+    assert ground_answer("Children's Day is on 14 December [S1].", row).kept == 0
+
+
+def test_the_issue_date_is_not_an_event_date():
+    # The label holds the circular's own date (18 Nov 2026): it must not ground an event.
+    sources = {1: src(1, "The convocation will be held next month.", date="2026-11-18")}
+    assert ground_answer("The convocation is on 18 November 2026 [S1].", sources).kept == 0
+    dated = "This was announced in a circular dated 18 November 2026 [S1]."
+    assert ground_answer(dated, sources).kept == 1
+    title = {1: src(1, "Fees are due soon.", title="Circular 10")}
+    assert ground_answer("Circular 10 says fees are due soon [S1].", title).kept == 1
+
+
+def test_day_months_reads_the_usual_forms():
+    assert day_months("on 3rd of Dec, and December 25") == {(3, 12), (25, 12)}
+    assert day_months("03.11.2026 and 2027-01-04") == {(3, 11), (4, 1)}
+    assert day_months("3-5 November") == {(3, 11), (5, 11)}
+    assert day_months("May I know the fee? 2026 batch") == set()

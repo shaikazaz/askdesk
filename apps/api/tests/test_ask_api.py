@@ -523,3 +523,21 @@ async def test_a_citation_moves_to_the_page_the_words_are_on(
     assert page == 2  # the page the words are on
     assert done["content"] == f"One week post the event [{marker}]."
     assert done["checks"]["moved_citations"] == 1
+
+
+async def test_todays_date_is_trusted_only_for_relative_date_questions(
+    app, db_client, member, monkeypatch
+):
+    # 9C C3: on 17 Dec 2026 an invented "ends on 17 December 2026 [S1]" passed the number
+    # check because every number of today's date was trusted.
+    import datetime as dt
+
+    import app.services.answer as answer_module
+
+    monkeypatch.setattr(answer_module, "today_in_kolkata", lambda: dt.date(2026, 12, 17))
+    use_llm(app, "The DBMS exam ends on 17 December 2026 [S1].")
+    _, events = await ask(db_client, "When does the DBMS exam end?")
+    assert last(events)["answer_type"] == "not_found"  # the sentence was dropped
+    use_llm(app, "Today is 17 December 2026; the DBMS exam is on 12 November 2025 [S1].")
+    _, events = await ask(db_client, "Is the DBMS exam today?")
+    assert last(events)["answer_type"] == "answer"  # "today" was resolved by AskDesk

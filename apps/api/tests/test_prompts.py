@@ -170,3 +170,13 @@ def test_app_refuses_to_start_with_a_missing_prompt_file(settings):
 
     with pytest.raises(FileNotFoundError):
         create_app(settings.model_copy(update={"ANSWER_PROMPT_VERSION": "answer-v99"}))
+
+
+def test_the_rewrite_keeps_relative_date_words():
+    # 9C C5: "and tomorrow?" must not become a guessed date (the D10 resolver needs the word)
+    from app.services.prompts import REWRITE_PROMPT_VERSION, rewrite_messages
+
+    assert REWRITE_PROMPT_VERSION == "rewrite-v2"
+    system = rewrite_messages(history="User: Is today a holiday?", question="and tomorrow?")[0]
+    assert "tomorrow" in system["content"] and "Never replace them with a date" in system["content"]
+    assert "document, date or person" not in system["content"]

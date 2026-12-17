@@ -50,7 +50,8 @@ async def test_signup_limit_is_3_per_minute_per_ip(db_client, ws, outbox):
     assert len(outbox) == 3
 
 
-async def test_reset_limit_is_3_per_minute_per_ip(db_client, user, outbox):
+async def test_reset_limit_is_3_per_minute_per_ip(app, db_client, user, outbox):
+    app.state.settings.EMAIL_PER_ADDRESS_MINUTES = 0  # 9C Q4 would skip the 2nd and 3rd email
     for _ in range(3):
         response = await db_client.post(
             "/w/cse/auth/password-reset", json={"email": "ravi@college.edu"}
