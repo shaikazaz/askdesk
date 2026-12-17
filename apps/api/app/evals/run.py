@@ -170,6 +170,7 @@ def build_settings(args: argparse.Namespace) -> tuple[Settings, dict[str, str]]:
         overrides["LLM_PROVIDERS"] = args.llm
     if args.groq_model:
         overrides["GROQ_MODEL"] = args.groq_model
+        overrides["GROQ_MODELS"] = args.groq_model  # 9E E3: exactly this model, no fallback
     return Settings(**overrides), overrides  # type: ignore[arg-type]
 
 

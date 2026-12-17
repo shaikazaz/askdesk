@@ -189,7 +189,7 @@ def _raise_for_status(provider: str, response: httpx.Response) -> None:
         # Groq's free tier has per-minute AND per-day limits; only the per-minute one is worth
         # waiting for. Its message says which ("tokens per day (TPD)", "requests per day").
         if "per day" in response.text.lower():
-            raise LLMNoRetry(f"{provider}: daily limit reached (HTTP 429)")  # 9C2 AN4
+            raise LLMNoRetry(f"{provider}: daily limit reached (HTTP 429)", kind="daily_limit")
         raise LLMError(f"{provider}: rate limited (HTTP 429)")
     if response.status_code >= 500 or response.status_code == 408:
         raise LLMError(f"{provider}: server error (HTTP {response.status_code})")
@@ -201,7 +201,14 @@ def _raise_for_status(provider: str, response: httpx.Response) -> None:
     except ValueError:
         detail = response.text[:200]
     # 9C2 AN4: the same request would be refused again: no retry on this provider
-    raise LLMNoRetry(f"{provider}: request refused (HTTP {response.status_code}) {detail}")
+    # 9E E3: a retired model (llama-3.1-8b-instant was, on 2026-12-16) is off for the day
+    gone = response.status_code == 404 or any(
+        w in detail.lower() for w in ("model_not_found", "decommissioned", "does not exist")
+    )
+    raise LLMNoRetry(
+        f"{provider}: request refused (HTTP {response.status_code}) {detail}",
+        kind="model_gone" if gone else "refused",
+    )
 
 
 def _parse_sse_line(provider: str, line: str) -> dict | str | None:
@@ -257,11 +264,11 @@ def build_ollama(s: Settings) -> OpenAICompatibleLLM:
     )
 
 
-def build_groq(s: Settings) -> OpenAICompatibleLLM:
+def build_groq(s: Settings, model: str | None = None) -> OpenAICompatibleLLM:
     return OpenAICompatibleLLM(
         provider="groq",
         base_url=s.GROQ_BASE_URL,
-        model=s.GROQ_MODEL,
+        model=model or s.groq_models[0],
         api_key=_key(s, "GROQ_API_KEY"),
         **_common(s, cloud=True),
     )

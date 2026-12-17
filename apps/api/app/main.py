@@ -40,6 +40,7 @@ from app.providers.factory import (
 from app.services.demo_only import ensure_demo_only
 from app.services.ingest_queue import CeleryIngestQueue
 from app.services.mail import make_mailer
+from app.services.model_budget import ModelBudget
 from app.services.prompts import load_prompt
 from app.services.storage import DiskStorage
 
@@ -83,8 +84,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.ingest_queue = CeleryIngestQueue()
     # Answers (SPEC E1): providers in LLM_PROVIDERS order; embeddings for question search.
     # Building them opens no connection.
-    app.state.llm_chain = get_llm_chain(settings)
-    app.state.search_rewrite_chain = get_search_rewrite_chain(settings)  # SPEC D6
+    budget = ModelBudget(app.state.redis, settings)  # 9E E3: per-model daily budgets
+    app.state.llm_chain = get_llm_chain(settings, budget)
+    app.state.search_rewrite_chain = get_search_rewrite_chain(settings, budget)  # SPEC D6
     app.state.embedder = get_embedder(settings)
 
     register_error_handlers(app)

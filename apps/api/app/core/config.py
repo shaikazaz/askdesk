@@ -23,6 +23,9 @@ FAKE = "fake"
 # app refuses to start with it when ENV=production (SPEC A10).
 DEV_TOTP_ENCRYPTION_KEY = base64.urlsafe_b64encode(b"askdesk-dev-only-totp-key-32byte").decode()
 KNOWN_LLM_PROVIDERS = {"ollama", "groq", "gemini", FAKE}
+# 9E E3 (pending owner approval): only gpt-oss-20b is measured (8A/8B); the other two are
+# fallbacks until the owner's Groq checks confirm them.
+DEFAULT_GROQ_MODELS = ("openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b")
 # 9C Q10: providers that are billed per use, not a free daily quota (none is built yet;
 # Claude can be added later through config).
 PAID_LLM_PROVIDERS = frozenset({"claude"})
@@ -64,6 +67,13 @@ class Settings(BaseSettings):
     # llama-3.1-8b-instant was retired (HTTP 404 model_not_found, 2026-12-16). gpt-oss-20b
     # answered the owner's 10 questions correctly, Q4 (version test) included.
     GROQ_MODEL: str = "openai/gpt-oss-20b"
+    # 9E E3: Groq models tried in order, each its own entry in the chain with its own daily
+    # budget (Groq's free tier counts per model and day). Unset: DEFAULT_GROQ_MODELS, unless
+    # only GROQ_MODEL is set (then that one model: the old setting stays an alias).
+    GROQ_MODELS: Annotated[list[str] | None, NoDecode] = None
+    # Calls per Groq model per India day before AskDesk moves to the next model itself
+    # (the free tier allows about 100 requests per model and day). 0 = no limit.
+    GROQ_PER_MODEL_DAILY_CAP: int = Field(default=95, ge=0)
     GEMINI_API_KEY: SecretStr | None = None
     GEMINI_MODEL: str = "gemini-2.0-flash"
     # OpenAI-compatible endpoints (SPEC E1). Ollama's is OLLAMA_BASE_URL + "/v1".
@@ -261,6 +271,21 @@ class Settings(BaseSettings):
     SESSION_RETENTION_DAYS: int = Field(default=30, ge=1)  # ended device sessions
     TOKEN_RETENTION_DAYS: int = Field(default=7, ge=1)  # used/expired email tokens
     RETENTION_BATCH_SIZE: int = Field(default=1000, ge=1, le=10_000)
+
+    @field_validator("GROQ_MODELS", mode="before")
+    @classmethod
+    def _split_models(cls, value: object) -> object:
+        if isinstance(value, str):
+            return [m.strip() for m in value.split(",") if m.strip()] or None
+        return value
+
+    @property
+    def groq_models(self) -> list[str]:
+        if self.GROQ_MODELS:
+            return list(self.GROQ_MODELS)
+        if "GROQ_MODEL" in self.model_fields_set:
+            return [self.GROQ_MODEL]
+        return list(DEFAULT_GROQ_MODELS)
 
     @field_validator("LLM_PROVIDERS", "SEARCH_REWRITE_PROVIDERS", mode="before")
     @classmethod

@@ -5,6 +5,7 @@ this second check also covers settings built or changed without validation.
 """
 
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
 from app.core.config import FAKE, Settings
 from app.providers.base import EmailSender, Embedder, LLMClient, ProviderNotAvailableError
@@ -18,6 +19,9 @@ from app.providers.openai_compat import (
     build_search_rewrite_groq,
 )
 from app.providers.smtp import SmtpEmailSender
+
+if TYPE_CHECKING:
+    from app.services.model_budget import ModelBudget
 
 
 class FakeProviderInProductionError(RuntimeError):
@@ -58,13 +62,22 @@ def _build[T](kind: str, name: str, builders: dict[str, Callable[[Settings], T]]
 
 
 def get_llm_clients(settings: Settings) -> list[LLMClient]:
-    """LLM clients in the fallback order given by LLM_PROVIDERS."""
-    return [_build("LLM", name, LLM_BUILDERS, settings) for name in settings.LLM_PROVIDERS]
+    """LLM clients in the fallback order given by LLM_PROVIDERS; "groq" becomes one client per
+    model in GROQ_MODELS (9E E3), each with its own daily budget."""
+    clients: list[LLMClient] = []
+    for name in settings.LLM_PROVIDERS:
+        if name == "groq":
+            _build("LLM", name, LLM_BUILDERS, settings)  # checks the key once
+            clients.extend(build_groq(settings, model) for model in settings.groq_models)
+        else:
+            clients.append(_build("LLM", name, LLM_BUILDERS, settings))
+    return clients
 
 
-def get_llm_chain(settings: Settings) -> LLMChain:
-    """The provider chain with retries, fallback and the Gemini privacy rule (SPEC E1, E6)."""
-    return LLMChain.from_settings(settings, get_llm_clients(settings))
+def get_llm_chain(settings: Settings, budget: "ModelBudget | None" = None) -> LLMChain:
+    """The provider chain with retries, fallback and the Gemini privacy rule (SPEC E1, E6).
+    budget (9E E3): the per-model daily counters and the "off for today" list in Redis."""
+    return LLMChain.from_settings(settings, get_llm_clients(settings), budget=budget)
 
 
 def get_embedder(settings: Settings) -> Embedder:
@@ -75,7 +88,7 @@ def get_email_sender(settings: Settings) -> EmailSender:
     return _build("email", settings.EMAIL_PROVIDER, EMAIL_BUILDERS, settings)
 
 
-def get_search_rewrite_chain(settings: Settings) -> LLMChain:
+def get_search_rewrite_chain(settings: Settings, budget: "ModelBudget | None" = None) -> LLMChain:
     """The chain for the search rewrite (SPEC D6): SEARCH_REWRITE_PROVIDERS in order; Groq
     only when its key is set ("when available"). No retries: a rewrite is optional."""
     clients: list[LLMClient] = []
@@ -89,4 +102,6 @@ def get_search_rewrite_chain(settings: Settings) -> LLMChain:
                 clients.append(build_search_rewrite_groq(settings))
         elif name == "ollama":
             clients.append(build_ollama(settings))
-    return LLMChain.from_settings(settings.model_copy(update={"LLM_RETRIES": 0}), clients)
+    return LLMChain.from_settings(
+        settings.model_copy(update={"LLM_RETRIES": 0}), clients, budget=budget
+    )

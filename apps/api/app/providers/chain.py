@@ -16,6 +16,7 @@ not retried (the reader has already seen part of an answer): StreamBroken.
 import asyncio
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass
+from typing import Any
 from urllib.parse import urlsplit
 
 from app.core.config import Settings
@@ -81,19 +82,32 @@ class LLMChain:
         retries: int = 1,
         backoff_seconds: float = 1.0,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        budget: Any = None,
     ) -> None:
         self.clients = list(clients)
         self.retries = max(0, retries)
         self.backoff_seconds = backoff_seconds
         self._sleep = sleep
+        # 9E E3: per-model daily budgets and "off for today" (a ModelBudget); None: no limits
+        self.budget = budget
 
     @classmethod
-    def from_settings(cls, settings: Settings, clients: Sequence[LLMClient]) -> "LLMChain":
+    def from_settings(
+        cls, settings: Settings, clients: Sequence[LLMClient], budget: Any = None
+    ) -> "LLMChain":
         return cls(
             clients,
             retries=settings.LLM_RETRIES,
             backoff_seconds=settings.LLM_RETRY_BACKOFF_SECONDS,
+            budget=budget,
         )
+
+    async def _usable(self, client: LLMClient) -> bool:
+        return self.budget is None or await self.budget.allow(client)
+
+    async def _no_retry(self, client: LLMClient, exc: LLMNoRetry) -> None:
+        if self.budget is not None and exc.kind in ("daily_limit", "model_gone"):
+            await self.budget.switch_off(client, exc.kind)
 
     def clients_for(self, scope: DataScope) -> list[LLMClient]:
         """The clients this workspace's data may be sent to, in fallback order.
@@ -126,6 +140,9 @@ class LLMChain:
             if attempt:
                 await self._wait(attempt - 1)
             _guard(client, scope)
+            if not await self._usable(client):  # 9E E3: its budget is used, or it is off today
+                skip.add(id(client))
+                continue
             try:
                 return await client.complete(messages, **options)
             except LLMError as exc:
@@ -133,6 +150,7 @@ class LLMChain:
                 log.warning("llm_call_failed", provider=client.provider, attempt=attempt + 1)
                 if isinstance(exc, LLMNoRetry):
                     skip.add(id(client))
+                    await self._no_retry(client, exc)
         raise AllProvidersFailed("; ".join(errors) or "no provider is allowed for this workspace")
 
     async def stream(
@@ -157,6 +175,9 @@ class LLMChain:
             if attempt:
                 await self._wait(attempt - 1)
             _guard(client, scope)
+            if not await self._usable(client):  # 9E E3
+                skip.add(id(client))
+                continue
             sent_text = False
             try:
                 async for piece in client.stream(messages, **dict(options)):
@@ -176,6 +197,7 @@ class LLMChain:
                 errors.append(str(exc))
                 if isinstance(exc, LLMNoRetry):
                     skip.add(id(client))
+                    await self._no_retry(client, exc)
                 continue
             if not sent_text:  # an empty reply still counts as an answer from this provider
                 yield StreamStarted(client.provider, client.model)

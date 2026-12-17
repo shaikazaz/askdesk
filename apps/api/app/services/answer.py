@@ -711,7 +711,8 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         ctx.session, ctx.viewer, text, citations, preview=ctx.preview_drafts
     )
     primary = ctx.chain.clients_for(scope)
-    backup = bool(primary) and provider != primary[0].provider
+    # C7 + 9E E3: "backup AI" also when a later Groq model (same provider) answered
+    backup = bool(primary) and (provider, model) != (primary[0].provider, primary[0].model)
     outcome = Outcome(
         "answer", text, citations=citations, checks=checks, backup_provider=backup, **common
     )

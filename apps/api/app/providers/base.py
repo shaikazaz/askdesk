@@ -35,7 +35,15 @@ class LLMError(Exception):
 
 class LLMNoRetry(LLMError):
     """9C2 AN4: trying the SAME provider again can't help (its daily limit is used up, or it
-    refused the request with a 4xx): go straight to the next provider."""
+    refused the request with a 4xx): go straight to the next provider.
+
+    kind (9E E3): "daily_limit" and "model_gone" (a retired model: 404 model_not_found,
+    "decommissioned") switch the model off for the rest of the day; "refused" (a bad key,
+    a bad request) only skips it for this question."""
+
+    def __init__(self, message: str, *, kind: str = "refused") -> None:
+        super().__init__(message)
+        self.kind = kind
 
 
 class LLMClient(Protocol):

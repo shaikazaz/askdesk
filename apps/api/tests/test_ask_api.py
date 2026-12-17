@@ -691,3 +691,25 @@ async def test_a_rule_question_with_my_still_gets_an_answer(app, db_client, memb
     _, events = await ask(db_client, "Do I need my hall ticket for the DBMS exam in hall B?")
     assert last(events)["answer_type"] == "answer"
     assert llm.calls  # searched and answered normally
+
+
+async def test_a_second_groq_model_answering_shows_the_backup_badge(app, db_client, member):
+    # 9E E3: same provider, different model: still the backup, so the badge shows
+    from app.providers.base import LLMNoRetry
+    from tests.ask_helpers import use_llms
+
+    class DailyLimit(FakeLLM):
+        async def stream(self, messages, **options):
+            self.calls.append(list(messages))
+            raise LLMNoRetry("groq: daily limit reached", kind="daily_limit")
+            yield ""  # pragma: no cover
+
+    use_llms(
+        app,
+        DailyLimit(provider="groq", model="openai/gpt-oss-20b"),
+        FakeLLM([ANSWER], provider="groq", model="openai/gpt-oss-120b"),
+    )
+    _, events = await ask(db_client, "When is the DBMS exam?")
+    done = last(events)
+    assert done["answer_type"] == "answer"
+    assert done["backup_provider"] is True
