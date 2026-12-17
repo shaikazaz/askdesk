@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { type Role, type UserOut, api, errorMessage, unwrap } from '../api/client'
 import { useMe } from '../auth/session'
-import { Alert, Badge, ConfirmDialog, PageHeading, Spinner } from '../components/ui'
+import { Alert, Badge, Button, ConfirmDialog, PageHeading, Spinner } from '../components/ui'
 
 const USERS_KEY = ['admin', 'users'] as const
 export const ROLE_LABEL: Record<Role, string> = { member: 'Member', staff: 'Staff', admin: 'Admin' }
@@ -24,6 +24,14 @@ export function AdminUsersPage() {
     queryFn: () => unwrap(api.GET('/admin/users', { params: { query: { limit: 500 } } })),
   })
   const [change, setChange] = useState<Change | null>(null)
+  const [resetFor, setResetFor] = useState<UserOut | null>(null)
+  // SPEC A10: a lost phone. Needs re-auth (the dialog opens by itself); ends their sessions.
+  const resetTwoFactor = useMutation({
+    mutationFn: (user: UserOut) =>
+      unwrap(api.DELETE('/admin/users/{user_id}/2fa', { params: { path: { user_id: user.id } } })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: USERS_KEY }),
+    onSettled: () => setResetFor(null),
+  })
   const setRole = useMutation({
     mutationFn: ({ user, role }: Change) =>
       unwrap(api.PATCH('/admin/users/{user_id}', { params: { path: { user_id: user.id } }, body: { role } })),
@@ -40,6 +48,8 @@ export function AdminUsersPage() {
       {users.isPending && <Spinner label="Loading users" />}
       {users.isError && <Alert>{errorMessage(users.error)}</Alert>}
       {setRole.isError && <Alert>{errorMessage(setRole.error)}</Alert>}
+      {resetTwoFactor.isError && <Alert>{errorMessage(resetTwoFactor.error)}</Alert>}
+      {resetTwoFactor.isSuccess && <Alert kind="success">2FA was reset. They set it up again at their next login.</Alert>}
 
       <ul className="flex flex-col gap-2">
         {users.data?.map((user) => (
@@ -50,9 +60,16 @@ export function AdminUsersPage() {
               </p>
               <p className="flex flex-wrap items-center gap-2 text-sm text-slate-500">
                 {!user.is_active && <Badge tone="amber">Email not confirmed</Badge>}
+                {user.two_factor_enabled ? <Badge tone="green">2FA on</Badge> : user.role !== 'member' && <Badge tone="red">No 2FA</Badge>}
                 {user.last_login_at ? `Last login ${new Date(user.last_login_at).toLocaleDateString()}` : 'Never logged in'}
               </p>
             </div>
+            <div className="flex flex-wrap items-center gap-2">
+            {user.two_factor_enabled && user.id !== me?.id && (
+              <Button variant="secondary" onClick={() => setResetFor(user)} aria-label={`Reset 2FA of ${user.email}`}>
+                Reset 2FA
+              </Button>
+            )}
             <label className="flex items-center gap-2 text-sm text-slate-700">
               <span className="sr-only">Role of {user.email}</span>
               <select
@@ -67,10 +84,27 @@ export function AdminUsersPage() {
                 ))}
               </select>
             </label>
+            </div>
           </li>
         ))}
       </ul>
 
+      {resetFor && (
+        <ConfirmDialog
+          title={`Reset 2FA of ${resetFor.email}?`}
+          message={
+            <p>
+              Do this only if they lost their phone and their backup codes. Their 2FA and backup codes are deleted and
+              they are logged out everywhere. Staff and admins must set up 2FA again at their next login.
+            </p>
+          }
+          confirmLabel="Reset 2FA"
+          danger
+          busy={resetTwoFactor.isPending}
+          onConfirm={() => resetTwoFactor.mutate(resetFor)}
+          onCancel={() => setResetFor(null)}
+        />
+      )}
       {change && (
         <ConfirmDialog
           title={`Make ${change.user.email} ${ROLE_LABEL[change.role].toLowerCase()}?`}

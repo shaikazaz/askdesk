@@ -8,6 +8,8 @@
 //   and then retry. Two refreshes with the same refresh token would look like token theft
 //   to the server (reuse detection) and log the user out.
 // - A request that got 401 *after* another request already refreshed just retries.
+// - RE-AUTH (SPEC A14): a dangerous action answered 403 "reauth_required" opens the
+//   re-auth dialog (registered by the app); after the user confirms, it is sent once more.
 
 export const API_BASE = '/api'
 export const CSRF_COOKIE = 'csrf_token'
@@ -76,8 +78,7 @@ export function refreshSession(): Promise<boolean> {
   return refreshing
 }
 
-export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const original = new Request(input, init)
+async function sendWithRefresh(original: Request): Promise<Response> {
   const sentAt = generation
   const first = await globalThis.fetch(withCsrf(original.clone()))
   if (first.status !== 401 || isAuthPath(original.url)) return first
@@ -91,9 +92,54 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
   return globalThis.fetch(withCsrf(original.clone()))
 }
 
-// Test helper: forget refresh state between tests.
+// --- re-auth (SPEC A14) ---------------------------------------------------------------------
+// The handler shows the dialog and resolves true once POST /me/reauth succeeded (false if
+// the user cancels). Several requests needing it at once share one dialog.
+type ReauthHandler = () => Promise<boolean>
+let reauthHandler: ReauthHandler | null = null
+let reauthing: Promise<boolean> | null = null
+
+export function setReauthHandler(handler: ReauthHandler | null): void {
+  reauthHandler = handler
+}
+
+async function needsReauth(response: Response): Promise<boolean> {
+  if (response.status !== 403) return false
+  try {
+    const body = (await response.clone().json()) as { error?: { code?: unknown } }
+    return body?.error?.code === 'reauth_required'
+  } catch {
+    return false
+  }
+}
+
+function askReauth(): Promise<boolean> {
+  if (!reauthHandler) return Promise.resolve(false)
+  if (!reauthing) {
+    reauthing = reauthHandler().finally(() => {
+      reauthing = null
+    })
+  }
+  return reauthing
+}
+
+function isReauthPath(url: string): boolean {
+  return new URL(url, window.location.origin).pathname === `${API_BASE}/me/reauth`
+}
+
+export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const original = new Request(input, init)
+  const response = await sendWithRefresh(original)
+  if (isReauthPath(original.url) || !(await needsReauth(response))) return response
+  if (!(await askReauth())) return response // cancelled: the caller shows the 403 message
+  return sendWithRefresh(original)
+}
+
+// Test helper: forget refresh and re-auth state between tests.
 export function resetHttpStateForTests(): void {
   refreshing = null
   generation = 0
   sessionEndedListeners.clear()
+  reauthHandler = null
+  reauthing = null
 }

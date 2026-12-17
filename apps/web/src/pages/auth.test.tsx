@@ -217,11 +217,16 @@ describe('menu', () => {
     expect(within(nav).queryByRole('link', { name: 'Users' })).toBeNull()
   })
 
-  it('members see Ask and My escalations only', async () => {
+  it('members see Ask, My escalations and their own account pages only', async () => {
     mockApi({ 'GET /me': json(makeMe({ role: 'member' })) })
     renderAt('/chat')
     const nav = (await screen.findAllByRole('navigation', { name: 'Main' }))[0]
-    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Ask', 'My escalations'])
+    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual([
+      'Ask',
+      'My escalations',
+      'Devices',
+      'Security',
+    ])
     expect(within(nav).queryByText('Escalations')).toBeNull()
   })
 

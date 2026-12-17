@@ -77,8 +77,31 @@ export interface paths {
         /**
          * Login
          * @description Check the password and start a session (access + refresh + CSRF cookies).
+         *     With 2FA on, a correct password gives only a 5-minute "2FA pending" cookie (not a
+         *     session): the code goes to POST /auth/2fa/verify (SPEC A10).
          */
         post: operations["login_w__slug__auth_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/2fa/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify Two Factor
+         * @description Second login step: the 2FA pending cookie + a TOTP code or an unused backup code.
+         *     Rate-limited; failures count toward the login lockout (SPEC A6, A10). Generic errors.
+         */
+        post: operations["verify_two_factor_auth_2fa_verify_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -205,6 +228,207 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Devices
+         * @description The signed-in devices, most recently active first (SPEC A12).
+         */
+        get: operations["list_devices_me_sessions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Log Out Device
+         * @description Log out one device. Its next request gets 401 at once (not after 15 minutes).
+         */
+        delete: operations["log_out_device_me_sessions__session_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/sessions/revoke-others": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Log Out Other Devices
+         * @description "Log out all other devices": every session except this browser's.
+         */
+        post: operations["log_out_other_devices_me_sessions_revoke_others_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change Password
+         * @description Change the password (SPEC A15 rules). Needs the current password; other devices are
+         *     logged out, this one stays signed in. Wrong passwords count toward the login lockout.
+         */
+        post: operations["change_password_me_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/2fa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Two Factor Status */
+        get: operations["two_factor_status_me_2fa_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/2fa/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Setup
+         * @description A new secret to scan. Nothing changes until /2fa/enable gets a matching code; asking
+         *     again replaces the pending secret.
+         */
+        post: operations["start_setup_me_2fa_setup_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/2fa/enable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enable
+         * @description Turn 2FA on with the first code from the app; returns the 10 backup codes once.
+         */
+        post: operations["enable_me_2fa_enable_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/2fa/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disable
+         * @description Members only (re-auth): staff and admins must keep 2FA.
+         */
+        post: operations["disable_me_2fa_disable_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/2fa/backup-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Regenerate Backup Codes
+         * @description 10 new backup codes (re-auth); every old code stops working.
+         */
+        post: operations["regenerate_backup_codes_me_2fa_backup_codes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/me/reauth": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reauthenticate
+         * @description Confirm it's you: the password, plus a 2FA code when 2FA is on. Unlocks dangerous
+         *     actions on this device for REAUTH_MINUTES. Wrong attempts count toward the login lockout.
+         *     Errors are 403, not 401 (a 401 would make the web app refresh the session).
+         */
+        post: operations["reauthenticate_me_reauth_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/users": {
         parameters: {
             query?: never;
@@ -240,9 +464,32 @@ export interface paths {
         head?: never;
         /**
          * Change Role
-         * @description Change a user's role. The last admin of a workspace cannot lose the admin role.
+         * @description Change a user's role (re-auth, SPEC A14). The last admin of a workspace cannot lose
+         *     the admin role. A new staff member or admin must set up 2FA at their next request.
          */
         patch: operations["change_role_admin_users__user_id__patch"];
+        trace?: never;
+    };
+    "/admin/users/{user_id}/2fa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Reset Two Factor
+         * @description Reset another user's 2FA (lost phone; SPEC A10, re-auth A14): the secret and backup
+         *     codes are deleted and every session of that user ends. Staff and admins set it up again
+         *     at their next login. Your own 2FA: ask another admin, or `python -m app.reset_2fa`.
+         */
+        delete: operations["reset_two_factor_admin_users__user_id__2fa_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/admin/audit-logs": {
@@ -364,7 +611,8 @@ export interface paths {
         post?: never;
         /**
          * Delete Document
-         * @description Delete a document, its chunks and its file. Its verified answers need review.
+         * @description Delete a document, its chunks and its file (re-auth, SPEC A14). Its verified answers
+         *     need review.
          */
         delete: operations["delete_document_documents__document_id__delete"];
         options?: never;
@@ -1017,6 +1265,14 @@ export interface components {
              */
             created_at: string;
         };
+        /** BackupCodesOut */
+        BackupCodesOut: {
+            /**
+             * Backup Codes
+             * @description Shown once. Each works one time.
+             */
+            backup_codes: string[];
+        };
         /** Body_upload_document_documents_post */
         Body_upload_document_documents_post: {
             /**
@@ -1075,6 +1331,33 @@ export interface components {
             has_embedding: boolean;
             /** Is Ocr */
             is_ocr: boolean;
+        };
+        /** DeviceOut */
+        DeviceOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Browser */
+            browser: string;
+            /** Os */
+            os: string;
+            /**
+             * First Seen
+             * Format: date-time
+             */
+            first_seen: string;
+            /**
+             * Last Active
+             * Format: date-time
+             */
+            last_active: string;
+            /**
+             * Current
+             * @description This browser.
+             */
+            current: boolean;
         };
         /** DocumentOut */
         DocumentOut: {
@@ -1381,6 +1664,24 @@ export interface components {
             workspace: components["schemas"]["WorkspaceOut"];
             /** Guest Expires At */
             guest_expires_at?: string | null;
+            /**
+             * Two Factor Enabled
+             * @default false
+             */
+            two_factor_enabled: boolean;
+            /**
+             * Two Factor Setup Required
+             * @description Staff or admin without 2FA: only the account pages work until it is set up.
+             * @default false
+             */
+            two_factor_setup_required: boolean;
+        };
+        /** PasswordChangeIn */
+        PasswordChangeIn: {
+            /** Current Password */
+            current_password: string;
+            /** New Password */
+            new_password: string;
         };
         /** ProposeIn */
         ProposeIn: {
@@ -1398,6 +1699,13 @@ export interface components {
             knowledge_gap: boolean;
             /** Escalation Id */
             escalation_id?: string | null;
+        };
+        /** ReauthIn */
+        ReauthIn: {
+            /** Password */
+            password: string;
+            /** Code */
+            code?: string | null;
         };
         /** RejectIn */
         RejectIn: {
@@ -1456,6 +1764,11 @@ export interface components {
              * Format: date-time
              */
             created_at: string;
+        };
+        /** RevokedOut */
+        RevokedOut: {
+            /** Logged Out */
+            logged_out: number;
         };
         /** RoleIn */
         RoleIn: {
@@ -1516,6 +1829,21 @@ export interface components {
             keyword_count: number;
             /** Hits */
             hits: components["schemas"]["SearchHitOut"][];
+        };
+        /** SetupOut */
+        SetupOut: {
+            /**
+             * Secret
+             * @description For typing into the app by hand.
+             */
+            secret: string;
+            /** Otpauth Uri */
+            otpauth_uri: string;
+            /**
+             * Qr Svg
+             * @description The QR code as an SVG data: URI (made on this server).
+             */
+            qr_svg: string;
         };
         /** SignupIn */
         SignupIn: {
@@ -1677,6 +2005,30 @@ export interface components {
             /** Section */
             section: string | null;
         };
+        /**
+         * TwoFactorRequiredOut
+         * @description The password was right; now the 2FA code (POST /auth/2fa/verify) within 5 minutes.
+         */
+        TwoFactorRequiredOut: {
+            /**
+             * Two Factor Required
+             * @default true
+             * @constant
+             */
+            two_factor_required: true;
+        };
+        /** TwoFactorStatusOut */
+        TwoFactorStatusOut: {
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Required
+             * @description Staff and admins must have 2FA.
+             */
+            required: boolean;
+            /** Backup Codes Left */
+            backup_codes_left: number;
+        };
         /** UserOut */
         UserOut: {
             /**
@@ -1700,6 +2052,11 @@ export interface components {
             created_at: string;
             /** Last Login At */
             last_login_at: string | null;
+            /**
+             * Two Factor Enabled
+             * @default false
+             */
+            two_factor_enabled: boolean;
         };
         /** ValidationError */
         ValidationError: {
@@ -1847,6 +2204,19 @@ export interface components {
              */
             example_questions?: string[];
         };
+        /** CodeIn */
+        app__api__auth__CodeIn: {
+            /**
+             * Code
+             * @description 6-digit code or a backup code.
+             */
+            code: string;
+        };
+        /** CodeIn */
+        app__api__twofactor__CodeIn: {
+            /** Code */
+            code: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -1956,6 +2326,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["LoginIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeOut"] | components["schemas"]["TwoFactorRequiredOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    verify_two_factor_auth_2fa_verify_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["app__api__auth__CodeIn"];
             };
         };
         responses: {
@@ -2123,6 +2526,248 @@ export interface operations {
             };
         };
     };
+    list_devices_me_sessions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceOut"][];
+                };
+            };
+        };
+    };
+    log_out_device_me_sessions__session_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    log_out_other_devices_me_sessions_revoke_others_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevokedOut"];
+                };
+            };
+        };
+    };
+    change_password_me_password_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordChangeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    two_factor_status_me_2fa_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TwoFactorStatusOut"];
+                };
+            };
+        };
+    };
+    start_setup_me_2fa_setup_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupOut"];
+                };
+            };
+        };
+    };
+    enable_me_2fa_enable_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["app__api__twofactor__CodeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupCodesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disable_me_2fa_disable_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    regenerate_backup_codes_me_2fa_backup_codes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupCodesOut"];
+                };
+            };
+        };
+    };
+    reauthenticate_me_reauth_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReauthIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_users_admin_users_get: {
         parameters: {
             query?: {
@@ -2178,6 +2823,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["UserOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_two_factor_admin_users__user_id__2fa_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

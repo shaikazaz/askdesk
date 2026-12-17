@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Route, Routes } from 'react-router'
 import { hasAccount, isAdmin, isStaff, useSessionEndedHandler } from './auth/session'
+import { ReauthProvider } from './auth/Reauth'
 import { RequireAuth } from './components/AppShell'
 import { AdminUsersPage } from './pages/AdminUsers'
 import { ApprovalsPage } from './pages/Approvals'
@@ -23,6 +24,7 @@ import { KnowledgeGapsPage } from './pages/KnowledgeGaps'
 import { GlossaryPage } from './pages/Glossary'
 import { InsightsPage } from './pages/Insights'
 import { MyEscalationsPage } from './pages/MyEscalations'
+import { DevicesPage, SecurityPage, SetupTwoFactorPage } from './pages/Security'
 import { VerifiedAnswersPage } from './pages/VerifiedAnswers'
 
 export function makeQueryClient(): QueryClient {
@@ -38,7 +40,9 @@ export function makeQueryClient(): QueryClient {
 export function AppRoutes() {
   useSessionEndedHandler()
   return (
-    <Routes>
+    <>
+      <ReauthProvider />
+      <Routes>
       <Route path="/" element={<StartPage />} />
       <Route path="/w/:slug/login" element={<LoginPage />} />
       <Route path="/w/:slug/signup" element={<SignupPage />} />
@@ -50,6 +54,9 @@ export function AppRoutes() {
       </Route>
       <Route element={<RequireAuth allow={hasAccount} />}>
         <Route path="/my-escalations" element={<MyEscalationsPage />} />
+        <Route path="/setup-2fa" element={<SetupTwoFactorPage />} />
+        <Route path="/devices" element={<DevicesPage />} />
+        <Route path="/security" element={<SecurityPage />} />
       </Route>
       <Route element={<RequireAuth allow={isStaff} />}>
         <Route path="/documents" element={<DocumentsPage />} />
@@ -66,7 +73,8 @@ export function AppRoutes() {
         <Route path="/admin/users" element={<AdminUsersPage />} />
       </Route>
       <Route path="*" element={<NotFoundPage />} />
-    </Routes>
+      </Routes>
+    </>
   )
 }
 

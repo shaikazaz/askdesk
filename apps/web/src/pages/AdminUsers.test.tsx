@@ -18,6 +18,7 @@ const user = (o: Partial<UserOut>): UserOut => ({
   is_active: true,
   created_at: '2026-12-01T00:00:00Z',
   last_login_at: null,
+  two_factor_enabled: false,
   ...o,
 })
 

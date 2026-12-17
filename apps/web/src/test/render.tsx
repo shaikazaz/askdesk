@@ -48,6 +48,8 @@ export function makeMe(overrides: Partial<Me> = {}): Me {
     is_guest: false,
     guest_expires_at: null,
     workspace: { slug: 'cse', name: 'CSE Department', is_demo: false, example_questions: [] },
+    two_factor_enabled: false,
+    two_factor_setup_required: false,
     ...overrides,
   }
 }

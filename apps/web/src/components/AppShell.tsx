@@ -17,7 +17,12 @@ export const MENU: Item[] = [
   { label: 'Glossary', to: '/glossary', show: isStaff },
   { label: 'Insights', to: '/insights', show: isStaff },
   { label: 'Users', to: '/admin/users', show: isAdmin },
+  { label: 'Devices', to: '/devices', show: hasAccount },
+  { label: 'Security', to: '/security', show: hasAccount },
 ]
+
+// Pages a staff member or admin may open before 2FA is set up (SPEC A10).
+const SETUP_ALLOWED = new Set(['/setup-2fa', '/devices', '/security'])
 
 const LINK =
   'flex min-h-11 items-center rounded-lg px-3 text-base font-medium focus-visible:outline-2 focus-visible:outline-blue-700'
@@ -123,7 +128,8 @@ export function AppShell({ me }: { me: Me }) {
   )
 }
 
-// Route guard: not logged in -> the start page; wrong role -> the chat page.
+// Route guard: not logged in -> the start page; staff or admin without 2FA -> the setup
+// page (the API refuses everything else for them anyway); wrong role -> the chat page.
 export function RequireAuth({ allow }: { allow?: (me: Me) => boolean }) {
   const { data: me, isPending, isError } = useMe()
   const location = useLocation()
@@ -135,6 +141,9 @@ export function RequireAuth({ allow }: { allow?: (me: Me) => boolean }) {
     )
   }
   if (isError || !me) return <Navigate to="/" replace state={{ from: location.pathname }} />
+  if (me.two_factor_setup_required && !SETUP_ALLOWED.has(location.pathname)) {
+    return <Navigate to="/setup-2fa" replace />
+  }
   if (allow && !allow(me)) return <Navigate to="/chat" replace />
   return <AppShell me={me} />
 }

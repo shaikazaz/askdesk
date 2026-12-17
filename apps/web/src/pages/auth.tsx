@@ -5,7 +5,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, type ReactNode, useRef, useState, useEffect } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router'
-import { api, errorMessage, unwrap } from '../api/client'
+import { ApiError, type Me, api, errorMessage, unwrap } from '../api/client'
 import {
   ME_KEY,
   isValidSlug,
@@ -18,6 +18,8 @@ import {
 import { Alert, Button, Spinner, TextField } from '../components/ui'
 
 const PASSWORD_MIN = 10
+// SPEC A15: the server checks the rest and says exactly why a password is refused.
+const PASSWORD_HINT = `At least ${PASSWORD_MIN} characters. Not a common password, and not your email name.`
 
 function AuthCard({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -114,15 +116,79 @@ export function LoginPage() {
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [code, setCode] = useState('')
+  const [step, setStep] = useState<'password' | 'code'>('password')
+  const [notice, setNotice] = useState('')
+  const finish = (me: Me) => {
+    rememberWorkspace(slug)
+    queryClient.clear()
+    queryClient.setQueryData(ME_KEY, me)
+    // Staff and admins without 2FA must set it up first (SPEC A10).
+    navigate(me.two_factor_setup_required ? '/setup-2fa' : '/chat', { replace: true })
+  }
   const login = useMutation({
     mutationFn: () => unwrap(api.POST('/w/{slug}/auth/login', { params: { path: { slug } }, body: { email, password } })),
-    onSuccess: (me) => {
-      rememberWorkspace(slug)
-      queryClient.clear()
-      queryClient.setQueryData(ME_KEY, me)
-      navigate('/chat', { replace: true })
+    onSuccess: (data) => {
+      if ('two_factor_required' in data) {
+        setNotice('')
+        setStep('code') // the password was right; the 2FA code comes next (5 minutes)
+        return
+      }
+      finish(data)
     },
   })
+  const verify = useMutation({
+    mutationFn: () => unwrap(api.POST('/auth/2fa/verify', { body: { code: code.trim() } })),
+    onSuccess: finish,
+    onError: (error) => {
+      if (error instanceof ApiError && error.code === 'two_factor_expired') {
+        setStep('password')
+        setCode('')
+        setNotice(error.message)
+      }
+    },
+  })
+
+  if (step === 'code') {
+    return (
+      <AuthCard title="Enter your code">
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault()
+            verify.mutate()
+          }}
+        >
+          <p className="text-slate-700">Open your authenticator app and type the 6-digit code for AskDesk.</p>
+          <TextField
+            label="Authentication code"
+            autoComplete="one-time-code"
+            inputMode="text"
+            autoFocus
+            required
+            maxLength={20}
+            hint="No phone? Type one of your backup codes instead."
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+          />
+          {verify.isError && <Alert>{errorMessage(verify.error)}</Alert>}
+          <Button type="submit" className="w-full" busy={verify.isPending}>
+            Verify
+          </Button>
+          <Button
+            variant="ghost"
+            className="w-full"
+            onClick={() => {
+              setStep('password')
+              setCode('')
+            }}
+          >
+            Back
+          </Button>
+        </form>
+      </AuthCard>
+    )
+  }
   return (
     <AuthCard title={`Log in to ${slug}`}>
       <form
@@ -132,6 +198,7 @@ export function LoginPage() {
           login.mutate()
         }}
       >
+        {notice && <Alert kind="info">{notice}</Alert>}
         <TextField label="Email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
         <TextField
           label="Password"
@@ -197,7 +264,7 @@ export function SignupPage() {
           autoComplete="new-password"
           required
           minLength={PASSWORD_MIN}
-          hint={`At least ${PASSWORD_MIN} characters.`}
+          hint={PASSWORD_HINT}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
@@ -344,7 +411,7 @@ export function ResetPasswordPage() {
           autoComplete="new-password"
           required
           minLength={PASSWORD_MIN}
-          hint={`At least ${PASSWORD_MIN} characters.`}
+          hint={PASSWORD_HINT}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
         />
