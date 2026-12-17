@@ -57,7 +57,7 @@ export function UploadDialog({
             type="file"
             accept={ACCEPT}
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            className="min-h-11 w-full rounded-lg border border-slate-300 bg-white p-2 text-base file:mr-3 file:min-h-9 file:rounded-md file:border-0 file:bg-blue-100 file:px-3 file:text-blue-900"
+            className="min-h-11 w-full rounded-lg border border-slate-500 bg-white p-2 text-base file:mr-3 file:min-h-9 file:rounded-md file:border-0 file:bg-blue-100 file:px-3 file:text-blue-900"
           />
         </div>
         <TextField

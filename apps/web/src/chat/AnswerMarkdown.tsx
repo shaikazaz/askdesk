@@ -44,7 +44,6 @@ export function AnswerMarkdown({
             <button
               type="button"
               onClick={() => onOpen(citation)}
-              aria-label={`Source ${citation.n}: ${citation.title}${citation.doc_date ? `, ${formatDate(citation.doc_date)}` : ''}${citation.page ? `, page ${citation.page}` : ''}${freshnessNote(citation) ? `. ${freshnessNote(citation)}` : ''}`}
               title={freshnessNote(citation) ?? undefined}
               data-inline-chip
               // Small inside the sentence; the ::before layer makes the tap area 44 px+
@@ -53,8 +52,17 @@ export function AnswerMarkdown({
               // 9D: a small ruled slip, "Source 1" (ST11: no "S1" jargon)
               className={`relative mx-0.5 inline-flex items-center gap-1 rounded border px-1.5 align-baseline text-sm font-medium leading-5 transition-colors before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] focus-visible:outline-2 focus-visible:outline-blue-700 ${freshnessNote(citation) ? 'border-amber-700 text-amber-800 hover:bg-amber-50' : 'border-blue-700 text-blue-800 hover:bg-blue-50'}`}
             >
+              {/* 9D (WCAG 2.5.3): the name is built from the visible text plus screen-reader-only
+                  words, so it starts with what is on screen: "Source 1: Exam rules, 16 Jul 2025, page 3" */}
               Source {citation.n}
-              {citation.doc_date && <span className="font-normal text-slate-600">{formatDate(citation.doc_date)}</span>}
+              <span className="sr-only">
+                {`: ${citation.title}${citation.doc_date ? `, ${formatDate(citation.doc_date)}` : ''}${citation.page ? `, page ${citation.page}` : ''}${freshnessNote(citation) ? `. ${freshnessNote(citation)}` : ''}`}
+              </span>
+              {citation.doc_date && (
+                <span aria-hidden="true" className="font-normal text-slate-600">
+                  {formatDate(citation.doc_date)}
+                </span>
+              )}
               {freshnessNote(citation) && <span aria-hidden="true">↻</span>}
             </button>
           )

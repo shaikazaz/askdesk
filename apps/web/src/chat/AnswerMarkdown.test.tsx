@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { AnswerMarkdown, linkMarkers } from './AnswerMarkdown'
@@ -30,7 +30,10 @@ describe('AnswerMarkdown', () => {
     const chip = screen.getByRole('button', {
       name: 'Source 1: Exam rules, 16 Jul 2025, page 3. Changed later by Circular 15 (11 Dec 2026)',
     })
-    expect(chip).toHaveTextContent('Source 116 Jul 2025') // 9D: "Source 1" and the date
+    // 9D: on screen "Source 1" and the date; the date copy is hidden from screen readers
+    // (they already hear it in the name)
+    expect(chip).toHaveTextContent(/^Source 1/)
+    expect(within(chip).getByText('16 Jul 2025')).toHaveAttribute('aria-hidden', 'true')
     expect(chip).toHaveAttribute('title', 'Changed later by Circular 15 (11 Dec 2026)')
   })
 

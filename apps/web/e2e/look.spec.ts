@@ -1,0 +1,92 @@
+// 9D: the look on phone + PC. A visual smoke run (screenshots kept as a CI artifact in
+// e2e-screenshots/, never committed), an axe WCAG 2.1 A/AA check of the main screens, and
+// WE5: a very long document title and file name wrap instead of pushing the page sideways.
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test, type Page, type TestInfo } from '@playwright/test'
+import { STAFF_EMAIL, expectNoSideScroll, expectTouchTargets, logIn, openMenu, uniqueWord } from './helpers'
+import { makePdf } from './pdf'
+
+async function shot(page: Page, info: TestInfo, name: string) {
+  await page.screenshot({ path: `e2e-screenshots/${info.project.name}/${name}.png` })
+}
+
+async function expectAccessible(page: Page, screen: string) {
+  const result = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+  const problems = result.violations.map(
+    (v) => `${screen}: ${v.id} (${v.impact}) at ${v.nodes.map((n) => n.target.join(' ')).join(' | ')}`,
+  )
+  expect(problems, 'axe WCAG A/AA violations').toEqual([])
+}
+
+test('start, login and chat pass axe and fit the screen', async ({ page }, info) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'AskDesk', level: 1 })).toBeVisible()
+  await expectNoSideScroll(page)
+  await expectAccessible(page, 'start')
+  await shot(page, info, 'start')
+
+  await page.goto('/w/e2e/login')
+  await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible()
+  await expectAccessible(page, 'login')
+  await shot(page, info, 'login')
+
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Try the demo' }).click()
+  await expect(page).toHaveURL(/\/chat$/)
+  await expect(page.getByLabel('Your question')).toBeVisible()
+  await expectAccessible(page, 'chat')
+  await shot(page, info, 'chat-empty')
+
+  await page.getByRole('button', { name: 'What time should I reach the exam hall?' }).click()
+  const answer = page.getByRole('article', { name: 'Answer' })
+  await expect(answer.getByText('This is a fake answer')).toBeVisible()
+  await expect(answer.getByRole('button', { name: 'Copy answer' })).toBeVisible()
+  await expect(answer.getByText(/^Answered \d{1,2} \w{3} \d{4}$/)).toBeVisible()
+  await expectTouchTargets(page)
+  await expectNoSideScroll(page)
+  await expectAccessible(page, 'chat answer')
+  await shot(page, info, 'chat-answer')
+
+  await answer.locator('[data-inline-chip]').first().click()
+  const viewer = page.getByRole('dialog', { name: 'Source 1' })
+  await expect(viewer.locator('blockquote')).toBeVisible()
+  await expectAccessible(page, 'source viewer')
+  await shot(page, info, 'source')
+  // WE4: Tab stays in the dialog; Escape closes it
+  for (let i = 0; i < 6; i++) await page.keyboard.press('Tab')
+  expect(await viewer.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(viewer).toBeHidden()
+})
+
+test('long document names wrap on the documents screens (WE5)', async ({ page }, info) => {
+  const word = uniqueWord()
+  // one 200-character "word": no spaces to break at
+  const title = `Notification${word}${'RevisedExaminationScheduleForAllBranches'.repeat(4)}`.slice(0, 200)
+  await logIn(page, STAFF_EMAIL)
+  await openMenu(page, 'Documents')
+  await expect(page.getByRole('heading', { name: 'Documents' })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Upload' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Upload a document' })
+  await dialog.getByLabel(/File \(PDF/).setInputFiles({
+    name: `${title}.pdf`,
+    mimeType: 'application/pdf',
+    buffer: makePdf([`${word} examination schedule for all branches of the college.`, 'Exams start at ten in the morning.']),
+  })
+  await dialog.getByLabel('Title').fill(title)
+  await dialog.getByLabel('Document date').fill('2026-07-01')
+  await dialog.getByRole('button', { name: 'Upload' }).click()
+
+  await expect(page.getByRole('heading', { name: title })).toBeVisible()
+  await expectNoSideScroll(page)
+  await expectAccessible(page, 'document detail')
+  await shot(page, info, 'document-detail')
+
+  await openMenu(page, 'Documents')
+  await expect(page.getByText(title, { exact: true }).first()).toBeVisible()
+  await expectNoSideScroll(page)
+  await expectTouchTargets(page)
+  await expectAccessible(page, 'documents')
+  await shot(page, info, 'documents')
+})

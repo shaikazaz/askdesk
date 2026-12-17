@@ -1,7 +1,17 @@
 # AskDesk Status
 
 ## Current
-Prompt 9C2 (deep-review fixes, round 2): built and tested (2026-12-17). Decisions D43-D46 pending owner approval.
+Prompt 9D (UI polish with Hallmark + Unslop): built and tested (2026-12-17). Decisions D47-D50 pending owner approval; the owner picks direction A or B in `private/ui/compare.html`.
+- [x] 9C.1 Two directions: A "editorial notice board" (built) and B "modern minimal" (screenshots only), side by side in private/ui/compare.html (D47)
+- [x] 9C.2 DESIGN.md + `@theme` tokens in index.css, self-hosted IBM Plex Sans + Source Serif 4, lucide-react icons (D48)
+- [x] 9C.3 Start page (what it does, example answer with its source, how it works, why to trust it), login/sign-up/2FA restyled through the shared components, chat
+- [x] 9C.4 Staff screens follow the same components (card lists stack on phones; fields at 3:1)
+- [x] 9C.4b ST2 removed-sentence note, ST6 highlighted sentence + "Open page N" (`GET /sources/{chunk_id}/page`), ST7 "From AY" chip, ST8 answer date, ST9 copy answer, ST11 "Source 1" + "My questions to coordinators", ST14 no document list / coordinator only on not-found, WE4 dialog focus trap + inert page, WE5 long names wrap (+ e2e), DO12 chunk preview note, "What's new" (`GET /whats-new`) (D49)
+- [x] 9C.5 Hallmark sloplint 14 FAIL → 0 FAIL, 0 REFLEX; Unslop audit (REPORT); axe in e2e (D50); Lighthouse mobile start page 92 / 100 / 96 / 91 (production build with gzip)
+- [x] Tests (local): web 182 passed + 2 skipped, typecheck clean; API touched files 538 passed; ruff clean. Full Playwright (incl. new look.spec) runs in CI
+
+## Prompt 9C2
+Prompt 9C2 (deep-review fixes, round 2): done (2026-12-17), CI green (runs 50052562938 and 50052578381: API, web, E2E; security 50052562389). Decisions D43-D46 pending owner approval.
 - [x] Security/deploy: AC1 2FA enable needs (and no longer grants) re-auth; AC2 login re-checks the password after its lock; QA2 ENV required; QA1 CI never cancels main + more E2E paths; QA9 production refusals; QA10 worker waits for a healthy api
 - [x] Answers: AN1-AN11, ST1 (question counts + code-checked arithmetic), ST2 (one "Not in the documents" line), ST3; grounding eval on local Ollama: correct 50.0 → 54.5 with answer-v4; answer-v6 not adopted (D46)
 - [x] Documents: DO1-DO8, DO10, DO11 (+ QA8 stuck-document sweep); dry run of what reprocessing would change: in the REPORT

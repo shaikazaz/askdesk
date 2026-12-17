@@ -94,7 +94,7 @@ export function AdminUsersPage() {
               <select
                 value={user.role}
                 onChange={(e) => setChange({ user, role: e.target.value as Role })}
-                className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 text-base"
+                className="min-h-11 rounded-lg border border-slate-500 bg-white px-3 text-base focus:outline-2 focus:outline-blue-700"
               >
                 {(Object.keys(ROLE_LABEL) as Role[]).map((role) => (
                   <option key={role} value={role}>

@@ -58,26 +58,23 @@ export function FeedbackBar({
   return (
     <div className="flex flex-col gap-2 border-t border-slate-200 pt-2">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm text-slate-600">Was this helpful?</span>
         <button
           type="button"
           aria-pressed={rating === 'up'}
-          aria-label="Helpful"
           disabled={send.isPending}
           onClick={up}
           className={`${THUMB} ${rating === 'up' ? 'border-green-700 bg-green-50 text-green-800' : 'border-slate-500 bg-white text-slate-800 hover:bg-slate-100'}`}
         >
-          <ThumbsUp aria-hidden="true" size={16} strokeWidth={1.75} /> Yes
+          <ThumbsUp aria-hidden="true" size={16} strokeWidth={1.75} /> Helpful
         </button>
         <button
           type="button"
           aria-pressed={rating === 'down'}
-          aria-label="Not helpful"
           disabled={send.isPending}
           onClick={() => setAsking(true)}
           className={`${THUMB} ${rating === 'down' ? 'border-red-700 bg-red-50 text-red-800' : 'border-slate-500 bg-white text-slate-800 hover:bg-slate-100'}`}
         >
-          <ThumbsDown aria-hidden="true" size={16} strokeWidth={1.75} /> No
+          <ThumbsDown aria-hidden="true" size={16} strokeWidth={1.75} /> Not helpful
         </button>
       </div>
       {rating && !asking && (

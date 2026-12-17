@@ -38,7 +38,7 @@ function Menu({ me, onNavigate }: { me: Me; onNavigate: () => void }) {
           <li key={item.label}>
             <span
               aria-disabled="true"
-              className={`${LINK} cursor-not-allowed justify-between text-slate-400`}
+              className={`${LINK} cursor-not-allowed justify-between text-slate-500`}
               title="Coming soon"
             >
               {item.label}

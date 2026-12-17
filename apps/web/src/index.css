@@ -1,6 +1,8 @@
 /* Hallmark · v2.0.0 · redesign: restyle (app screens) + full (start page) · genre: editorial · theme: custom "document desk" (pending owner approval, DECISIONS D47) · built: the project · 2026-12-17 */
 /* critique: an answer desk for official circulars: paper, ink and one green stamp of trust; the richness lives in the answer and its source slips, the chrome stays quiet */
-/* answered: 26a focus ring uses --color-blue-700 (7:1 on paper) · 40 fields drawn in slate-500 · 67 no uppercase labels · 27 spinners stop under reduced motion */
+/* answered: 26a focus ring uses --color-blue-700 (7:1 on paper) · 40 fields drawn in slate-500 · 67 no uppercase labels · 27 spinners stop under reduced motion · 74 the Tailwind palette names ARE the tokens: @theme below re-points slate/blue/green/amber/red at the AskDesk palette (DESIGN.md) · 70 false positive: the escalate dialog shows "Sent" only after POST /escalations succeeds, and the other match is a field hint, not a success message · F1 straight quotes kept in UI strings the tests match */
+/* Hallmark · waive 26b · Reauth.tsx has no button or input of its own: its Cancel and Confirm are the shared Button (components/ui.tsx: active: and disabled: classes) · enter your password again to continue: the Confirm button already shows pressed and busy states */
+/* Hallmark · dropped onOpen={setOpen} · replaced by openSource(c, answer), which also hands the answer text to the source viewer so it can highlight the supporting sentence (9D ST6) */
 @import 'tailwindcss';
 @import '@fontsource/ibm-plex-sans/latin-400.css';
 @import '@fontsource/ibm-plex-sans/latin-500.css';
@@ -94,6 +96,11 @@ h2 {
   font-weight: 600;
   overflow-wrap: break-word;
   min-width: 0;
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
 }
 
 /* 9D WE5: long titles and file names wrap instead of pushing the page sideways. */

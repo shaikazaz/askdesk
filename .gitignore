@@ -20,6 +20,7 @@ dist
 *.log
 test-results
 playwright-report
+e2e-screenshots
 
 # Local-only extra CA certificates (e.g. antivirus HTTPS scanning)
 infra/certs/*.crt

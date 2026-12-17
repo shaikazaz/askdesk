@@ -557,22 +557,25 @@ export function ChatPage() {
             onKeyDown={onKeyDown}
             placeholder="Type your question…"
             aria-describedby="question-help"
-            className="min-h-11 flex-1 resize-none rounded-xl border border-slate-300 bg-white px-3 py-2 text-base focus:border-blue-700 focus:outline-2 focus:outline-blue-200"
+            className="min-h-11 flex-1 resize-none rounded-xl border border-slate-500 bg-white px-3 py-2 text-base focus:border-blue-700 focus:outline-2 focus:outline-blue-700"
           />
           <Button type="submit" busy={busy} disabled={!question.trim() || tooLong}>
             Ask
           </Button>
         </div>
         <div id="question-help" className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-          <span>
-            Don&apos;t type personal information (phone numbers, roll numbers, addresses).{' '}
+          {/* 9D: the note and its link sit side by side, so the 44 px link no longer stretches the note's lines */}
+          <span className="flex flex-wrap items-center gap-x-1">
+            Don&apos;t type personal information (phone numbers, roll numbers, addresses).
             <Link to="/privacy" className="inline-flex min-h-11 min-w-11 items-center justify-center underline">
               Privacy
             </Link>
           </span>
-          <span className={tooLong ? 'font-semibold text-red-700' : undefined}>
-            {left && `${left.left} of ${left.limit} questions left today · `}
-            {question.trim().length}/{MAX_QUESTION}
+          <span className="flex gap-3">
+            {left && <span>{`${left.left} of ${left.limit} questions left today`}</span>}
+            <span className={`tabular-nums ${tooLong ? 'font-semibold text-red-700' : ''}`}>
+              {question.trim().length}/{MAX_QUESTION}
+            </span>
           </span>
         </div>
         {personal && (

@@ -28,7 +28,7 @@ export function TextArea({
         value={value}
         aria-describedby={`${id}-help`}
         aria-invalid={tooLong || undefined}
-        className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base text-slate-900 focus:border-blue-700 focus:outline-2 focus:outline-blue-200"
+        className="min-h-11 w-full rounded-lg border border-slate-500 bg-white px-3 py-2 text-base text-slate-900 focus:border-blue-700 focus:outline-2 focus:outline-blue-700"
         {...props}
       />
       <p id={`${id}-help`} className="flex justify-between gap-2 text-sm text-slate-500">
@@ -127,7 +127,7 @@ export function SourcePicker({ selected, onChange }: { selected: string[]; onCha
         placeholder="Filter by title"
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
-        className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-base"
+        className="min-h-11 w-full rounded-lg border border-slate-500 bg-white px-3 text-base focus:outline-2 focus:outline-blue-700"
       />
       {docs.isPending && <Loading label="Loading documents…" />}
       {docs.isError && <Alert>{errorMessage(docs.error)}</Alert>}
