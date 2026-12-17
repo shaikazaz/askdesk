@@ -42,7 +42,7 @@ test('a student signs up, confirms the email, logs in, asks and opens a citation
 
   // The inline chip, then the full-size row in the Sources list.
   await answer.locator('[data-inline-chip]').first().click()
-  const viewer = page.getByRole('dialog', { name: 'Source S1' })
+  const viewer = page.getByRole('dialog', { name: 'Source 1' })
   await expect(viewer.locator('blockquote')).toBeVisible()
   // Version-aware: the revised rules (45 minutes) are cited, never the replaced v1 (30).
   await expect(viewer).toContainText('Examination Rules 2026 (Revised)')

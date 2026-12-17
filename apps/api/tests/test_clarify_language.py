@@ -90,9 +90,10 @@ def test_closest_documents_are_distinct_close_and_at_most_three():
     assert closest_documents(hits, min_similarity=0.9) == []
 
 
-def test_clarify_message_lists_the_documents():
+def test_clarify_message_points_to_the_document_buttons():
+    # 9D ST14: the documents are listed once, as buttons (suggestions), not in the text too
     message = clarify_message([{"title": "Exam rules"}, {"title": "Library"}])
-    assert "- Exam rules\n- Library" in message and "ask again" in message
+    assert "Exam rules" not in message and "documents below" in message and "ask again" in message
 
 
 @pytest.fixture
@@ -131,7 +132,7 @@ async def test_a_vague_question_gets_a_clarifying_question(app, db_client, membe
     assert done["answer_type"] == "clarify"
     titles = {s["title"] for s in done["suggestions"]}
     assert titles == {"Exam rules", "Lab exam notice"}
-    assert "Do you mean one of these documents?" in done["content"]
+    assert "documents below" in done["content"]  # 9D ST14: listed once, as buttons
 
 
 async def test_not_found_shows_the_closest_documents(app, db_client, member):

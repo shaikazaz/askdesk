@@ -7,8 +7,10 @@
 // question it answers; "Not my question" asks again with normal search. SPEC G1: thumbs
 // up / down under every answer; a thumbs-down asks why and offers "Ask a coordinator".
 import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { Copy } from 'lucide-react'
 import { Link } from 'react-router'
-import { ApiError } from '../api/client'
+import { useQuery } from '@tanstack/react-query'
+import { ApiError, api, unwrap } from '../api/client'
 import { chatStorageKey, isStaff, useMe } from '../auth/session'
 import { AnswerMarkdown } from '../chat/AnswerMarkdown'
 import { type AnswerType, type Citation, type Suggestion, type VerifiedSource, askStream } from '../chat/ask'
@@ -44,6 +46,8 @@ type AssistantMessage = {
   suggestions?: Suggestion[] // SPEC D12: closest documents
   standalone?: string | null // 9C C5: the follow-up as AskDesk understood it
   backup?: boolean // 9C C7: the backup AI answered
+  removed?: number // 9D ST2: sentences the source check removed
+  answeredAt?: string // 9D ST8
 }
 type Message = UserMessage | AssistantMessage
 
@@ -106,7 +110,7 @@ function SourcesList({ citations, onOpen }: { citations: Citation[]; onOpen: (c:
   if (!citations.length) return null
   return (
     <div className="mt-2 border-t border-slate-200 pt-2">
-      <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Sources</p>
+      <p className="mb-1 text-sm font-medium text-slate-700">Sources</p>
       <ul className="flex flex-col gap-1">
         {citations.map((c) => (
           <li key={c.n}>
@@ -115,17 +119,22 @@ function SourcesList({ citations, onOpen }: { citations: Citation[]; onOpen: (c:
               onClick={() => onOpen(c)}
               className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-sm hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-700"
             >
-              <span className="shrink-0 rounded-full border border-blue-300 bg-blue-50 px-2 text-xs font-semibold text-blue-900">
-                S{c.n}
+              <span className="shrink-0 rounded border border-blue-700 px-1.5 text-sm font-medium text-blue-800">
+                Source {c.n}
               </span>
-              <span className="min-w-0">
-                <span className="block truncate font-medium text-slate-800">{c.title}</span>
-                <span className="block text-xs text-slate-500">
+              <span className="break-anywhere min-w-0 border-l-2 border-blue-700 pl-2">
+                <span className="block font-serif text-base text-slate-900">{c.title}</span>
+                <span className="block text-sm text-slate-600">
                   {formatDate(c.doc_date)}
-                  {placeLabel(c) && ` · ${placeLabel(c)}`}
+                  {placeLabel(c) && `, ${placeLabel(c).toLowerCase()}`}
                 </span>
+                {olderYear(c.academic_year) && (
+                  <span className="mt-0.5 inline-block rounded border border-slate-500 px-1 text-sm text-slate-700">
+                    From {c.academic_year}
+                  </span>
+                )}
                 {freshnessNote(c) && (
-                  <span className="block text-xs font-medium text-amber-800">{freshnessNote(c)}</span>
+                  <span className="block text-sm font-medium text-amber-800">{freshnessNote(c)}</span>
                 )}
               </span>
             </button>
@@ -140,7 +149,7 @@ function VerifiedSources({ sources }: { sources: VerifiedSource[] }) {
   if (!sources.length) return null
   return (
     <div className="border-t border-slate-200 pt-2">
-      <p className="mb-1 text-xs font-semibold uppercase tracking-wide text-slate-500">Checked against</p>
+      <p className="mb-1 text-sm font-medium text-slate-700">Checked against</p>
       <ul className="text-sm text-slate-700">
         {sources.map((s) => (
           <li key={s.document_id}>
@@ -176,6 +185,71 @@ function loadChat(userId: string | undefined): SavedChat {
   return { conversationId: null, messages: [] }
 }
 
+// 9D: "What's new": the newest documents this user can see (GET /whats-new: the D13 catalog
+// through the permission filter), so a student sees a new circular without asking first.
+function WhatsNew() {
+  const latest = useQuery({
+    queryKey: ['whats-new'],
+    queryFn: () => unwrap(api.GET('/whats-new')),
+    staleTime: 5 * 60_000,
+    retry: false,
+  })
+  if (!latest.data?.length) return null
+  return (
+    <section aria-labelledby="whats-new" className="mt-2 flex flex-col gap-2 border-t border-slate-300 pt-3">
+      <h2 id="whats-new" className="text-lg text-slate-900">
+        What&apos;s new
+      </h2>
+      <ul className="flex flex-col gap-1">
+        {latest.data.map((d) => (
+          <li key={`${d.title}-${d.doc_date}`} className="break-anywhere flex flex-wrap items-baseline justify-between gap-x-3 border-b border-slate-200 py-1">
+            <span className="font-serif text-base text-slate-900">{d.title}</span>
+            <span className="text-sm text-slate-600">{formatDate(d.doc_date)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+// 9D ST7: "From AY 2025-26" only on documents of an earlier academic year (July to June)
+function olderYear(label: string | null | undefined): boolean {
+  if (!label) return false
+  const now = new Date()
+  const start = now.getMonth() >= 6 ? now.getFullYear() : now.getFullYear() - 1
+  return Number(label.slice(3, 7)) < start
+}
+
+// 9D ST8 + ST9: when it was answered, and a copy with its sources and that date
+function AnsweredLine({ message }: { message: AssistantMessage }) {
+  const [copied, setCopied] = useState(false)
+  const day = new Date(message.answeredAt ?? Date.now()).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
+  const copy = async () => {
+    const sources = message.citations.map(
+      (c) => `Source ${c.n}: ${c.title}, ${formatDate(c.doc_date)}${c.page ? `, page ${c.page}` : ''}`,
+    )
+    const body = message.text.replace(/\[S(\d{1,2})\]/g, '[Source $1]')
+    const text = [body, sources.length ? `Sources:\n${sources.join('\n')}` : '', `Answered ${formatDate(day)} by AskDesk`]
+      .filter(Boolean)
+      .join('\n\n')
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopied(true)
+    } catch {
+      setCopied(false)
+    }
+  }
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600">
+      <span>Answered {formatDate(day)}</span>
+      <Button variant="ghost" className="min-h-11 px-2 text-sm" onClick={() => void copy()}>
+        <Copy aria-hidden="true" size={16} strokeWidth={1.75} />
+        {copied ? 'Copied' : 'Copy answer'}
+      </Button>
+    </div>
+  )
+}
+
 export function ChatPage() {
   const { data: me } = useMe()
   const [restored] = useState(() => loadChat(me?.id))
@@ -187,6 +261,11 @@ export function ChatPage() {
   const [previewDrafts, setPreviewDrafts] = useState(false)
   const [left, setLeft] = useState<{ left: number; limit: number } | null>(null) // 9C2 ST10
   const [open, setOpen] = useState<Citation | null>(null)
+  const [openFrom, setOpenFrom] = useState('') // 9D ST6: the answer, to highlight its sentence
+  const openSource = (c: Citation, answer: string) => {
+    setOpenFrom(answer)
+    setOpen(c)
+  }
   const [escalating, setEscalating] = useState<{ messageId?: string; question?: string } | null>(null)
   // SPEC I4: a gentle warning before a question that looks like personal information.
   const [personal, setPersonal] = useState<PersonalKind[] | null>(null)
@@ -269,6 +348,8 @@ export function ChatPage() {
             verifiedSources: done.verified?.sources ?? [],
             suggestions: done.suggestions ?? [],
             backup: done.backup_provider === true,
+            removed: (done.checks?.dropped_uncited ?? 0) + (done.checks?.dropped_ungrounded ?? 0),
+            answeredAt: new Date().toISOString(),
             streaming: false,
           }))
         } else if (event.type === 'error') {
@@ -331,7 +412,7 @@ export function ChatPage() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col">
       <div className="flex items-center justify-between gap-2 px-4 pt-4">
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900">Ask</h1>
+        <h1 className="text-3xl text-slate-900">Ask</h1>
         <div className="flex flex-wrap justify-end gap-2">
           {canEscalate && (
             <Button variant="ghost" onClick={() => setEscalating({})}>
@@ -355,7 +436,7 @@ export function ChatPage() {
             <p className="text-slate-600">
               Ask about rules, dates and notices. Every answer shows the documents it comes from.
             </p>
-            <p className="text-sm font-semibold text-slate-700">Try one of these:</p>
+            <p className="text-sm font-medium text-slate-700">Try one of these:</p>
             <ul className="flex flex-col gap-2">
               {examples.map((example) => (
                 <li key={example}>
@@ -363,19 +444,20 @@ export function ChatPage() {
                     type="button"
                     onClick={() => void ask(example)}
                     disabled={busy}
-                    className="min-h-11 w-full rounded-xl border border-slate-200 bg-white px-4 py-2 text-left text-base text-slate-800 hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-700"
+                    className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-4 py-2 text-left text-base text-slate-800 transition-colors hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-700"
                   >
                     {example}
                   </button>
                 </li>
               ))}
             </ul>
+            <WhatsNew />
           </div>
         )}
 
         {messages.map((m) =>
           m.role === 'user' ? (
-            <div key={m.id} className="ml-8 self-end rounded-2xl rounded-br-sm bg-blue-800 px-4 py-2 text-white sm:ml-24">
+            <div key={m.id} className="ml-8 self-end rounded-xl rounded-br-sm bg-slate-900 px-4 py-2 text-slate-50 sm:ml-24">
               <span className="sr-only">You asked: </span>
               <p className="whitespace-pre-wrap break-words">{m.text}</p>
             </div>
@@ -384,7 +466,7 @@ export function ChatPage() {
               key={m.id}
               aria-busy={m.streaming}
               aria-label="Answer"
-              className="mr-2 flex flex-col gap-2 rounded-2xl rounded-bl-sm border border-slate-200 bg-white px-4 py-3 shadow-sm sm:mr-16"
+              className="break-anywhere mr-2 flex flex-col gap-2 rounded-xl rounded-bl-sm border border-slate-300 bg-white px-4 py-3 sm:mr-16"
             >
               {m.standalone && <p className="text-sm text-slate-600">Answering: &ldquo;{m.standalone}&rdquo;</p>}
               <AnswerBadges message={m} />
@@ -397,15 +479,29 @@ export function ChatPage() {
               {m.answerType === 'error' ? (
                 <Alert>{m.text}</Alert>
               ) : m.text ? (
-                <AnswerMarkdown text={m.text} citations={m.citations} onOpen={setOpen} />
+                // 9D ST2: while it streams the text is a grey draft; the checked text replaces it
+                <div className={m.streaming ? 'text-slate-500' : undefined}>
+                  {m.streaming && (
+                    <p className="mb-1 flex items-center gap-2 text-sm text-slate-600">
+                      <Spinner /> Checking sources…
+                    </p>
+                  )}
+                  <AnswerMarkdown text={m.text} citations={m.citations} onOpen={(c) => openSource(c, m.text)} />
+                </div>
               ) : (
                 <p className="flex items-center gap-2 text-slate-500">
                   <Spinner /> Searching the documents…
                 </p>
               )}
-              {!m.streaming && <SourcesList citations={m.citations} onOpen={setOpen} />}
+              {!m.streaming && !!m.removed && (
+                <p className="text-sm text-slate-600">
+                  {m.removed === 1 ? '1 sentence removed' : `${m.removed} sentences removed`}: its source didn&apos;t
+                  support it.
+                </p>
+              )}
+              {!m.streaming && <SourcesList citations={m.citations} onOpen={(c) => openSource(c, m.text)} />}
               {m.answerType === 'verified' && <VerifiedSources sources={m.verifiedSources ?? []} />}
-              {!m.streaming && <ClosestDocuments suggestions={m.suggestions ?? []} onOpen={setOpen} />}
+              {!m.streaming && <ClosestDocuments suggestions={m.suggestions ?? []} onOpen={(c) => openSource(c, '')} />}
               {!m.streaming && m.answerType === 'verified' && !m.notMine && (
                 <div>
                   <Button variant="secondary" onClick={() => notMine(m)} disabled={busy}>
@@ -413,7 +509,7 @@ export function ChatPage() {
                   </Button>
                 </div>
               )}
-              {!m.streaming && (m.answerType === 'not_found' || m.answerType === 'clarify') && canEscalate && m.messageId && (
+              {!m.streaming && m.answerType === 'not_found' && canEscalate && m.messageId && (
                 <div className="flex flex-col gap-1 border-t border-slate-200 pt-2">
                   <p className="text-sm text-slate-600">A coordinator can answer this for you.</p>
                   <div>
@@ -425,6 +521,9 @@ export function ChatPage() {
                     </Button>
                   </div>
                 </div>
+              )}
+              {!m.streaming && m.answerType && m.answerType !== 'error' && m.answeredAt && (
+                <AnsweredLine message={m} />
               )}
               {!m.streaming && m.messageId && m.answerType && m.answerType !== 'error' && (
                 <FeedbackBar
@@ -512,7 +611,9 @@ export function ChatPage() {
           onClose={() => setEscalating(null)}
         />
       )}
-      {open && <SourceViewer citation={open} previewDrafts={staff && previewDrafts} onClose={() => setOpen(null)} />}
+      {open && (
+        <SourceViewer citation={open} answer={openFrom} previewDrafts={staff && previewDrafts} onClose={() => setOpen(null)} />
+      )}
     </div>
   )
 }

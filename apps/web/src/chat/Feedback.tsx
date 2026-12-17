@@ -2,6 +2,7 @@
 // outdated, not my question, incomplete, other + optional words) and then offers "Ask a
 // coordinator" (SPEC F1) when the server says it can follow. One vote per answer: pressing
 // the other thumb changes it.
+import { ThumbsDown, ThumbsUp } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { type Schemas, api, errorMessage, unwrap } from '../api/client'
@@ -64,9 +65,9 @@ export function FeedbackBar({
           aria-label="Helpful"
           disabled={send.isPending}
           onClick={up}
-          className={`${THUMB} ${rating === 'up' ? 'border-green-600 bg-green-50 text-green-800' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}
+          className={`${THUMB} ${rating === 'up' ? 'border-green-700 bg-green-50 text-green-800' : 'border-slate-500 bg-white text-slate-800 hover:bg-slate-100'}`}
         >
-          <span aria-hidden="true">👍</span> Yes
+          <ThumbsUp aria-hidden="true" size={16} strokeWidth={1.75} /> Yes
         </button>
         <button
           type="button"
@@ -74,9 +75,9 @@ export function FeedbackBar({
           aria-label="Not helpful"
           disabled={send.isPending}
           onClick={() => setAsking(true)}
-          className={`${THUMB} ${rating === 'down' ? 'border-red-600 bg-red-50 text-red-800' : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}
+          className={`${THUMB} ${rating === 'down' ? 'border-red-700 bg-red-50 text-red-800' : 'border-slate-500 bg-white text-slate-800 hover:bg-slate-100'}`}
         >
-          <span aria-hidden="true">👎</span> No
+          <ThumbsDown aria-hidden="true" size={16} strokeWidth={1.75} /> No
         </button>
       </div>
       {rating && !asking && (

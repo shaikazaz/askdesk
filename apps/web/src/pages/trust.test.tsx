@@ -121,7 +121,7 @@ describe('chat: ask a coordinator and Not my question', () => {
     expect(dialog).toHaveTextContent('Is the DBMS exam open book?')
     await user.type(within(dialog).getByLabelText(/Anything else/), 'Exam is next week')
     await user.click(within(dialog).getByRole('button', { name: 'Send to a coordinator' }))
-    expect(await screen.findByRole('dialog', { name: 'Sent to a coordinator' })).toHaveTextContent('My escalations')
+    expect(await screen.findByRole('dialog', { name: 'Sent to a coordinator' })).toHaveTextContent('My questions to coordinators')
     expect(await bodies(api.calls, '/escalations')).toEqual([{ message_id: 'msg-9', note: 'Exam is next week' }])
   })
 

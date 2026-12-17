@@ -18,6 +18,7 @@ export type Citation = {
   // 7.7 "Can I trust this source?": a newer cited document changed it, or a newer version exists
   changed_by?: DocRef
   newer_version?: DocRef
+  academic_year?: string | null // 9C2 ST7: "AY 2025-26", from the document date
 }
 
 export type DocRef = { title: string; doc_date: string | null }
@@ -56,6 +57,8 @@ export type DoneData = {
   suggestions?: Suggestion[]
   // 9C C7: a fallback AI wrote this answer (the first provider was unavailable)
   backup_provider?: boolean
+  // sentences the source check removed (9C2 ST2), shown by the chat (9D)
+  checks?: { dropped_uncited?: number; dropped_ungrounded?: number; moved_citations?: number }
 }
 
 export type ErrorData = Partial<DoneData> & { code: string; message: string }

@@ -99,7 +99,7 @@ describe('chat page', () => {
     renderAt('/chat')
     const user = await typeAndAsk('When do exams start?')
     await user.click(await screen.findByRole('button', { name: 'Source 1: Exam rules, 16 Jul 2025, page 3' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Source S1' })
+    const dialog = await screen.findByRole('dialog', { name: 'Source 1' }) // 9D ST11: no "S1" jargon
     expect(await within(dialog).findByText('End-semester exams start on 5 January 2026.')).toBeInTheDocument()
     expect(within(dialog).getByText(/16 Jul 2025 · Page 3 · Exams/)).toBeInTheDocument()
     expect(within(dialog).getByText('Scanned text, may contain small errors')).toBeInTheDocument()
@@ -130,7 +130,7 @@ describe('chat page', () => {
     renderAt('/chat')
     const user = await typeAndAsk('which circulars came in November 2026?')
     await user.click(await screen.findByRole('button', { name: /Source 2: Document catalog/ }))
-    const dialog = await screen.findByRole('dialog', { name: 'Source S2' })
+    const dialog = await screen.findByRole('dialog', { name: 'Source 2' })
     expect(within(dialog).getByText(/Circular 10 · 2026-11-18 · Circular/)).toBeInTheDocument()
     expect(within(dialog).getByText(/The documents you can see/)).toBeInTheDocument()
     expect(api.calls.some((r) => r.url.includes('/sources/'))).toBe(false)
@@ -174,7 +174,8 @@ describe('chat page', () => {
       'Library rules',
     ])
     const answer = screen.getByRole('article', { name: 'Answer' })
-    expect(within(answer).getByRole('button', { name: 'Ask a coordinator' })).toBeInTheDocument()
+    // 9D ST14: a one-word question is not sent to a coordinator; the document buttons are the way on
+    expect(within(answer).queryByRole('button', { name: 'Ask a coordinator' })).toBeNull()
     await user.click(within(closest).getByRole('button', { name: /Exam rules/ }))
     const dialog = await screen.findByRole('dialog', { name: 'Closest document 1' })
     expect(await within(dialog).findByText('Reach the hall 45 minutes early.')).toBeInTheDocument()
@@ -200,7 +201,7 @@ describe('chat page', () => {
     })
     renderAt('/chat')
     const user = await typeAndAsk('q?')
-    await user.click(await screen.findByRole('button', { name: /Source 1/ }))
+    await user.click((await screen.findAllByRole('button', { name: /Source 1/ }))[0])
     expect(await within(await screen.findByRole('dialog')).findByRole('alert')).toHaveTextContent('Source not found.')
   })
 

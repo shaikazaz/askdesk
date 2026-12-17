@@ -123,6 +123,8 @@ function PersonalDataReview({ doc }: { doc: DocumentOut }) {
   )
 }
 
+const CHUNK_PREVIEW_LIMIT = 200
+
 function DraftPreview({ doc }: { doc: DocumentOut }) {
   const show = doc.status === 'draft' || doc.status === 'published'
   const chunks = useChunks(doc.id, show)
@@ -134,6 +136,10 @@ function DraftPreview({ doc }: { doc: DocumentOut }) {
       </p>
       {chunks.isPending && <Spinner label="Loading text" />}
       {chunks.isError && <Alert>{errorMessage(chunks.error)}</Alert>}
+      {chunks.data?.length === CHUNK_PREVIEW_LIMIT && (
+        // 9D DO12: the preview stops at 200 pieces; the document itself has every piece
+        <Alert kind="info">Showing the first {CHUNK_PREVIEW_LIMIT} pieces of text. The rest are searched too.</Alert>
+      )}
       <ol className="flex flex-col gap-2">
         {chunks.data?.map((c) => (
           <li key={c.chunk_index}>
@@ -144,7 +150,7 @@ function DraftPreview({ doc }: { doc: DocumentOut }) {
                   {c.section ? ` · ${c.section}` : ''}
                 </span>
                 {c.is_ocr && <Badge tone="amber">{OCR_NOTE}</Badge>}
-                <span className="w-full truncate text-slate-500">{c.content.slice(0, 120)}</span>
+                <span className="break-anywhere w-full truncate text-slate-600">{c.content.slice(0, 120)}</span>
               </summary>
               <p className="whitespace-pre-wrap border-t border-slate-200 p-3 text-sm text-slate-800">{c.content}</p>
             </details>
@@ -223,7 +229,7 @@ export function DocumentDetailPage() {
           <Badge>Version {doc.version}</Badge>
           {doc.visibility === 'staff' && <Badge tone="amber">Staff only</Badge>}
         </div>
-        <p className="mt-2 text-sm text-slate-600">
+        <p className="break-anywhere mt-2 text-sm text-slate-600">
           {doc.original_filename} · {formatSize(doc.size_bytes)}
           {doc.page_count ? ` · ${doc.page_count} pages` : ''}
           {doc.chunk_count != null ? ` · ${doc.chunk_count} text pieces` : ''} · uploaded {new Date(doc.created_at).toLocaleDateString()}

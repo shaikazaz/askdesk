@@ -56,7 +56,7 @@ test('a student escalates, staff answer, the student sees the reply and gets an 
 
   await test.step('student: sees the reply and the email', async () => {
     await switchUser(page, STUDENT_EMAIL)
-    await openMenu(page, 'My escalations')
+    await openMenu(page, 'My questions to coordinators') // 9D ST11
     const card = page.getByRole('article', { name: question })
     await expect(card).toContainText(reply)
     await expect(card).toContainText('Answered')

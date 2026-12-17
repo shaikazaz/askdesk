@@ -31,10 +31,12 @@ _GENERIC_WORDS = (
 )
 _GENERIC = frozenset(_GENERIC_WORDS.split())
 
+# 9D ST14: the closest documents are shown once, as buttons under the answer (the text
+# used to list them too).
 CLARIFY_MESSAGE = (
-    "Your question is quite short, so I'm not sure what you need. Do you mean one of these "
-    "documents?\n{documents}\n\nPlease ask again with a few more words: what you want to "
-    "know, and about which exam, date or document."
+    "Your question is quite short, so I'm not sure what you need. Is it about one of the "
+    "documents below? Please ask again with a few more words: what you want to know, and "
+    "about which exam, date or document."
 )
 
 
@@ -76,4 +78,4 @@ def closest_documents(hits: list[SearchHit], *, min_similarity: float) -> list[d
 
 
 def clarify_message(suggestions: list[dict]) -> str:
-    return CLARIFY_MESSAGE.format(documents="\n".join(f"- {s['title']}" for s in suggestions))
+    return CLARIFY_MESSAGE

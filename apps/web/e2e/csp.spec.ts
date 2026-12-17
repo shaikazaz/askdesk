@@ -87,7 +87,7 @@ test('student: chat with an answer, security pages: no CSP violations', async ({
   const answer = page.getByRole('article', { name: 'Answer' })
   await expect(answer.getByText('Sources')).toBeVisible()
   await answer.locator('[data-inline-chip]').first().click()
-  await expect(page.getByRole('dialog', { name: 'Source S1' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Source 1' })).toBeVisible()
   await page.keyboard.press('Escape')
   await visit(page, '/my-escalations', /escalations|questions/i)
   await visit(page, '/devices', 'Devices')

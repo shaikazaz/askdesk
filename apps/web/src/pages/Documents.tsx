@@ -56,7 +56,7 @@ export function DocumentsPage() {
               className="flex min-h-11 flex-col gap-1 rounded-xl border border-slate-200 bg-white p-3 hover:border-blue-300 focus-visible:outline-2 focus-visible:outline-blue-700"
             >
               <span className="flex flex-wrap items-center gap-2">
-                <span className="font-semibold text-slate-900">{doc.title}</span>
+                <span className="break-anywhere font-semibold text-slate-900">{doc.title}</span>
                 <Badge tone={STATUS_TONE[doc.status]}>{STATUS_LABEL[doc.status]}</Badge>
                 {doc.version > 1 && <Badge>v{doc.version}</Badge>}
                 {doc.visibility === 'staff' && <Badge tone="amber">Staff only</Badge>}
@@ -64,7 +64,7 @@ export function DocumentsPage() {
                   <Badge tone="red">Check personal data</Badge>
                 )}
               </span>
-              <span className="text-sm text-slate-500">
+              <span className="break-anywhere text-sm text-slate-500">
                 {formatDate(doc.doc_date)} · {doc.original_filename}
               </span>
               {doc.status === 'failed' && doc.failure_reason && (

@@ -143,7 +143,7 @@ export function SourcePicker({ selected, onChange }: { selected: string[]; onCha
                 onChange={() => toggle(d.id)}
               />
               <span className="min-w-0">
-                <span className="block truncate text-sm font-medium text-slate-800">{d.title}</span>
+                <span className="break-anywhere block text-sm font-medium text-slate-800">{d.title}</span>
                 <span className="block text-xs text-slate-500">
                   {formatDate(d.doc_date)}
                   {d.version > 1 && ` · version ${d.version}`}
@@ -259,7 +259,7 @@ export function VerifiedCard({ item, children }: { item: Verified; children?: Re
       )}
       {item.sources.length > 0 && (
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Sources</p>
+          <p className="text-sm font-medium text-slate-700">Sources</p>
           <ul className="text-sm text-slate-700">
             {item.sources.map((s) => (
               <li key={s.document_id}>

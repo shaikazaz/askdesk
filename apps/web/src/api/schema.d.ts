@@ -861,6 +861,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sources/{chunk_id}/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Source Page
+         * @description The page around a cited chunk, read through the one permission filter: a chunk this
+         *     user may not see, or one without a page (Word files), is 404.
+         */
+        get: operations["get_source_page_sources__chunk_id__page_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/whats-new": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whats New
+         * @description 9D: the newest documents this user can see (the D13 catalog, through the one
+         *     permission filter), for the chat's "What's new" list.
+         */
+        get: operations["whats_new_whats_new_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/escalations": {
         parameters: {
             query?: never;
@@ -1744,6 +1786,25 @@ export interface components {
              */
             two_factor_setup_required: boolean;
         };
+        /**
+         * PageOut
+         * @description 9D ST6: the whole page a citation came from (every visible chunk of that page).
+         */
+        PageOut: {
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Title */
+            title: string;
+            /** Doc Date */
+            doc_date: string | null;
+            /** Page */
+            page: number;
+            /** Content */
+            content: string;
+        };
         /** PasswordChangeIn */
         PasswordChangeIn: {
             /** Current Password */
@@ -2282,6 +2343,15 @@ export interface components {
              * @description The new account's password (SPEC A15).
              */
             password: string;
+        };
+        /** WhatsNewOut */
+        WhatsNewOut: {
+            /** Title */
+            title: string;
+            /** Doc Date */
+            doc_date: string | null;
+            /** Kind */
+            kind: string;
         };
         /** WorkspaceOut */
         WorkspaceOut: {
@@ -3607,6 +3677,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_source_page_sources__chunk_id__page_get: {
+        parameters: {
+            query?: {
+                preview_drafts?: boolean;
+            };
+            header?: never;
+            path: {
+                chunk_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    whats_new_whats_new_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WhatsNewOut"][];
                 };
             };
         };

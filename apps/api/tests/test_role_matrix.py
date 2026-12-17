@@ -149,6 +149,12 @@ MATRIX: dict[tuple[str, str], Row] = {
     ("GET", "/sources/{chunk_id}"): Row(
         {"anonymous": 401, "guest": 404, "member": 200, "staff": 200, "admin": 200}
     ),
+    # 9D ST6: the whole page of a citation, through the same filter
+    ("GET", "/sources/{chunk_id}/page"): Row(
+        {"anonymous": 401, "guest": 404, "member": 200, "staff": 200, "admin": 200}
+    ),
+    # 9D: the newest documents each viewer may see
+    ("GET", "/whats-new"): Row(LOGGED_IN),
     # Escalations (SPEC F1): accounts ask a coordinator and read their own; staff answer.
     # {escalation_id} belongs to the member, so the member may read it too.
     ("POST", "/escalations"): Row(

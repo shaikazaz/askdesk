@@ -1828,6 +1828,86 @@
         }
       }
     },
+    "/sources/{chunk_id}/page": {
+      "get": {
+        "tags": [
+          "ask"
+        ],
+        "summary": "Get Source Page",
+        "description": "The page around a cited chunk, read through the one permission filter: a chunk this\nuser may not see, or one without a page (Word files), is 404.",
+        "operationId": "get_source_page_sources__chunk_id__page_get",
+        "parameters": [
+          {
+            "name": "chunk_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Chunk Id"
+            }
+          },
+          {
+            "name": "preview_drafts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Preview Drafts"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/whats-new": {
+      "get": {
+        "tags": [
+          "ask"
+        ],
+        "summary": "Whats New",
+        "description": "9D: the newest documents this user can see (the D13 catalog, through the one\npermission filter), for the chat's \"What's new\" list.",
+        "operationId": "whats_new_whats_new_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WhatsNewOut"
+                  },
+                  "type": "array",
+                  "title": "Response Whats New Whats New Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/escalations": {
       "post": {
         "tags": [
@@ -4216,6 +4296,49 @@
         ],
         "title": "MeOut"
       },
+      "PageOut": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "doc_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Date"
+          },
+          "page": {
+            "type": "integer",
+            "title": "Page"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "title",
+          "doc_date",
+          "page",
+          "content"
+        ],
+        "title": "PageOut",
+        "description": "9D ST6: the whole page a citation came from (every visible chunk of that page)."
+      },
       "PasswordChangeIn": {
         "properties": {
           "current_password": {
@@ -5714,6 +5837,37 @@
           "password"
         ],
         "title": "VerifyEmailIn"
+      },
+      "WhatsNewOut": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "doc_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Date"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          }
+        },
+        "type": "object",
+        "required": [
+          "title",
+          "doc_date",
+          "kind"
+        ],
+        "title": "WhatsNewOut"
       },
       "WorkspaceOut": {
         "properties": {

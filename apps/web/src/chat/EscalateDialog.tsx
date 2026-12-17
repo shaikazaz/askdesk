@@ -43,7 +43,7 @@ export function EscalateDialog({
         <Alert kind="success">
           A coordinator will answer you. You will get an email, and the reply also shows in{' '}
           <Link to="/my-escalations" className="font-semibold underline">
-            My escalations
+            My questions to coordinators
           </Link>
           .
         </Alert>

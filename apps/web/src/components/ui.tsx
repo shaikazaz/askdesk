@@ -9,19 +9,22 @@ import {
   useId,
   useRef,
 } from 'react'
+import { createPortal } from 'react-dom'
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost'
 
+// 9D (DESIGN.md): one accent button, paper-and-ink secondaries, quiet colour changes only.
 const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-blue-800 text-white hover:bg-blue-900 disabled:bg-blue-300',
+  primary: 'bg-blue-800 text-white hover:bg-blue-900 active:bg-blue-950 disabled:bg-blue-300',
   secondary:
-    'border border-slate-300 bg-white text-slate-800 hover:bg-slate-100 disabled:text-slate-400',
-  danger: 'bg-red-700 text-white hover:bg-red-800 disabled:bg-red-300',
-  ghost: 'text-blue-800 hover:bg-blue-50 disabled:text-slate-400',
+    'border border-slate-500 bg-white text-slate-900 hover:bg-slate-100 active:bg-slate-200 disabled:border-slate-300 disabled:text-slate-500',
+  danger: 'bg-red-700 text-white hover:bg-red-800 active:bg-red-800 disabled:bg-red-300',
+  ghost: 'text-blue-800 hover:bg-blue-50 active:bg-blue-100 disabled:text-slate-500',
 }
 
 export const BUTTON_BASE =
   'inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg px-4 text-base font-medium ' +
+  'transition-colors duration-150 ' +
   'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 disabled:cursor-not-allowed'
 
 export function Button({
@@ -50,14 +53,15 @@ export function Spinner({ label }: { label?: string }) {
     <span
       role={label ? 'status' : undefined}
       aria-label={label}
-      className="inline-block size-4 animate-spin rounded-full border-2 border-current border-t-transparent"
+      className="inline-block size-4 animate-spin rounded-full border-2 border-current border-t-transparent motion-reduce:animate-none"
     />
   )
 }
 
+// The field edge is slate-500 (more than 3:1 on paper), the focus ring the accent.
 const INPUT =
-  'min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900 ' +
-  'focus:border-blue-700 focus:outline-2 focus:outline-blue-200'
+  'min-h-11 w-full rounded-lg border border-slate-500 bg-white px-3 text-base text-slate-900 ' +
+  'placeholder:text-slate-500 focus:border-blue-700 focus:outline-2 focus:outline-offset-1 focus:outline-blue-700'
 
 export function TextField({
   label,
@@ -107,10 +111,10 @@ export function Alert({
   children: ReactNode
 }) {
   const styles = {
-    error: 'border-red-200 bg-red-50 text-red-800',
-    info: 'border-blue-200 bg-blue-50 text-blue-900',
+    error: 'border-red-300 bg-red-50 text-red-800',
+    info: 'border-slate-300 bg-white text-slate-800',
     success: 'border-green-200 bg-green-50 text-green-800',
-    warning: 'border-amber-200 bg-amber-50 text-amber-900',
+    warning: 'border-amber-300 bg-amber-50 text-amber-900',
   }[kind]
   return (
     <div role={kind === 'error' ? 'alert' : 'status'} className={`rounded-lg border p-3 text-sm ${styles}`}>
@@ -126,16 +130,18 @@ export function Badge({
   tone?: 'slate' | 'green' | 'amber' | 'red' | 'blue' | 'purple'
   children: ReactNode
 }) {
+  // 9D: a badge reads like a small rubber stamp on paper (a ruled border, the ink of its
+  // meaning), not a coloured pill.
   const styles = {
-    slate: 'bg-slate-100 text-slate-700',
-    green: 'bg-green-100 text-green-800',
-    amber: 'bg-amber-100 text-amber-900',
-    red: 'bg-red-100 text-red-800',
-    blue: 'bg-blue-100 text-blue-900',
-    purple: 'bg-purple-100 text-purple-900',
+    slate: 'border-slate-500 text-slate-700',
+    green: 'border-green-700 text-green-800',
+    amber: 'border-amber-700 text-amber-800',
+    red: 'border-red-700 text-red-800',
+    blue: 'border-blue-700 text-blue-800',
+    purple: 'border-purple-800 text-purple-800',
   }[tone]
   return (
-    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${styles}`}>
+    <span className={`inline-flex items-center rounded border px-1.5 py-px text-sm font-medium ${styles}`}>
       {children}
     </span>
   )
@@ -143,6 +149,10 @@ export function Badge({
 
 // A modal dialog: a bottom sheet on phones, centred on bigger screens. Escape and the
 // backdrop close it; focus moves into it and back to where it was on close.
+// 9D WE4: Tab stays inside the dialog, the page behind is inert, and Escape closes only the
+// dialog on top (the re-auth dialog over a confirm dialog).
+const openDialogs: HTMLElement[] = []
+const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])'
 export function Dialog({
   title,
   onClose,
@@ -163,20 +173,44 @@ export function Dialog({
   // Runs once per opening: focus is not moved again while the user types inside.
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null
-    const first = panel.current?.querySelector<HTMLElement>(
-      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-    )
-    first?.focus()
+    const me = panel.current
+    if (!me) return
+    openDialogs.push(me)
+    const root = document.getElementById('root')
+    root?.setAttribute('inert', '')
+    me.querySelector<HTMLElement>(FOCUSABLE)?.focus()
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') close.current()
+      if (openDialogs[openDialogs.length - 1] !== me) return // only the top dialog
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        close.current()
+        return
+      }
+      if (event.key !== 'Tab') return
+      const items = Array.from(me.querySelectorAll<HTMLElement>(FOCUSABLE))
+      if (!items.length) return
+      const first = items[0]
+      const last = items[items.length - 1]
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault()
+        last.focus()
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault()
+        first.focus()
+      } else if (!me.contains(document.activeElement)) {
+        event.preventDefault()
+        first.focus()
+      }
     }
     document.addEventListener('keydown', onKey)
     return () => {
       document.removeEventListener('keydown', onKey)
+      openDialogs.splice(openDialogs.indexOf(me), 1)
+      if (!openDialogs.length) root?.removeAttribute('inert')
       previous?.focus?.()
     }
   }, [])
-  return (
+  return createPortal(
     <div
       className={`fixed inset-0 ${onTop ? 'z-[60]' : 'z-50'} flex items-end justify-center bg-slate-900/50 sm:items-center sm:p-4`}
     >
@@ -186,14 +220,15 @@ export function Dialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative max-h-[85dvh] w-full overflow-y-auto rounded-t-2xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-xl sm:max-w-lg sm:rounded-2xl"
+        className="relative max-h-[85dvh] w-full overflow-y-auto rounded-t-xl border border-slate-300 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-lg sm:max-w-lg sm:rounded-xl"
       >
-        <h2 id={titleId} className="mb-3 text-lg font-semibold text-slate-900">
+        <h2 id={titleId} className="break-anywhere mb-3 text-xl text-slate-900">
           {title}
         </h2>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 
@@ -232,7 +267,7 @@ export function ConfirmDialog({
 export function PageHeading({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
   return (
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <h1 className="text-2xl font-bold tracking-tight text-slate-900">{children}</h1>
+      <h1 className="break-anywhere text-3xl text-slate-900">{children}</h1>
       {actions}
     </div>
   )

@@ -30,7 +30,7 @@ export function PrivacyPage() {
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-5 py-8">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Link to="/" className="inline-flex min-h-11 items-center text-2xl font-bold text-blue-900">
+        <Link to="/" className="inline-flex min-h-11 items-center font-serif text-2xl font-semibold text-slate-900">
           AskDesk
         </Link>
         <button
@@ -41,7 +41,7 @@ export function PrivacyPage() {
           Back
         </button>
       </div>
-      <h1 className="text-2xl font-bold tracking-tight text-slate-900">Privacy: how AskDesk uses your data</h1>
+      <h1 className="text-3xl text-slate-900">Privacy: how AskDesk uses your data</h1>
       <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
         Plain-language notice, not legal advice.
         {REVIEWED_ON && (

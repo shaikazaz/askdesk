@@ -82,7 +82,7 @@ export function EscalationDetailPage() {
           {e.status === 'answered' ? (
             <section aria-label="Answer" className="flex flex-col gap-3">
               <div className="rounded-lg bg-green-50 p-3">
-                <p className="text-xs font-semibold uppercase tracking-wide text-green-800">
+                <p className="text-sm font-medium text-green-800">
                   Answered by {e.answered_by_email ?? 'Deleted user'} · {formatWhen(e.answered_at)}
                   {e.response_seconds != null && ` · response time ${duration(e.response_seconds)}`}
                 </p>
@@ -91,7 +91,7 @@ export function EscalationDetailPage() {
               <p className="text-sm text-slate-600">
                 {e.email_sent_at
                   ? 'The student was emailed.'
-                  : 'Email not confirmed yet (AskDesk tries again every hour); the student also sees the answer in My escalations.'}
+                  : 'Email not confirmed yet (AskDesk tries again every hour); the student also sees the answer in My questions to coordinators.'}
               </p>
               {propose.isSuccess ? (
                 <Alert kind="success">
@@ -130,7 +130,7 @@ export function EscalationDetailPage() {
                 max={ANSWER_MAX}
                 value={text}
                 onChange={(ev) => setText(ev.target.value)}
-                hint="The student gets it by email and in My escalations."
+                hint="The student gets it by email and in My questions to coordinators."
               />
               {answer.isError && <Alert>{errorMessage(answer.error)}</Alert>}
               <div>

@@ -26,11 +26,11 @@ const PASSWORD_HINT = `At least ${PASSWORD_MIN} characters. Not a common passwor
 function AuthCard({ title, children }: { title: string; children: ReactNode }) {
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-6 px-5 py-10">
-      <Link to="/" className="inline-flex min-h-11 items-center self-start text-2xl font-bold text-blue-900">
+      <Link to="/" className="inline-flex min-h-11 items-center self-start font-serif text-2xl font-semibold text-slate-900">
         AskDesk
       </Link>
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
-        <h1 className="mb-4 text-xl font-semibold text-slate-900">{title}</h1>
+      <div className="rounded-xl border border-slate-300 bg-white p-5 sm:p-6">
+        <h1 className="break-anywhere mb-4 text-2xl text-slate-900">{title}</h1>
         {children}
       </div>
       <Link to="/privacy" className="inline-flex min-h-11 items-center self-center text-sm text-slate-600 underline">
@@ -57,6 +57,42 @@ function DemoButton() {
     </div>
   )
 }
+
+// 9D: the start page. One sentence on what AskDesk is, the two ways in (your department's
+// workspace, or the public demo), a real answer as it looks in the chat, then how it works
+// and why an answer can be trusted. The example uses the fictional demo documents.
+function ExampleAnswer() {
+  return (
+    <figure aria-label="An example answer" className="flex flex-col gap-3 rounded-xl border border-slate-300 bg-white p-4 shadow-sm sm:p-5">
+      <p className="ml-auto max-w-[85%] rounded-lg bg-slate-900 px-3 py-2 text-base text-slate-50">
+        When should I reach the exam hall?
+      </p>
+      <div className="flex flex-col gap-3 rounded-lg border border-slate-200 p-3">
+        <p className="text-base leading-relaxed text-slate-900">
+          Reach the examination hall 45 minutes before the exam starts. After 10 minutes late you are not allowed in.{' '}
+          <span className="whitespace-nowrap rounded border border-blue-700 px-1 text-sm font-medium text-blue-800">Source 1</span>
+        </p>
+        <div className="border-l-2 border-blue-700 pl-3">
+          <p className="font-serif text-base text-slate-900">Examination Rules 2026 (Revised)</p>
+          <p className="text-sm text-slate-600">15 Jun 2026, page 1. Replaces the rules of 10 Jan 2026</p>
+        </div>
+      </div>
+      <figcaption className="text-sm text-slate-600">From the demo: fictional sample documents.</figcaption>
+    </figure>
+  )
+}
+
+const STEPS = [
+  ['Staff publish', 'Circulars, rules and calendars go in as they are issued.'],
+  ['Students ask', 'In their own words, in English or Hinglish, on any phone.'],
+  ['AskDesk answers', 'Only from those documents, naming the page it used.'],
+] as const
+
+const TRUST = [
+  ['The source is one tap away', 'Every sentence points to the circular and page it came from.'],
+  ['The newest version wins', 'When a circular is replaced, the answer says what changed.'],
+  ['Staff check the hard ones', 'Questions it can’t answer go to a coordinator, whose reply can become a verified answer.'],
+] as const
 
 export function StartPage() {
   const { data: me, isPending } = useMe()
@@ -86,31 +122,66 @@ export function StartPage() {
   }
 
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-6 px-5 py-10">
-      <div>
-        <h1 className="text-4xl font-bold tracking-tight text-blue-900">AskDesk</h1>
-        <p className="mt-2 text-lg text-slate-700">
-          Answers from your department&apos;s official documents, with sources you can check.
-        </p>
-      </div>
-      <form onSubmit={go} className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <TextField
-          label="Workspace code"
-          hint="Your department's short code, for example cse."
-          value={slug}
-          autoCapitalize="none"
-          autoCorrect="off"
-          onChange={(e) => setSlug(e.target.value)}
-        />
-        {problem && <Alert>{problem}</Alert>}
-        <Button type="submit" className="w-full">
-          Continue to log in
-        </Button>
-      </form>
-      <div className="flex flex-col gap-2">
-        <p className="text-center text-sm text-slate-500">No account? See how it works with public sample documents.</p>
-        <DemoButton />
-      </div>
+    <main className="mx-auto flex w-full max-w-6xl flex-col gap-16 px-5 py-8 sm:px-8 sm:py-12">
+      <section className="grid min-h-[calc(100dvh-6rem)] grid-cols-1 items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="flex flex-col gap-6">
+          <h1 className="text-5xl text-slate-900 sm:text-6xl">AskDesk</h1>
+          <p className="max-w-md text-xl leading-relaxed text-slate-700">
+            Answers from your college&apos;s official documents, with sources.
+          </p>
+          <form onSubmit={go} className="flex max-w-md flex-col gap-3">
+            <TextField
+              label="Workspace code"
+              hint="Your department's short code, for example cse. A link like /w/cse opens it directly."
+              value={slug}
+              autoCapitalize="none"
+              autoCorrect="off"
+              onChange={(e) => setSlug(e.target.value)}
+            />
+            {problem && <Alert>{problem}</Alert>}
+            <Button type="submit" className="w-full">
+              Continue to log in
+            </Button>
+          </form>
+          <div className="flex max-w-md flex-col gap-2">
+            <p className="text-sm text-slate-600">No account? See how it works with public sample documents.</p>
+            <DemoButton />
+          </div>
+        </div>
+        <ExampleAnswer />
+      </section>
+
+      <section aria-labelledby="how" className="flex flex-col gap-6 border-t border-slate-300 pt-10">
+        <h2 id="how" className="text-3xl text-slate-900">How it works</h2>
+        <ol className="grid grid-cols-1 gap-6 md:grid-cols-3">
+          {STEPS.map(([title, text], i) => (
+            <li key={title} className="flex flex-col gap-1">
+              <span className="font-serif text-2xl text-blue-800">{i + 1}</span>
+              <span className="text-lg font-medium text-slate-900">{title}</span>
+              <span className="text-base text-slate-700">{text}</span>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <section aria-labelledby="trust" className="flex flex-col gap-6 border-t border-slate-300 pt-10">
+        <h2 id="trust" className="text-3xl text-slate-900">Why you can trust an answer</h2>
+        <ul className="grid grid-cols-1 gap-6 md:grid-cols-3">
+          {TRUST.map(([title, text]) => (
+            <li key={title} className="flex flex-col gap-1 border-l-2 border-blue-700 pl-4">
+              <span className="text-lg font-medium text-slate-900">{title}</span>
+              <span className="text-base text-slate-700">{text}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-300 pt-6 text-sm text-slate-600">
+        <span>AskDesk</span>
+        <Link to="/privacy" className="inline-flex min-h-11 items-center underline">
+          Privacy: how AskDesk uses your data
+        </Link>
+      </footer>
     </main>
   )
 }

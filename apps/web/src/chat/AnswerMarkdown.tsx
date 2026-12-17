@@ -50,10 +50,11 @@ export function AnswerMarkdown({
               // Small inside the sentence; the ::before layer makes the tap area 44 px+
               // without making the line taller. The Sources list below has full-size buttons.
               // 7.7: the chip shows the document date; an amber chip was changed later.
-              className={`relative mx-0.5 inline-flex items-center gap-1 rounded-full border px-2 align-baseline text-xs font-semibold leading-5 before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] focus-visible:outline-2 focus-visible:outline-blue-700 ${freshnessNote(citation) ? 'border-amber-400 bg-amber-50 text-amber-900 hover:bg-amber-100' : 'border-blue-300 bg-blue-50 text-blue-900 hover:bg-blue-100'}`}
+              // 9D: a small ruled slip, "Source 1" (ST11: no "S1" jargon)
+              className={`relative mx-0.5 inline-flex items-center gap-1 rounded border px-1.5 align-baseline text-sm font-medium leading-5 transition-colors before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] focus-visible:outline-2 focus-visible:outline-blue-700 ${freshnessNote(citation) ? 'border-amber-700 text-amber-800 hover:bg-amber-50' : 'border-blue-700 text-blue-800 hover:bg-blue-50'}`}
             >
-              S{citation.n}
-              {citation.doc_date && <span className="font-normal">· {formatDate(citation.doc_date)}</span>}
+              Source {citation.n}
+              {citation.doc_date && <span className="font-normal text-slate-600">{formatDate(citation.doc_date)}</span>}
               {freshnessNote(citation) && <span aria-hidden="true">↻</span>}
             </button>
           )

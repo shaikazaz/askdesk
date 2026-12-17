@@ -25,7 +25,7 @@ describe('unread coordinator answers', () => {
     mockApi({ 'GET /me': json(makeMe()), 'GET /me/escalations': json([ANSWERED]) })
     renderAt('/chat')
     const nav = (await screen.findAllByRole('navigation', { name: 'Main' }))[0]
-    const link = await within(nav).findByRole('link', { name: /My escalations/ })
+    const link = await within(nav).findByRole('link', { name: /My questions to coordinators/ })
     await waitFor(() => expect(link).toHaveTextContent('1 new answer'))
     link.click()
     expect(await screen.findByText('Yes, from the office.')).toBeInTheDocument()
@@ -40,7 +40,7 @@ describe('unread coordinator answers', () => {
     })
     renderAt('/chat')
     const nav = (await screen.findAllByRole('navigation', { name: 'Main' }))[0]
-    const link = await within(nav).findByRole('link', { name: /My escalations/ })
+    const link = await within(nav).findByRole('link', { name: /My questions to coordinators/ })
     await new Promise((r) => setTimeout(r, 100))
     expect(link).not.toHaveTextContent('new answer')
   })

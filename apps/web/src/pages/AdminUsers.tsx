@@ -69,7 +69,7 @@ export function AdminUsersPage() {
         {users.data?.map((user) => (
           <li key={user.id} className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
-              <p className="truncate font-medium text-slate-900">
+              <p className="break-anywhere font-medium text-slate-900">
                 {user.email} {user.id === me?.id && <span className="text-sm text-slate-500">(you)</span>}
               </p>
               <p className="flex flex-wrap items-center gap-2 text-sm text-slate-500">

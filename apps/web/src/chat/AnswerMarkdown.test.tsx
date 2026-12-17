@@ -30,7 +30,7 @@ describe('AnswerMarkdown', () => {
     const chip = screen.getByRole('button', {
       name: 'Source 1: Exam rules, 16 Jul 2025, page 3. Changed later by Circular 15 (11 Dec 2026)',
     })
-    expect(chip).toHaveTextContent('S1· 16 Jul 2025')
+    expect(chip).toHaveTextContent('Source 116 Jul 2025') // 9D: "Source 1" and the date
     expect(chip).toHaveAttribute('title', 'Changed later by Circular 15 (11 Dec 2026)')
   })
 

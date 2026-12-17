@@ -51,6 +51,7 @@ IDOR: dict[tuple[str, str], tuple[str, ...]] = {
     ("POST", "/documents/{document_id}/unpublish"): ADMIN,
     ("DELETE", "/documents/{document_id}"): ADMIN,
     ("GET", "/sources/{chunk_id}"): ("admin", "member"),
+    ("GET", "/sources/{chunk_id}/page"): ("admin", "member"),  # 9D ST6
     ("GET", "/escalations/{escalation_id}"): ("admin", "member", "peer"),
     ("POST", "/escalations/{escalation_id}/take"): ADMIN,
     ("POST", "/escalations/{escalation_id}/answer"): ADMIN,

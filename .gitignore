@@ -24,3 +24,6 @@ playwright-report
 # Local-only extra CA certificates (e.g. antivirus HTTPS scanning)
 infra/certs/*.crt
 infra/certs/*.pem
+
+# Hallmark design-tool records (9D): local only
+.hallmark/

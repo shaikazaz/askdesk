@@ -71,3 +71,72 @@ async def get_source(
         is_ocr=chunk.is_ocr,
         content=chunk.content,
     )
+
+
+class PageOut(BaseModel):
+    """9D ST6: the whole page a citation came from (every visible chunk of that page)."""
+
+    document_id: uuid.UUID
+    title: str
+    doc_date: dt.date | None
+    page: int
+    content: str
+
+
+@router.get("/sources/{chunk_id}/page", response_model=PageOut)
+async def get_source_page(
+    chunk_id: uuid.UUID,
+    current: ReaderDep,
+    session: SessionDep,
+    settings: SettingsDep,
+    redis: RedisDep,
+    preview_drafts: bool = False,
+) -> PageOut:
+    """The page around a cited chunk, read through the one permission filter: a chunk this
+    user may not see, or one without a page (Word files), is 404."""
+    await ratelimit.hit(redis, "source", str(current.user.id), SOURCES_PER_MINUTE, 60)
+    viewer = Viewer.of(current)
+    row = (
+        await session.execute(
+            visible_chunks(viewer, preview_drafts=preview_drafts)
+            .add_columns(Document.title, Document.doc_date)
+            .where(Chunk.id == chunk_id)
+        )
+    ).one_or_none()
+    if row is None or row[0].page is None:
+        raise AppError(404, "not_found", SOURCE_NOT_FOUND)
+    chunk, title, doc_date = row
+    parts = (
+        await session.scalars(
+            visible_chunks(viewer, preview_drafts=preview_drafts)
+            .where(Chunk.document_id == chunk.document_id, Chunk.page == chunk.page)
+            .order_by(Chunk.chunk_index)
+        )
+    ).all()
+    # table-row chunks repeat text from their table chunk: keep each text once, in order
+    seen: set[str] = set()
+    texts = [p.content for p in parts if not (p.content in seen or seen.add(p.content))]
+    return PageOut(
+        document_id=chunk.document_id,
+        title=title,
+        doc_date=doc_date,
+        page=chunk.page,
+        content="\n\n".join(texts),
+    )
+
+
+class WhatsNewOut(BaseModel):
+    title: str
+    doc_date: dt.date | None
+    kind: str  # Circular, Notification, ... (from the title)
+
+
+@router.get("/whats-new", response_model=list[WhatsNewOut])
+async def whats_new(current: ReaderDep, session: SessionDep) -> list[WhatsNewOut]:
+    """9D: the newest documents this user can see (the D13 catalog, through the one
+    permission filter), for the chat's "What's new" list."""
+    from app.services.catalog import build_catalog
+    from app.services.prompts import today_in_kolkata
+
+    entries = await build_catalog(session, Viewer.of(current), "", today_in_kolkata())
+    return [WhatsNewOut(title=e.title, doc_date=e.doc_date, kind=e.kind) for e in entries[:5]]

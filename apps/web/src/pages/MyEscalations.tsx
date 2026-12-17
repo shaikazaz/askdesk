@@ -19,7 +19,7 @@ export function MyEscalationsPage() {
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-4">
       <PageHeading actions={<Button onClick={() => setAsking(true)}>Ask a coordinator</Button>}>
-        My escalations
+        My questions to coordinators
       </PageHeading>
       {list.isPending && <Loading label="Loading…" />}
       {list.isError && <Alert>{errorMessage(list.error)}</Alert>}
@@ -38,7 +38,7 @@ export function MyEscalationsPage() {
               {e.note && <p className="text-sm text-slate-600">Your note: {e.note}</p>}
               {e.answer ? (
                 <div className="rounded-lg bg-green-50 p-3">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-green-800">
+                  <p className="text-sm font-medium text-green-800">
                     Coordinator&apos;s answer · {formatWhen(e.answered_at)}
                   </p>
                   <p className="whitespace-pre-wrap break-words text-slate-900">{e.answer}</p>

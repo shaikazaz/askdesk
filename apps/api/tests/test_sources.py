@@ -117,3 +117,44 @@ async def test_source_reads_are_rate_limited(db_client, db_session, settings, ws
     await log_in(db_client, db_session, settings, await make_active_user(db_session, ws))
     codes = [(await db_client.get(f"/sources/{chunk.id}")).status_code for _ in range(3)]
     assert codes == [200, 200, 429]
+
+
+# --- 9D ST6: the whole page; and "What's new" ------------------------------------------------
+
+
+async def test_the_whole_page_of_a_citation(db_client, db_session, settings, ws):
+    doc = await make_doc_with_chunks(db_session, ws, [], title="Exam rules")
+    first = await add_chunk(db_session, doc, "Part one of page 3.", page=3)
+    await add_chunk(db_session, doc, "Part two of page 3.", page=3)
+    await add_chunk(db_session, doc, "Page four text.", page=4)
+    await log_in(db_client, db_session, settings, await make_active_user(db_session, ws))
+    body = (await db_client.get(f"/sources/{first.id}/page")).json()
+    assert body["page"] == 3 and body["title"] == "Exam rules"
+    assert body["content"] == "Part one of page 3.\n\nPart two of page 3."
+
+
+@pytest.mark.parametrize(("status", "visibility"), [("draft", "everyone"), ("published", "staff")])
+async def test_a_hidden_page_is_404(db_client, db_session, settings, ws, status, visibility):
+    chunk = await _chunk_of(db_session, ws, status=status, visibility=visibility)
+    await log_in(db_client, db_session, settings, await make_active_user(db_session, ws))
+    response = await db_client.get(f"/sources/{chunk.id}/page", params={"preview_drafts": True})
+    assert response.status_code == 404 and TEXT not in response.text
+
+
+async def test_whats_new_lists_the_newest_visible_documents(db_client, db_session, settings, ws):
+    import datetime as dt
+
+    await make_doc_with_chunks(
+        db_session, ws, [], title="Circular 16", doc_date=dt.date(2026, 12, 15)
+    )
+    await make_doc_with_chunks(db_session, ws, [], title="Old notice", doc_date=dt.date(2025, 1, 1))
+    await make_doc_with_chunks(
+        db_session, ws, [], title="Staff memo", doc_date=dt.date(2026, 12, 16), visibility="staff"
+    )
+    await make_doc_with_chunks(
+        db_session, ws, [], title="Draft circular", doc_date=dt.date(2026, 12, 17), status="draft"
+    )
+    await log_in(db_client, db_session, settings, await make_active_user(db_session, ws))
+    body = (await db_client.get("/whats-new")).json()
+    assert [d["title"] for d in body] == ["Circular 16", "Old notice"]  # the filter applies
+    assert body[0]["kind"] == "Circular"

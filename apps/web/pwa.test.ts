@@ -29,7 +29,7 @@ describe('web manifest', () => {
       start_url: '/',
       scope: '/',
       display: 'standalone',
-      theme_color: '#1e3a8a',
+      theme_color: '#164531', // 9D: the ink-green accent (DESIGN.md)
     })
   })
 

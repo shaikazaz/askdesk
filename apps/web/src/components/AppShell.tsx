@@ -11,7 +11,7 @@ type Item = { label: string; to?: string; show: (me: Me) => boolean; soon?: bool
 
 export const MENU: Item[] = [
   { label: 'Ask', to: '/chat', show: () => true },
-  { label: 'My escalations', to: '/my-escalations', show: hasAccount },
+  { label: 'My questions to coordinators', to: '/my-escalations', show: hasAccount }, // 9D ST11
   { label: 'Documents', to: '/documents', show: isStaff },
   { label: 'Escalations', to: '/escalations', show: isStaff },
   { label: 'Approvals', to: '/approvals', show: isStaff },
@@ -56,7 +56,7 @@ function Menu({ me, onNavigate }: { me: Me; onNavigate: () => void }) {
             >
               {item.label}
               {item.to === '/my-escalations' && unread > 0 && (
-                <span className="ml-auto rounded-full bg-blue-800 px-2 text-sm font-semibold text-white">
+                <span className="ml-auto rounded border border-blue-800 px-1.5 text-sm font-medium text-blue-800">
                   {unread}
                   <span className="sr-only"> new {unread === 1 ? 'answer' : 'answers'}</span>
                 </span>
@@ -84,8 +84,8 @@ export function AppShell({ me }: { me: Me }) {
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white pt-[env(safe-area-inset-top)] md:hidden">
         <div className="flex items-center justify-between gap-2 px-3 py-1">
           <div className="min-w-0">
-            <p className="truncate text-lg font-bold text-blue-900">AskDesk</p>
-            <p className="truncate text-xs text-slate-500">{me.workspace.name}</p>
+            <p className="truncate font-serif text-lg font-semibold text-slate-900">AskDesk</p>
+            <p className="truncate text-sm text-slate-600">{me.workspace.name}</p>
           </div>
           <Button
             variant="secondary"
@@ -110,7 +110,7 @@ export function AppShell({ me }: { me: Me }) {
       </header>
 
       <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white p-4 md:sticky md:top-0 md:flex md:h-dvh">
-        <p className="text-2xl font-bold text-blue-900">AskDesk</p>
+        <p className="font-serif text-2xl font-semibold text-slate-900">AskDesk</p>
         <p className="mb-4 truncate text-sm text-slate-500">{me.workspace.name}</p>
         <nav aria-label="Main" className="flex-1">
           <Menu me={me} onNavigate={() => undefined} />

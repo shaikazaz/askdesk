@@ -268,7 +268,7 @@ describe('menu', () => {
     const nav = (await screen.findAllByRole('navigation', { name: 'Main' }))[0]
     expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual([
       'Ask',
-      'My escalations',
+      'My questions to coordinators', // 9D ST11
       'Devices',
       'Security',
       'Privacy',

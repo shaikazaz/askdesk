@@ -2,6 +2,7 @@
 // loaded through GET /sources/{chunk_id} (the server's permission filter decides).
 // The document catalog (SPEC D13) has no chunk: its citation carries its own text.
 import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
 import { api, errorMessage, unwrap } from '../api/client'
 import { Alert, Badge, Button, Dialog, Spinner } from '../components/ui'
 import type { Citation } from './ask'
@@ -37,17 +38,55 @@ export function formatDate(iso: string | null | undefined): string {
   })
 }
 
+// 9D ST6: the sentence of the source that supports the answer. The answer's sentences that
+// cite this source are compared word by word with the source's sentences; the best match
+// (at least 3 shared words of 4+ letters) is highlighted.
+const WORD = /[\p{L}\p{N}]{4,}/gu
+function words(text: string): Set<string> {
+  return new Set((text.toLowerCase().match(WORD) ?? []).filter((w) => !/^s\d+$/.test(w)))
+}
+export function supportingSentence(answer: string, n: number, content: string): string | null {
+  const cited = answer.split(/(?<=[.!?])\s+|\n+/).filter((x) => x.includes(`[S${n}]`))
+  if (!cited.length) return null
+  const want = words(cited.join(' '))
+  let best: string | null = null
+  let score = 2
+  for (const sentence of content.split(/(?<=[.!?])\s+|\n+/)) {
+    const shared = [...words(sentence)].filter((w) => want.has(w)).length
+    if (shared > score) {
+      score = shared
+      best = sentence.trim()
+    }
+  }
+  return best
+}
+
+function Highlighted({ text, mark }: { text: string; mark: string | null }) {
+  const at = mark ? text.indexOf(mark) : -1
+  if (!mark || at < 0) return <>{text}</>
+  return (
+    <>
+      {text.slice(0, at)}
+      <mark className="rounded-sm bg-amber-100 px-0.5 text-slate-900">{mark}</mark>
+      {text.slice(at + mark.length)}
+    </>
+  )
+}
+
 export function SourceViewer({
   citation,
   previewDrafts,
   onClose,
+  answer = '',
 }: {
   citation: Citation
   previewDrafts: boolean
   onClose: () => void
+  answer?: string
 }) {
   // a closest document (SPEC D12) is not a numbered source of the answer
-  const heading = citation.marker.startsWith('D') ? `Closest document ${citation.n}` : `Source S${citation.n}`
+  const heading = citation.marker.startsWith('D') ? `Closest document ${citation.n}` : `Source ${citation.n}`
+  const [wholePage, setWholePage] = useState(false)
   const chunkId = citation.chunk_id
   const catalog = citation.kind === 'catalog' || !chunkId
   const source = useQuery({
@@ -69,7 +108,7 @@ export function SourceViewer({
             <p className="text-base font-semibold text-slate-900">{citation.title}</p>
             <p className="text-sm text-slate-600">The documents you can see, made on {formatDate(citation.doc_date)}</p>
           </div>
-          <blockquote className="max-h-[50dvh] overflow-y-auto whitespace-pre-wrap rounded-lg border-l-4 border-blue-300 bg-slate-50 p-3 text-sm leading-relaxed text-slate-800">
+          <blockquote className="max-h-[50dvh] overflow-y-auto whitespace-pre-wrap rounded-lg border-l-4 border-blue-700 bg-slate-50 p-3 text-base leading-relaxed text-slate-800">
             {citation.content}
           </blockquote>
           <Button variant="secondary" onClick={onClose} className="self-end">
@@ -81,11 +120,24 @@ export function SourceViewer({
   }
   const data = source.data
   const place = placeLabel(data ?? citation)
+  const page = useQuery({
+    queryKey: ['source-page', chunkId, previewDrafts],
+    queryFn: () =>
+      unwrap(
+        api.GET('/sources/{chunk_id}/page', {
+          params: { path: { chunk_id: chunkId ?? '' }, query: { preview_drafts: previewDrafts } },
+        }),
+      ),
+    retry: false,
+    enabled: wholePage && !!chunkId,
+  })
+  const text = wholePage && page.data ? page.data.content : data?.content ?? ''
+  const mark = data ? supportingSentence(answer, citation.n, data.content) : null
   return (
     <Dialog title={heading} onClose={onClose}>
       <div className="flex flex-col gap-3">
         <div>
-          <p className="text-base font-semibold text-slate-900">{data?.title ?? citation.title}</p>
+          <p className="break-anywhere font-serif text-lg text-slate-900">{data?.title ?? citation.title}</p>
           <p className="text-sm text-slate-600">
             {formatDate(data?.doc_date ?? citation.doc_date)}
             {place && ` · ${place}`}
@@ -102,9 +154,16 @@ export function SourceViewer({
         )}
         {source.isError && <Alert>{errorMessage(source.error)}</Alert>}
         {data && (
-          <blockquote className="max-h-[50dvh] overflow-y-auto whitespace-pre-wrap rounded-lg border-l-4 border-blue-300 bg-slate-50 p-3 text-sm leading-relaxed text-slate-800">
-            {data.content}
+          <blockquote className="max-h-[50dvh] overflow-y-auto whitespace-pre-wrap rounded-lg border-l-4 border-blue-700 bg-slate-50 p-3 text-base leading-relaxed text-slate-800">
+            <Highlighted text={text} mark={mark} />
           </blockquote>
+        )}
+        {mark && <p className="text-sm text-slate-600">The highlighted sentence supports the answer.</p>}
+        {page.isError && <Alert>{errorMessage(page.error)}</Alert>}
+        {data?.page != null && !wholePage && (
+          <Button variant="ghost" className="self-start px-2" busy={page.isFetching} onClick={() => setWholePage(true)}>
+            Open page {data.page}
+          </Button>
         )}
         <Button variant="secondary" onClick={onClose} className="self-end">
           Close
