@@ -920,3 +920,11 @@ v1 → final on Ollama: Q2 page fixed (citation moved), Q8 whole answer kept and
 **Tests:** test_attacks.py (IDOR 33 cases + catch-new-route test, CSRF 47 routes + exact exempt set, SQLi 40+, prompt injection, NUL 6 + 2 negative), Vitest 5 new, Playwright xss (question, escalation, staff answer, glossary, document title; no dialog, no request to the payload's image).
 **Interview Q:** *Why 404 and not 403 for another tenant's id?* 403 confirms the object exists; 404 reveals nothing, the same as a random id.
 **Interview Q:** *Why reject NUL in a middleware instead of in each model?* One place covers every endpoint, including future ones, and the database never sees it.
+
+## P9B.4 I3 Secret and dependency scans, cheaper CI
+**Feature:** `.github/workflows/security.yml` runs gitleaks (whole history), Bandit, pip-audit, npm audit, Semgrep OSS and Trivy (fs + Dockerfile config) in one job on code pushes, weekly and by hand; a Trivy image scan of the api and web images runs weekly/by hand. CI skips docs-only pushes and runs E2E only when the app, compose, Dockerfiles or lock files change. `docs/SECURITY.md` explains reporting, scans, the secrets policy and accepted findings.
+**Why:** dependencies get new CVEs without any change on our side; the weekly run catches them. Cheaper CI keeps the free minutes for the runs that matter.
+**How:** every step uses `if: success() || failure()` so one run shows all findings; tools and actions are pinned (SHAs). gitleaks found 2 test-only Fernet keys in history: allowlisted by exact fingerprint (`.gitleaksignore`), not by rule. `dorny/paths-filter` runs inside the API job and sets the `e2e` output.
+**Files:** `.github/workflows/security.yml`, `.github/workflows/ci.yml`, `.gitleaksignore`, `.trivyignore.yaml`, `docs/SECURITY.md`; test `tests/test_ci_files.py` (pinned actions, path filters, scoped ignores).
+**Interview Q:** *Why pin actions to a commit SHA instead of a tag?* A tag can be moved to malicious code by whoever controls the action's repo; a SHA can't change.
+**Interview Q:** *A scanner reports a CVE with no fix. What do you do?* Check if the vulnerable code path is reachable; if not, accept it with a reason and a review date in SECURITY.md (scoped to that finding), and re-check weekly.

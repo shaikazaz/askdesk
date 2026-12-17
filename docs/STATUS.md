@@ -6,6 +6,7 @@ Prompt 9B (security and privacy, SPEC I1-I4): in progress.
 - [x] 9B.1 Dev robustness: `restart: unless-stopped` for the dev api and worker (worker watchfiles already watches only /app/app); test_compose.py
 - [x] 9B.2 I2 headers: API security headers on every response (HSTS only in production), web CSP (vite preview enforce; Caddy snippet for Prompt 10, report-only first: D29), `POST /csp-report` (D30), no CORS (tested)
 - [x] 9B.3 I1 attack tests: IDOR + CSRF tables from the route list (a new id route without a row fails), SQL injection, prompt injection, XSS (Vitest + Playwright); fix: NUL characters → 422 (were 500); answer links: http(s) + mailto only
+- [x] 9B.4 I3 security workflow (gitleaks, Bandit, pip-audit, npm audit, Semgrep, Trivy fs/config; image scan weekly), docs/SECURITY.md, CI: docs-only pushes skipped, E2E only on app/compose/Dockerfile/lock changes, actions pinned (D31, D32); local gitleaks: 2 test-only keys allowlisted
 
 ## Prompt 9A
 Prompt 9A (login security, SPEC A10-A15): built and tested; human checks pending (see the REPORT). Decisions D20-D28 pending owner approval.

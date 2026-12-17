@@ -1,0 +1,121 @@
+# Security scans (SPEC I3). Free tools only; results are read in the job log (GitHub code
+# scanning needs a paid plan on private repos). What is scanned, when, and the accepted
+# findings: docs/SECURITY.md. Every tool and action is pinned to an exact version.
+name: Security
+
+on:
+  push:
+    branches: [main]
+    # Only when code or dependencies change (docs-only pushes don't spend CI minutes).
+    paths:
+      - "apps/**"
+      - "docker-compose.yml"
+      - "infra/**"
+      - ".github/workflows/**"
+      - ".gitleaksignore"
+      - ".trivyignore.yaml"
+  schedule:
+    - cron: "30 21 * * 0" # weekly, Monday 03:00 Asia/Kolkata (also runs the image scan)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GITLEAKS_IMAGE: ghcr.io/gitleaks/gitleaks:v8.30.1
+  TRIVY_IMAGE: aquasec/trivy:0.77.0
+  BANDIT_VERSION: "1.9.4"
+  PIP_AUDIT_VERSION: "2.10.1"
+  SEMGREP_VERSION: "1.189.0"
+
+jobs:
+  # One job for all quick scanners (each job is billed at least a minute). Every step runs
+  # even if an earlier one failed, so one log shows every finding; the job fails if any did.
+  scan:
+    name: gitleaks, Bandit, pip-audit, npm audit, Semgrep, Trivy fs/config
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # gitleaks reads the whole Git history
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.6"
+          enable-cache: true
+          cache-dependency-glob: apps/api/uv.lock
+
+      - name: gitleaks (full Git history; secrets redacted in the log)
+        if: success() || failure()
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" \
+            -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0='*' \
+            "$GITLEAKS_IMAGE" git /repo --redact --no-banner --exit-code 1 \
+            --gitleaks-ignore-path /repo/.gitleaksignore
+
+      - name: Bandit (apps/api, medium and high severity)
+        if: success() || failure()
+        working-directory: apps/api
+        run: uvx "bandit==${BANDIT_VERSION}" -r app scripts -ll -q
+
+      - name: pip-audit (production packages from uv.lock)
+        if: success() || failure()
+        working-directory: apps/api
+        run: |
+          uv export --frozen --no-dev --no-emit-project --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
+          uvx "pip-audit==${PIP_AUDIT_VERSION}" -r "$RUNNER_TEMP/requirements.txt" \
+            --require-hashes --disable-pip --progress-spinner off
+
+      - name: npm audit (production packages, high and critical)
+        if: success() || failure()
+        working-directory: apps/web
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Semgrep OSS (python, typescript, react, secrets; no metrics)
+        if: success() || failure()
+        run: |
+          uvx "semgrep==${SEMGREP_VERSION}" scan --metrics=off --disable-version-check \
+            --config p/python --config p/typescript --config p/react --config p/secrets \
+            --severity ERROR --error \
+            --exclude node_modules --exclude dist --exclude playwright-report --exclude test-results \
+            apps
+
+      - name: Trivy fs (dependencies and secrets, HIGH/CRITICAL)
+        if: success() || failure()
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src "$TRIVY_IMAGE" fs \
+            --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1 \
+            --ignorefile .trivyignore.yaml --skip-dirs apps/web/node_modules --no-progress .
+
+      - name: Trivy config (Dockerfiles and compose, HIGH/CRITICAL)
+        if: success() || failure()
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src "$TRIVY_IMAGE" config \
+            --severity HIGH,CRITICAL --exit-code 1 --ignorefile .trivyignore.yaml .
+
+  # Builds the api and web images (slow): only weekly and by hand.
+  images:
+    name: Trivy image scan (api and web images, HIGH/CRITICAL)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Build the images (placeholder .env, no secrets)
+        run: |
+          cp .env.example .env
+          docker compose build api web
+      - name: Scan the images
+        run: |
+          for image in askdesk-api-dev askdesk-web-dev; do
+            echo "::group::$image"
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/src" -w /src \
+              "$TRIVY_IMAGE" image --severity HIGH,CRITICAL --exit-code 1 \
+              --ignorefile .trivyignore.yaml --no-progress "$image" || failed=1
+            echo "::endgroup::"
+          done
+          exit "${failed:-0}"

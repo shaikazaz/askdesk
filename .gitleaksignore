@@ -1,0 +1,4 @@
+# Exact gitleaks findings accepted after review (docs/SECURITY.md, "Accepted findings").
+# Test-only Fernet keys (base64 of readable test strings), not real secrets. Never add a whole rule here.
+a6853836c7b931a97452705a81ad26e380830bf6:apps/api/tests/test_production_guard.py:generic-api-key:26
+a6853836c7b931a97452705a81ad26e380830bf6:apps/api/tests/test_two_factor.py:generic-api-key:82

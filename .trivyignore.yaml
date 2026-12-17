@@ -1,0 +1,5 @@
+# Exact Trivy findings accepted after review: each one needs a statement, the paths it
+# applies to and an expiry date (docs/SECURITY.md, "Accepted findings"). Never a whole rule.
+vulnerabilities: []
+misconfigurations: []
+secrets: []
