@@ -23,8 +23,6 @@ import {
 } from './helpers'
 import { makePdf } from './pdf'
 
-test.describe.configure({ mode: 'serial' }) // the journeys share the seeded staff accounts
-
 const BASE = process.env.E2E_BASE_URL ?? 'http://localhost:4173'
 const TRY_THESE: [string, RegExp][] = [
   ['When should I reach the exam hall?', /45 minutes before the exam starts/],
@@ -46,12 +44,25 @@ function watchErrors(page: Page): string[] {
   return errors
 }
 
+/** Ask and wait for THIS question's answer to finish. (Waiting on "the last answer" right
+ *  after the click saw the previous, finished answer: found in CI, 9F.) */
 async function ask(page: Page, question: string) {
+  const answers = page.getByRole('article', { name: 'Answer' })
+  const before = await answers.count()
   await page.getByLabel('Your question').fill(question)
   await page.getByRole('button', { name: 'Ask', exact: true }).click()
-  const answer = page.getByRole('article', { name: 'Answer' }).last()
+  await expect(answers).toHaveCount(before + 1, { timeout: 30_000 })
+  const answer = answers.nth(before)
   await expect(answer).toHaveAttribute('aria-busy', 'false', { timeout: 30_000 })
   return answer
+}
+
+/** Open the phone menu if there is one, once the page has drawn its header. (Checking the
+ *  Menu button before the page rendered skipped it on WebKit: found in CI, 9F.) */
+async function openPhoneMenu(page: Page) {
+  await expect(page.getByLabel('Your question')).toBeVisible()
+  const menu = page.getByRole('button', { name: 'Menu' })
+  if (await menu.isVisible()) await menu.click()
 }
 
 /** Questions no document can answer. The fake embedder hashes each word into one of 1024
@@ -149,8 +160,7 @@ test('1. a recruiter tries the demo: every Try-these button, a citation, the sta
   await page.goto('/privacy')
   await expect(page.getByRole('heading', { level: 1, name: 'Privacy: how AskDesk uses your data' })).toBeVisible()
   await page.goto('/chat')
-  const menu = page.getByRole('button', { name: 'Menu' })
-  if (await menu.isVisible()) await menu.click()
+  await openPhoneMenu(page)
   await page.getByRole('button', { name: 'Leave the demo' }).first().click()
   await expect(page).toHaveURL(/\/$/)
   expect(errors).toEqual([])
@@ -220,8 +230,7 @@ test('2. an ECE 2nd-year student, from sign-up to deleting their data', async ({
     expect(sent.status(), await sent.text()).toBe(200)
     await api.dispose()
     await page.reload()
-    const menu = page.getByRole('button', { name: 'Menu' })
-    if (await menu.isVisible()) await menu.click()
+    await openPhoneMenu(page)
     const link = page
       .getByRole('navigation', { name: 'Main' })
       .getByRole('link', { name: /^My questions to coordinators\s*1 new answer$/ })
@@ -461,14 +470,17 @@ test('7. an attacker-ish visitor: other ids, no CSRF, a 4th device, XSS text, tw
 
   await test.step('XSS strings in the question and the coordinator note stay text', async () => {
     await studentLogIn(page, email)
+    await expect(page.getByLabel('Your question')).toBeVisible()
     const card = page.getByRole('region', { name: 'Which branch are you in?' })
-    if (await card.isVisible()) await card.getByRole('button', { name: 'Skip' }).click()
+    await expect(card).toBeVisible() // a new account is asked once
+    await card.getByRole('button', { name: 'Skip' }).click()
     await ask(page, evil)
     await expect(page.getByText(evil).first()).toBeVisible()
     await page.getByRole('button', { name: 'Ask a coordinator' }).first().click()
     const escalate = page.getByRole('dialog', { name: 'Ask a coordinator' })
+    await expect(escalate).toBeVisible()
     const own = escalate.getByLabel('Your question')
-    if (await own.isVisible()) await own.fill(evil)
+    if (await own.count()) await own.fill(evil) // opened from the header: type the question
     await escalate.getByLabel(/Anything else the coordinator should know/).fill(evil)
     await escalate.getByRole('button', { name: 'Send to a coordinator' }).click()
     await page.getByRole('dialog', { name: 'A coordinator has your question' }).getByRole('button', { name: 'Close' }).click()
