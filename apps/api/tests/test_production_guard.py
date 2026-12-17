@@ -24,6 +24,12 @@ REAL = {
     "EMAIL_PROVIDER": "smtp",
     # A real-looking Fernet key (test data): production refuses the dev 2FA key (SPEC A10).
     "TOTP_ENCRYPTION_KEY": "dGVzdC1vbmx5LWtleS1ub3QtdGhlLWRldi1rZXktISE=",
+    # Real-looking mail and URL settings (test data): production refuses dev defaults.
+    "SMTP_HOST": "smtp.gmail.com",
+    "SMTP_USER": "sender@example.org",
+    "SMTP_PASSWORD": "test-only-smtp-password",
+    "EMAIL_FROM": "AskDesk <sender@example.org>",
+    "APP_BASE_URL": "https://askdesk.example.org",
 }
 
 
@@ -93,3 +99,31 @@ def test_tests_never_see_real_third_party_secrets():
     assert s.GEMINI_API_KEY is None or s.GEMINI_API_KEY.get_secret_value() == ""
     assert s.SMTP_PASSWORD is None or s.SMTP_PASSWORD.get_secret_value() == ""
     assert s.SENTRY_DSN == ""
+
+
+def test_production_starts_with_real_settings():
+    assert prod().ENV == "production"
+
+
+@pytest.mark.parametrize(
+    ("override", "why"),
+    [
+        ({"JWT_SECRET": "change-me-to-a-long-random-string"}, "JWT_SECRET"),
+        ({"SMTP_HOST": "localhost"}, "SMTP_HOST"),
+        ({"SMTP_HOST": "mailpit"}, "SMTP_HOST"),
+        ({"SMTP_PASSWORD": ""}, "SMTP_PASSWORD"),
+        ({"SMTP_USER": ""}, "SMTP_USER"),
+        ({"EMAIL_FROM": "AskDesk <no-reply@askdesk.local>"}, "EMAIL_FROM"),
+        ({"APP_BASE_URL": "http://localhost:5173"}, "APP_BASE_URL"),
+    ],
+)
+def test_production_refuses_dev_placeholders(override, why):
+    # Found in the 9B.8 recheck: these started fine and failed later (no emails, bad links).
+    with pytest.raises(ValidationError, match=why) as error:
+        prod(**override)
+    assert "test-only-smtp-password" not in str(error.value)  # never echoed
+
+
+def test_development_keeps_the_dev_defaults():
+    dev = Settings(_env_file=None, **{**REAL, "ENV": "development", "SMTP_HOST": "localhost"})  # type: ignore[arg-type]
+    assert dev.SMTP_HOST == "localhost"

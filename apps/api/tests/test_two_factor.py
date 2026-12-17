@@ -67,6 +67,12 @@ PROD = {
     "SEARCH_REWRITE_PROVIDERS": "groq",
     "EMBED_PROVIDER": "ollama",
     "EMAIL_PROVIDER": "smtp",
+    # Real-looking mail and URL settings (test data): production refuses dev defaults.
+    "SMTP_HOST": "smtp.gmail.com",
+    "SMTP_USER": "sender@example.org",
+    "SMTP_PASSWORD": "test-only-smtp-password",
+    "EMAIL_FROM": "AskDesk <sender@example.org>",
+    "APP_BASE_URL": "https://askdesk.example.org",
 }
 
 

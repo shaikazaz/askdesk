@@ -1,3 +1,4 @@
+import base64
 import importlib.util
 from pathlib import Path
 
@@ -65,3 +66,24 @@ def test_real_env_example_has_every_generated_key():
     text = example.read_text(encoding="utf-8")
     for key in make_env.GENERATED:
         assert f"\n{key}=" in text
+
+
+def test_generates_a_valid_2fa_encryption_key(tmp_path, capsys):
+    # Found in the 9B.8 recheck: a .env made the documented way had no TOTP key.
+    from app.core.config import DEV_TOTP_ENCRYPTION_KEY
+
+    example, target = tmp_path / ".env.example", tmp_path / ".env"
+    example.write_text("JWT_SECRET=change-me\nTOTP_ENCRYPTION_KEY=\n")
+    assert make_env.main(["--example", str(example), "--target", str(target)]) == 0
+    key = read_env(target)["TOTP_ENCRYPTION_KEY"]
+    assert len(base64.urlsafe_b64decode(key)) == 32
+    assert key != DEV_TOTP_ENCRYPTION_KEY
+    assert key not in capsys.readouterr().out
+
+
+def test_empty_totp_key_means_the_dev_key_outside_production():
+    from app.core.config import DEV_TOTP_ENCRYPTION_KEY, Settings
+
+    base = {"DATABASE_URL": "postgresql+asyncpg://u:p@db/x", "REDIS_URL": "redis://r/0"}
+    dev = Settings(_env_file=None, JWT_SECRET="j" * 40, TOTP_ENCRYPTION_KEY="", **base)  # type: ignore[arg-type]
+    assert dev.TOTP_ENCRYPTION_KEY.get_secret_value() == DEV_TOTP_ENCRYPTION_KEY

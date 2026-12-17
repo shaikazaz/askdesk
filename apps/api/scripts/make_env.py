@@ -5,6 +5,7 @@ The generated values are written straight into .env and never printed.
 """
 
 import argparse
+import base64
 import re
 import secrets
 import sys
@@ -13,7 +14,7 @@ from pathlib import Path
 _PARENTS = Path(__file__).resolve().parents
 # apps/api/scripts/make_env.py -> parents[3] is the repo root (inside Docker there is none).
 REPO_ROOT = _PARENTS[3] if len(_PARENTS) > 3 else _PARENTS[-1]
-GENERATED = ("POSTGRES_PASSWORD", "JWT_SECRET")
+GENERATED = ("POSTGRES_PASSWORD", "JWT_SECRET", "TOTP_ENCRYPTION_KEY")
 _URL_PASSWORD = re.compile(r"(://[^:/@]+:)[^@]*(@)")
 
 
@@ -21,6 +22,8 @@ def build_env(example_text: str) -> str:
     values = {
         "POSTGRES_PASSWORD": secrets.token_hex(24),  # hex: safe inside a URL
         "JWT_SECRET": secrets.token_urlsafe(48),
+        # SPEC A10: a Fernet key (32 random bytes, url-safe base64) for the 2FA secrets.
+        "TOTP_ENCRYPTION_KEY": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode(),
     }
     out = []
     for line in example_text.splitlines():

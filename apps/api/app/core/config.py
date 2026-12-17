@@ -249,6 +249,15 @@ class Settings(BaseSettings):
             )
         return self
 
+    @field_validator("TOTP_ENCRYPTION_KEY", mode="before")
+    @classmethod
+    def _empty_totp_key_means_unset(cls, value: object) -> object:
+        # `TOTP_ENCRYPTION_KEY=` (empty, as in .env.example) = not set: the dev key, which
+        # production refuses (_no_dev_totp_key_in_production).
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return DEV_TOTP_ENCRYPTION_KEY
+        return value
+
     @field_validator("TOTP_ENCRYPTION_KEY")
     @classmethod
     def _check_totp_key(cls, value: SecretStr) -> SecretStr:
@@ -269,6 +278,28 @@ class Settings(BaseSettings):
             raise ValueError(
                 "TOTP_ENCRYPTION_KEY is the dev key: set a real key in .env when ENV=production"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _real_settings_in_production(self) -> "Settings":
+        """Found in the 9B.8 recheck: production started with dev placeholders and only failed
+        later (emails never sent, links to localhost). Refuse them at startup instead."""
+        if self.ENV != "production":
+            return self
+        problems = []
+        if "change-me" in self.JWT_SECRET.get_secret_value():
+            problems.append("JWT_SECRET is the .env.example placeholder")
+        if self.EMAIL_PROVIDER == "smtp":
+            if self.SMTP_HOST.strip().lower() in {"localhost", "127.0.0.1", "mailpit", ""}:
+                problems.append("SMTP_HOST is a local mail catcher")
+            if not self.SMTP_USER or not self.SMTP_PASSWORD:
+                problems.append("SMTP_USER and SMTP_PASSWORD are needed")
+            if ".local" in self.EMAIL_FROM.lower():
+                problems.append("EMAIL_FROM is the dev sender address")
+        if any(h in self.APP_BASE_URL.lower() for h in ("localhost", "127.0.0.1")):
+            problems.append("APP_BASE_URL points to this computer (email links would break)")
+        if problems:
+            raise ValueError("not allowed when ENV=production: " + "; ".join(problems))
         return self
 
     def fake_providers(self) -> list[str]:
