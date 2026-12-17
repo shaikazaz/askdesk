@@ -365,8 +365,8 @@ export interface paths {
         put?: never;
         /**
          * Start Setup
-         * @description A new secret to scan. Nothing changes until /2fa/enable gets a matching code; asking
-         *     again replaces the pending secret.
+         * @description A new secret to scan (re-auth: 9C2 AC1). Nothing changes until /2fa/enable gets a
+         *     matching code; asking again replaces the pending secret.
          */
         post: operations["start_setup_me_2fa_setup_post"];
         delete?: never;
@@ -386,7 +386,8 @@ export interface paths {
         put?: never;
         /**
          * Enable
-         * @description Turn 2FA on with the first code from the app; returns the 10 backup codes once.
+         * @description Turn 2FA on with the first code from the app (re-auth); returns the 10 backup codes
+         *     once.
          */
         post: operations["enable_me_2fa_enable_post"];
         delete?: never;
