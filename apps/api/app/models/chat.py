@@ -48,6 +48,8 @@ class Message(UUIDPk, WorkspaceScoped, CreatedAt, Base):
     prompt_tokens: Mapped[int | None]
     completion_tokens: Mapped[int | None]
     latency_ms: Mapped[int | None]
+    # 9E E6: when the first answer text reached the student (= latency_ms if shown at once)
+    first_token_ms: Mapped[int | None]
     provider: Mapped[str | None] = mapped_column(String(30))
     model: Mapped[str | None] = mapped_column(String(100))
     prompt_version: Mapped[str | None] = mapped_column(String(30))

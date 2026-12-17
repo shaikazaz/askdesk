@@ -131,6 +131,8 @@ class AskContext:
     conversation_id: Any = None
     # 9E E1: the asker's branch / year / level (empty: not given)
     profile: profiles.Profile = field(default_factory=profiles.Profile)
+    # 9E E6: ms until the first answer text was sent (None: not streamed, shown at once)
+    first_token_ms: int | None = None
 
     def __post_init__(self) -> None:
         self.workspace_id = self.workspace.id
@@ -255,6 +257,7 @@ async def _save(ctx: AskContext, outcome: Outcome) -> Message:
         prompt_tokens=outcome.prompt_tokens,
         completion_tokens=outcome.completion_tokens,
         latency_ms=_ms(ctx),
+        first_token_ms=ctx.first_token_ms,
         provider=outcome.provider,
         model=outcome.model,
         prompt_version=outcome.prompt_version,
@@ -262,6 +265,8 @@ async def _save(ctx: AskContext, outcome: Outcome) -> Message:
         sources_tried=ctx.sources_tried,
         created_at=utcnow(),  # not now(): that is the transaction start, before the question
     )
+    if message.first_token_ms is None:  # shown all at once: the first text came with the end
+        message.first_token_ms = message.latency_ms
     ctx.session.add(message)
     await ctx.session.commit()
     return message
@@ -616,6 +621,8 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             full += item
             shown = gate.feed(item)
             if shown:
+                if ctx.first_token_ms is None:
+                    ctx.first_token_ms = _ms(ctx)  # 9E E6
                 yield Event("token", {"text": shown})
             if not gate.not_found:
                 for event in citation_events():
