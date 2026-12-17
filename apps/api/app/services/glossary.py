@@ -34,9 +34,71 @@ def term_key(term: str) -> str:
     return " ".join(term.split()).lower()
 
 
+# Everyday English words that are also branch or office abbreviations.
+_EVERYDAY = frozenset(
+    [
+        "me",
+        "it",
+        "is",
+        "am",
+        "as",
+        "us",
+        "or",
+        "an",
+        "in",
+        "on",
+        "at",
+        "be",
+        "do",
+        "go",
+        "he",
+        "hi",
+        "if",
+        "my",
+        "no",
+        "of",
+        "so",
+        "to",
+        "up",
+        "we",
+        "ok",
+        "all",
+        "and",
+        "are",
+        "can",
+        "for",
+        "not",
+        "the",
+        "was",
+        "who",
+        "why",
+        "how",
+        "may",
+        "art",
+        "arts",
+        "bio",
+        "law",
+        "man",
+        "new",
+        "old",
+        "ever",
+    ]
+)
+
+
+def is_caps_term(term: str) -> bool:
+    """ "ME", "IT", "IS": capitals that are also everyday words. Matched only as capitals
+    (9C2 SE3): in "tell me the fee" the word "me" is not Mechanical Engineering. Other
+    abbreviations ("OD", "ML") still match in any case, as students type them."""
+    letters = [ch for ch in term if ch.isalpha()]
+    caps = bool(letters) and all(ch.isupper() for ch in letters)
+    return caps and term.lower() in _EVERYDAY
+
+
 def _pattern(term: str) -> re.Pattern:
     words = [re.escape(w) for w in term.split()]
-    return re.compile(r"(?<![\w-])" + r"\s+".join(words) + r"(?![\w-])", re.IGNORECASE)
+    flags = 0 if is_caps_term(term) else re.IGNORECASE
+    return re.compile(r"(?<![\w-])" + r"\s+".join(words) + r"(?![\w-])", flags)
 
 
 async def load_terms(session: AsyncSession, workspace_id: uuid.UUID) -> list[tuple[str, str]]:
@@ -60,12 +122,12 @@ def expand(question: str, terms: Sequence[tuple[str, str]]) -> Expansion:
         if match is None or any(a <= match.start() < b for a, b in taken):
             continue
         insert = f" ({meaning})"
-        text = text[: match.end()] + insert + text[match.end() :]
-        taken = [(a, b + len(insert)) if a > match.start() else (a, b) for a, b in taken]
-        taken = [
-            (a + len(insert), b + len(insert)) if a > match.end() else (a, b) for a, b in taken
-        ]
-        taken.append((match.start(), match.end() + len(insert)))
+        at, size = match.end(), len(insert)
+        text = text[:at] + insert + text[at:]
+        # 9C2 SE7: every span at or after the insertion point moves by its size (before,
+        # the end of a later span moved twice and covered the next term, which was skipped)
+        taken = [(a + size if a >= at else a, b + size if b >= at else b) for a, b in taken]
+        taken.append((match.start(), at + size))
         used.append((term, meaning))
     return Expansion(text, used)
 
@@ -81,11 +143,18 @@ async def unused_terms(
     out = []
     for term, meaning in terms:
         query = func.phraseto_tsquery("english", term)
+        if not await session.scalar(select(func.numnode(query))):
+            # 9C2 SE3: a stop word ("ME", "IT") gives an empty query that matches nothing,
+            # so the term looked unused everywhere. Look for the term itself (as capitals).
+            flags = "" if is_caps_term(term) else "(?i)"
+            match = Chunk.content.op("~")(flags + r"\m" + re.escape(term) + r"\M")
+        else:
+            match = Chunk.tsv.op("@@")(query)
         used = await session.scalar(
             select(
                 exists(
                     visible_chunks(viewer, preview_drafts=preview_drafts)
-                    .where(Chunk.tsv.op("@@")(query))
+                    .where(match)
                     .with_only_columns(Chunk.id)
                 )
             )

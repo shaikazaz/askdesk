@@ -40,8 +40,20 @@ class TypoFix:
     corrections: dict[str, str] = field(default_factory=dict)  # wrong -> right (lower case)
 
 
+def vocabulary_lock_key(workspace_id: uuid.UUID) -> int:
+    """A signed 64-bit number for pg_advisory_xact_lock, the same for one workspace."""
+    return int.from_bytes(workspace_id.bytes[:8], "big", signed=True) ^ 0x766F6361  # "voca"
+
+
 async def refresh_vocabulary(session: AsyncSession, workspace_id: uuid.UUID) -> None:
-    """Rebuild the workspace's vocabulary from what a member can see. Does not commit."""
+    """Rebuild the workspace's vocabulary from what a member can see. Does not commit.
+
+    9C2 SE2: two rebuilds at once (two publishes) both deleted, then both inserted the same
+    words: a unique violation and a 500. A transaction-level advisory lock per workspace
+    makes the second wait for the first to commit; it then rebuilds from the new state."""
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(:key)"), {"key": vocabulary_lock_key(workspace_id)}
+    )
     await session.execute(delete(SearchTerm).where(SearchTerm.workspace_id == workspace_id))
     member = Viewer(workspace_id=workspace_id, role="member")
     words = (

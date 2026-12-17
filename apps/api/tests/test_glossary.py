@@ -221,3 +221,49 @@ async def test_seed_skips_existing_terms(db_session, ws):
     await db_session.flush()
     od = await db_session.scalar(select(GlossaryTerm).where(GlossaryTerm.term_key == "od"))
     assert od.expansion == "on-duty"
+
+
+# --- 9C2 SE3, SE7, ST13 ----------------------------------------------------------------------
+
+
+def test_capital_terms_match_only_as_capitals():
+    from app.services.glossary import expand
+
+    terms = [("ME", "Mechanical Engineering"), ("OD", "on-duty"), ("IT", "Information Technology")]
+    assert expand("tell me the fee", terms).used == []  # "me" is not ME
+    assert expand("is it a holiday", terms).used == []
+    assert expand("ME fee structure", terms).used == [("ME", "Mechanical Engineering")]
+    assert expand("od form?", terms).used == [("OD", "on-duty")]  # students type it so
+
+
+def test_a_term_right_after_an_expanded_one_is_expanded_too():
+    # SE7: the span of the first expansion was shifted twice and covered the next term
+    from app.services.glossary import expand
+
+    terms = [("HOD", "Head of Department"), ("CSE", "Computer Science")]
+    out = expand("HOD CSE phone?", terms)
+    assert [t for t, _ in out.used] == ["HOD", "CSE"]
+    assert out.text == "HOD (Head of Department) CSE (Computer Science) phone?"
+
+
+def test_the_starter_list_has_the_student_shorthand():
+    # ST13
+    from app.seed_glossary import default_terms
+
+    terms = {t for t, _ in default_terms()}
+    for term in ("ML", "condonation", "detained", "bunk", "leaves"):
+        assert term in terms
+
+
+async def test_a_stop_word_term_is_checked_against_the_text_itself(db_session):
+    # SE3: "IT" gives an empty full-text query, so it looked unused in every workspace
+    from app.services.glossary import unused_terms
+    from app.services.permissions import Viewer
+    from tests.factories import make_workspace
+    from tests.search_helpers import make_doc_with_chunks
+
+    ws = await make_workspace(db_session)
+    await make_doc_with_chunks(db_session, ws, ["The IT department runs the lab exams this week."])
+    viewer = Viewer(workspace_id=ws.id, role="member")
+    terms = [("IT", "Information Technology"), ("ME", "Mechanical Engineering")]
+    assert await unused_terms(db_session, viewer, terms) == [("ME", "Mechanical Engineering")]

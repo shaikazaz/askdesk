@@ -64,10 +64,23 @@ class CatalogEntry:
     kind: str
 
 
+_LIST_WORD = re.compile(r"^\s*(?:please\s+)?(?:list|enumerate)\b", re.I)
+_ANY_DOC_WORD = re.compile(
+    r"\b(?:circular|notification|notice|document|doc|announcement|policy|policies|guideline|"
+    r"calendar|rule|regulation|order|memo|file)s?\b",
+    re.I,
+)
+
+
 def is_list_question(question: str) -> bool:
-    return bool(
-        _LIST_START.search(question) or _WHICH_DOCS.search(question) or _ISSUED_IN.search(question)
+    # 9C2 SE1: "tell me / give / show" alone is not a list question: "Tell me who won the
+    # cricket world cup" skipped the weak-search gate and reached the LLM. Only with a
+    # document word ("show the circulars of November") does it ask for a list.
+    starts_a_list = bool(
+        _LIST_WORD.search(question)
+        or (_LIST_START.search(question) and _ANY_DOC_WORD.search(question))
     )
+    return bool(starts_a_list or _WHICH_DOCS.search(question) or _ISSUED_IN.search(question))
 
 
 def document_type(title: str) -> str:
@@ -75,12 +88,25 @@ def document_type(title: str) -> str:
     return next((label for word, label in _TYPES if word in lower), "Document")
 
 
+def _is_month(match: re.Match, question: str) -> bool:
+    """ "may" counts as May only when written "May", or with a year, or after in/of/during."""
+    if match.group(1).lower() != "may" or match.group(2) or match.group(1) == "May":
+        return True
+    before = question[: match.start()].lower().split()
+    return bool(before) and before[-1] in ("in", "of", "during", "since", "till", "until")
+
+
 def date_range(question: str, today: dt.date) -> tuple[dt.date, dt.date] | None:
-    """A month ("November 2026", "in November" = this year) or a year in the question."""
-    match = _MONTH_YEAR.search(question)
+    """A month ("November 2026"; "in November" = the latest November up to today) or a year
+    in the question. 9C2 SE6: the verb "may" is not the month May, and "December" asked in
+    January is last December (the catalog lists documents already issued)."""
+    match = next((m for m in _MONTH_YEAR.finditer(question) if _is_month(m, question)), None)
     if match:
         month = MONTHS.index(match.group(1).lower()) + 1
-        year = int(match.group(2)) if match.group(2) else today.year
+        if match.group(2):
+            year = int(match.group(2))
+        else:
+            year = today.year if month <= today.month else today.year - 1
         first = dt.date(year, month, 1)
         last = (first + dt.timedelta(days=32)).replace(day=1) - dt.timedelta(days=1)
         return first, last

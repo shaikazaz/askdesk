@@ -54,6 +54,19 @@ def _next_weekday(today: dt.date, weekday: int, *, skip_this_week: bool) -> dt.d
     return day
 
 
+_EVENTS = (
+    "holidays?|exams?|examinations?|tests?|vacations?|breaks?|semesters?|sems?|class(?:es)?|"
+    "events?|convocations?|deadlines?|fests?|meetings?|registrations?|results?|chutti|"
+    "chhutti|leaves?|days?|working days?"
+)
+_MONTH_WORDS = "|".join(m for name in MONTHS for m in (name, name[:3]))
+# "6th convocation", "3rd semester": an ordinal before these is not a day of the month
+_NOT_A_DAY = (
+    "convocation|semester|sem|year|yr|floor|batch|class|standard|rank|attempt|edition|"
+    "anniversary|time|place|position|grade|unit|module|chapter|week|month|day|day of"
+)
+
+
 # (pattern, kind). Longer phrases first so "day after tomorrow" wins over "tomorrow".
 _RULES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\bday after tomorrow\b", re.I), "day_after"),
@@ -63,11 +76,52 @@ _RULES: list[tuple[re.Pattern, str]] = [
     (re.compile(r"\bnext week\b", re.I), "next_week"),
     (re.compile(r"\b(?:this|current) week\b", re.I), "this_week"),
     (re.compile(r"\blast week\b", re.I), "last_week"),
-    (re.compile(rf"\b(?:next|coming|this) ({_WD})\b", re.I), "weekday"),
+    (re.compile(rf"\b(next|coming|this) ({_WD})\b", re.I), "weekday"),
     (re.compile(r"\bnext month\b", re.I), "next_month"),
     (re.compile(r"\b(?:this|current) month\b", re.I), "this_month"),
-    (re.compile(r"\b(?:next|upcoming|coming)\b", re.I), "upcoming"),
+    # 9C2 SE5: "next/upcoming/coming" is a date only next to an event word ("next holiday",
+    # "upcoming exams"): not "next step" or "is the HOD coming?"
+    (
+        re.compile(rf"\b(?:next|upcoming|coming)\s+(?:\w+\s+){{0,2}}?(?:{_EVENTS})\b", re.I),
+        "upcoming",
+    ),
+    # 9C2 student phrasings: "kal ... hai/hoga" = tomorrow, "kal ... tha" = yesterday
+    (
+        re.compile(
+            r"\bkal\b(?=[^.?!]*\b(?:hai|hain|hoga|hogi|honge|hoge|milega|milegi|rahega|rahegi|will)\b)",
+            re.I,
+        ),
+        "tomorrow",
+    ),
+    (re.compile(r"\bkal\b(?=[^.?!]*\b(?:tha|thi|the|hua|hui|was|were)\b)", re.I), "yesterday"),
+    (re.compile(r"\bkal\b", re.I), "kal"),
+    # a bare weekday ("Monday ko chutti hai?") = the coming one (today if it is that day)
+    (re.compile(rf"(?<!last )\b({_WD})\b", re.I), "bare_weekday"),
+    # "is 25th a holiday?" (no month) = the next 25th
+    (
+        re.compile(
+            rf"\b(\d{{1,2}})(?:st|nd|rd|th)\b(?!\s*(?:of\s+)?(?:{_MONTH_WORDS}))(?!\s+(?:{_NOT_A_DAY}))",
+            re.I,
+        ),
+        "day_number",
+    ),
 ]
+
+
+def _next_day_number(today: dt.date, day: int) -> dt.date | None:
+    """The next date (today or later) whose day of the month is `day`."""
+    year, month = today.year, today.month
+    for _ in range(3):
+        try:
+            candidate = dt.date(year, month, day)
+        except ValueError:
+            candidate = None
+        if candidate is not None and candidate >= today:
+            return candidate
+        month += 1
+        if month == 13:
+            year, month = year + 1, 1
+    return None
 
 
 def resolve_dates(question: str, today: dt.date) -> DateHints:
@@ -103,11 +157,30 @@ def resolve_dates(question: str, today: dt.date) -> DateHints:
                 span = f"{long_date(week[0])} to {long_date(week[-1])}"
                 notes.append(f'"{phrase}" = {span}')
                 annotate(match, span)
-            elif kind == "weekday":
-                weekday = WEEKDAYS.index(match.group(1).lower())
-                day = _next_weekday(today, weekday, skip_this_week=True)
+            elif kind in ("weekday", "bare_weekday"):
+                which = match.group(1).lower() if kind == "weekday" else "bare"
+                weekday = WEEKDAYS.index(match.group(match.lastindex).lower())
+                if which in ("this", "bare") and today.weekday() == weekday:
+                    day = today  # 9C2 SE8: "this Friday" asked on a Friday is today
+                else:
+                    day = _next_weekday(today, weekday, skip_this_week=True)
                 days.append(day)
                 notes.append(f'"{phrase}" = {long_date(day)}')
+                annotate(match, long_date(day))
+            elif kind == "kal":
+                notes.append(
+                    '"kal" can mean tomorrow or yesterday: if the question does not make it '
+                    "clear, ask the student which day they mean"
+                )
+            elif kind == "day_number":
+                day = _next_day_number(today, int(match.group(1)))
+                if day is None:
+                    continue
+                days.append(day)
+                notes.append(
+                    f'"{phrase}" = {long_date(day)} (the next {phrase}); '
+                    "say this date in the answer"
+                )
                 annotate(match, long_date(day))
             elif kind in ("this_month", "next_month"):
                 first = today.replace(day=1)
@@ -135,7 +208,7 @@ def day_pattern(day: dt.date) -> str:
     names = rf"(?:{month}|{month[:3]})"
     return (
         rf"\y{dd}[./-]{mm}[./-]{yy}\y"
-        rf"|\y{dd}(?:st|nd|rd|th)?\s*(?:of\s+)?{names}\y"
+        rf"|\y{dd}(?:st|nd|rd|th)?[\s-]*(?:of\s+)?{names}\y"  # 9C2 SE8: 29-Oct-2027
         rf"|\y{names}\.?\s+{dd}(?:st|nd|rd|th)?\y"
     )
 

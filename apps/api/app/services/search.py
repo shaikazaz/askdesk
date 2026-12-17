@@ -60,6 +60,19 @@ class SearchResult:
         return best is None or best < min_similarity
 
 
+def vector_query(viewer: Viewer, vector: Sequence[float], limit: int, preview_drafts: bool):
+    distance = Chunk.embedding.cosine_distance(list(vector))
+    return (
+        visible_chunks(viewer, preview_drafts=preview_drafts)
+        .add_columns(Document, (1 - distance).label("similarity"))
+        .where(Chunk.embedding.is_not(None))
+        # 9C2 SE4: distance ONLY. With a tie-breaker column Postgres can't use the HNSW index
+        # (proved with EXPLAIN: Seq Scan + Sort); ties are ordered in Python.
+        .order_by(distance)
+        .limit(limit)
+    )
+
+
 async def _vector_search(
     session: AsyncSession,
     viewer: Viewer,
@@ -75,16 +88,10 @@ async def _vector_search(
         text("SELECT set_config('hnsw.ef_search', :value, true)"), {"value": str(int(ef_search))}
     )
     await session.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
-    distance = Chunk.embedding.cosine_distance(list(vector))
-    query = (
-        visible_chunks(viewer, preview_drafts=preview_drafts)
-        .add_columns(Document, (1 - distance).label("similarity"))
-        .where(Chunk.embedding.is_not(None))
-        .order_by(distance, Chunk.id)
-        .limit(limit)
-    )
-    rows = await session.execute(query)
-    return [(c, d, float(s)) for c, d, s in rows.all()]
+    rows = await session.execute(vector_query(viewer, vector, limit, preview_drafts))
+    found = [(c, d, float(s)) for c, d, s in rows.all()]
+    found.sort(key=lambda r: (-r[2], str(r[0].id)))  # stable order for equal distances
+    return found
 
 
 async def question_lexemes(session: AsyncSession, question: str) -> list[str]:

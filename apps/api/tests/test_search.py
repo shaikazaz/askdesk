@@ -181,3 +181,29 @@ async def test_keyword_search_needs_every_word(db_session, settings, ws):
     no_fallback = settings.model_copy(update={"SEARCH_OR_FALLBACK": False})
     result = await search(db_session, no_fallback, ws, "library hours", use_vector=False)
     assert result.hits == []
+
+
+async def test_the_vector_search_can_use_the_hnsw_index(db_session):
+    # 9C2 SE4: ORDER BY distance, id forced a full scan + sort even with seq scans off
+    from sqlalchemy import text
+
+    from app.services.permissions import Viewer
+    from app.services.search import vector_query
+    from tests.factories import make_workspace
+    from tests.search_helpers import EMBEDDER
+
+    ws = await make_workspace(db_session)
+    query = vector_query(
+        Viewer(workspace_id=ws.id, role="member"), EMBEDDER.vector("exam"), 40, False
+    )
+    compiled = query.compile(
+        dialect=db_session.bind.dialect, compile_kwargs={"literal_binds": True}
+    )
+    # An almost empty test table: tell the planner to avoid a sort when it can (the index
+    # gives the order). With the old tie-breaker no index could give it.
+    for setting in ("enable_seqscan", "enable_sort", "enable_bitmapscan"):
+        await db_session.execute(text(f"SET LOCAL {setting} = off"))
+    plan = "\n".join(
+        row[0] for row in (await db_session.execute(text(f"EXPLAIN {compiled}"))).all()
+    )
+    assert "ix_chunks_embedding_hnsw" in plan, plan

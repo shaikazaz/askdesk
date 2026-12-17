@@ -46,6 +46,9 @@ def test_list_questions_are_recognised(question):
         "When is the 6th convocation?",
         "What does Circular 10 say about the last teaching day?",
         "is tomorrow a holiday?",
+        # 9C2 SE1: "tell me / give / show" without a document word is no list question
+        "Tell me who won the cricket world cup",
+        "give me the best phone under 20000",
     ],
 )
 def test_other_questions_are_not(question):
@@ -185,3 +188,20 @@ async def test_catalog_can_be_switched_off(app, db_client, db_session, settings,
         assert "Document catalog" not in all_prompt_text(llm)
     finally:
         app.state.settings.DOCUMENT_CATALOG = True
+
+
+def test_may_the_verb_is_not_may_the_month():
+    # 9C2 SE6
+    today = dt.date(2026, 12, 17)
+    assert date_range("may I see the circulars?", today) is None
+    assert date_range("circulars issued in may", today) == (
+        dt.date(2026, 5, 1),
+        dt.date(2026, 5, 31),
+    )
+    assert date_range("May circulars", today)[0] == dt.date(2026, 5, 1)
+
+
+def test_a_month_later_than_this_one_means_last_year():
+    # 9C2 SE6: "December" asked in January = the December that just passed
+    assert date_range("circulars of December", dt.date(2027, 1, 10))[0] == dt.date(2026, 12, 1)
+    assert date_range("circulars of January", dt.date(2027, 1, 10))[0] == dt.date(2027, 1, 1)

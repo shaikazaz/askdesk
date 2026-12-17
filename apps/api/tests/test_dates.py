@@ -62,13 +62,17 @@ def test_months_and_open_ranges_have_notes_but_no_exact_days():
     assert nxt.notes == ['"next month" = January 2027']  # across the year end
     upcoming = resolve_dates("when is the next holiday?", MON)
     assert upcoming.days == []
-    assert upcoming.notes == ['"next" = after today, Monday 2 November 2026']
+    assert upcoming.notes == ['"next holiday" = after today, Monday 2 November 2026']
 
 
 def test_no_dates_no_change():
     hints = resolve_dates("What is the minimum attendance?", MON)
     assert not hints.found and hints.text == "What is the minimum attendance?"
-    assert resolve_dates("kal exam hai?", MON).days == []  # "kal" is ambiguous: left alone
+    # 9C2: "kal ... hai" = tomorrow, "kal ... tha" = yesterday; alone it is ambiguous
+    assert resolve_dates("kal exam hai?", MON).days == [dt.date(2026, 11, 3)]
+    assert resolve_dates("kal exam tha kya?", MON).days == [dt.date(2026, 11, 1)]
+    alone = resolve_dates("kal?", MON)
+    assert alone.days == [] and "ask the student" in alone.notes[0]
 
 
 def test_longest_phrase_wins():
@@ -186,3 +190,47 @@ def test_the_llm_is_told_the_dates_and_glossary_meanings():
         notes=notes,
     )  # fmt: skip
     assert "tomorrow" not in old[1]["content"]  # older prompts have no notes block
+
+
+# --- 9C2 SE5, SE8 and student phrasings ------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "question", ["what is the next step?", "is the HOD coming today?", "coming soon?"]
+)
+def test_next_or_coming_without_an_event_is_not_a_date(question):
+    hints = resolve_dates(question, MON)
+    assert not any(n.startswith('"next') or n.startswith('"coming') for n in hints.notes)
+
+
+def test_this_friday_asked_on_a_friday_is_today():
+    friday = dt.date(2026, 11, 6)
+    assert resolve_dates("is this Friday a holiday?", friday).days == [friday]
+    assert resolve_dates("is next Friday a holiday?", friday).days == [dt.date(2026, 11, 13)]
+
+
+def test_a_bare_weekday_is_the_coming_one():
+    assert resolve_dates("Monday ko chutti hai?", dt.date(2026, 11, 4)).days == [
+        dt.date(2026, 11, 9)
+    ]
+    assert resolve_dates("Monday ko chutti hai?", MON).days == [MON]  # today is Monday
+
+
+def test_a_day_number_without_a_month_is_the_next_one():
+    hints = resolve_dates("is 25th a holiday?", dt.date(2026, 12, 17))
+    assert hints.days == [dt.date(2026, 12, 25)]
+    assert "say this date in the answer" in hints.notes[0]
+    assert resolve_dates("is 5th a holiday?", dt.date(2026, 12, 17)).days == [dt.date(2027, 1, 5)]
+    for not_a_day in ("When is the 6th convocation?", "3rd semester fee", "25th December"):
+        assert not any("the next" in n for n in resolve_dates(not_a_day, MON).notes)
+
+
+async def test_hyphenated_month_dates_are_searched(db_session):
+    # SE8: "29-Oct-2027" was not matched by the date search (a Postgres regex)
+    from sqlalchemy import text
+
+    pattern = day_pattern(dt.date(2027, 10, 29))
+    hit = await db_session.scalar(
+        text("SELECT CAST(:t AS text) ~* :p"), {"t": "DEEPAVALI 29-Oct-2027 FRIDAY", "p": pattern}
+    )
+    assert hit is True

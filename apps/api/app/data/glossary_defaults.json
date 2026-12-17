@@ -1,34 +1,161 @@
 {
   "about": "Starter glossary (SPEC D8): common Indian college abbreviations and Hinglish words. Staff can edit or delete each one on the Glossary page.",
   "terms": [
-    ["OD", "on-duty"],
-    ["HOD", "Head of the Department"],
-    ["CGPA", "Cumulative Grade Point Average"],
-    ["SGPA", "Semester Grade Point Average"],
-    ["sem", "semester"],
-    ["mid-sem", "mid-term examination"],
-    ["end-sem", "end semester examination"],
-    ["AY", "academic year"],
-    ["UG", "undergraduate"],
-    ["PG", "postgraduate"],
-    ["B.Tech", "Bachelor of Technology"],
-    ["M.Tech", "Master of Technology"],
-    ["MOOC", "massive open online course"],
-    ["CSE", "Computer Science and Engineering"],
-    ["ECE", "Electronics and Communication Engineering"],
-    ["EEE", "Electrical and Electronics Engineering"],
-    ["supply", "supplementary examination"],
-    ["reval", "revaluation"],
-    ["lib", "library"],
-    ["dept", "department"],
-    ["prof", "professor"],
-    ["convo", "convocation"],
-    ["DC", "Discipline Committee"],
-    ["re-reg", "re-registration"],
-    ["admit card", "hall ticket"],
-    ["chutti", "holiday"],
-    ["chhutti", "holiday"],
-    ["chuttiyan", "holidays"],
-    ["pariksha", "examination"]
+    [
+      "OD",
+      "on-duty"
+    ],
+    [
+      "HOD",
+      "Head of the Department"
+    ],
+    [
+      "CGPA",
+      "Cumulative Grade Point Average"
+    ],
+    [
+      "SGPA",
+      "Semester Grade Point Average"
+    ],
+    [
+      "sem",
+      "semester"
+    ],
+    [
+      "mid-sem",
+      "mid-term examination"
+    ],
+    [
+      "end-sem",
+      "end semester examination"
+    ],
+    [
+      "AY",
+      "academic year"
+    ],
+    [
+      "UG",
+      "undergraduate"
+    ],
+    [
+      "PG",
+      "postgraduate"
+    ],
+    [
+      "B.Tech",
+      "Bachelor of Technology"
+    ],
+    [
+      "M.Tech",
+      "Master of Technology"
+    ],
+    [
+      "MOOC",
+      "massive open online course"
+    ],
+    [
+      "CSE",
+      "Computer Science and Engineering"
+    ],
+    [
+      "ECE",
+      "Electronics and Communication Engineering"
+    ],
+    [
+      "EEE",
+      "Electrical and Electronics Engineering"
+    ],
+    [
+      "supply",
+      "supplementary examination"
+    ],
+    [
+      "reval",
+      "revaluation"
+    ],
+    [
+      "lib",
+      "library"
+    ],
+    [
+      "dept",
+      "department"
+    ],
+    [
+      "prof",
+      "professor"
+    ],
+    [
+      "convo",
+      "convocation"
+    ],
+    [
+      "DC",
+      "Discipline Committee"
+    ],
+    [
+      "re-reg",
+      "re-registration"
+    ],
+    [
+      "admit card",
+      "hall ticket"
+    ],
+    [
+      "chutti",
+      "holiday"
+    ],
+    [
+      "chhutti",
+      "holiday"
+    ],
+    [
+      "chuttiyan",
+      "holidays"
+    ],
+    [
+      "pariksha",
+      "examination"
+    ],
+    [
+      "ML",
+      "medical leave"
+    ],
+    [
+      "condonation",
+      "condonation of attendance shortage"
+    ],
+    [
+      "detained",
+      "detained (not allowed to write the exam because of low attendance)"
+    ],
+    [
+      "bunk",
+      "miss a class (absent)"
+    ],
+    [
+      "leaves",
+      "leave days (absences)"
+    ],
+    [
+      "backlog",
+      "arrear course (failed course to clear again)"
+    ],
+    [
+      "arrear",
+      "arrear course (failed course to clear again)"
+    ],
+    [
+      "hall ticket",
+      "admit card for the exam"
+    ],
+    [
+      "proxy",
+      "marking attendance for someone else"
+    ],
+    [
+      "re-exam",
+      "supplementary exam"
+    ]
   ]
 }
