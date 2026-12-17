@@ -13,7 +13,11 @@ from tests.ask_helpers import ask, last, use_llm
 from tests.auth_helpers import log_in, make_active_user
 from tests.factories import make_workspace
 
+_UP = Path(__file__).resolve().parents
+REPO_DEMO_DOCS = _UP[min(3, len(_UP) - 1)] / "demo_docs"  # CI: the checkout
 DEMO_DOCS = Path(os.environ.get("DEMO_DOCS_DIR", "/demo_docs"))
+if not (DEMO_DOCS / "demo_docs.json").exists():
+    DEMO_DOCS = REPO_DEMO_DOCS
 
 pytestmark = pytest.mark.skipif(
     not (DEMO_DOCS / "demo_docs.json").exists(), reason="the demo PDFs are not mounted here"
