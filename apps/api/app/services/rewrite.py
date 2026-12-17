@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from app.core.logging import get_logger
+from app.ingest.pii import mask_personal_data
 from app.providers.chain import DataScope, LLMChain, PrivacyRuleViolation
 from app.services.prompts import NOT_FOUND, rewrite_messages
 
@@ -38,7 +39,9 @@ def format_history(turns: Sequence[Turn], limit: int) -> str:
     lines = []
     for turn in list(turns)[-limit:]:
         who = "User" if turn.role == "user" else "Assistant"
-        text = " ".join(turn.content.split())
+        # SPEC I4: history goes to the LLM on every follow-up; phone numbers and emails never
+        # leave the server (roll numbers are masked by the caller, which knows the pattern).
+        text = mask_personal_data(" ".join(turn.content.split()))
         if len(text) > MAX_HISTORY_CHARS:
             text = text[:MAX_HISTORY_CHARS] + " ..."
         lines.append(f"{who}: {text}")

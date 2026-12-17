@@ -22,6 +22,7 @@ from app.api.deps import CurrentUser, RedisDep, SessionDep, SettingsDep, require
 from app.core import ratelimit
 from app.core.errors import AppError
 from app.core.security import utcnow
+from app.ingest.pii import mask_personal_data, workspace_roll_pattern
 from app.models import Conversation, Message
 from app.providers.base import Embedder, EmbeddingError
 from app.providers.chain import LLMChain
@@ -86,7 +87,7 @@ def clean_question(raw: str, max_chars: int) -> str:
     return question
 
 
-async def _conversation(session, current: CurrentUser, conversation_id, question: str):
+async def _conversation(session, current: CurrentUser, conversation_id, question: str, roll=None):
     if conversation_id is None:
         conversation = Conversation(
             workspace_id=current.workspace_id, user_id=current.user.id, title=question[:200]
@@ -111,7 +112,10 @@ async def _conversation(session, current: CurrentUser, conversation_id, question
         .order_by(Message.created_at.desc(), Message.id)
         .limit(20)
     )
-    history = [Turn(m.role, m.content) for m in reversed(list(rows.scalars()))]
+    # Rows saved before 9C may hold unmasked text: mask again before it reaches the LLM.
+    history = [
+        Turn(m.role, mask_personal_data(m.content, roll)) for m in reversed(list(rows.scalars()))
+    ]
     return conversation, history
 
 
@@ -137,11 +141,18 @@ async def ask(
 ) -> StreamingResponse:
     """Ask a question; the answer streams back with [S#] citations."""
     question = clean_question(body.question, settings.QUESTION_MAX_CHARS)
+    # SPEC I4 (9C P1): phone numbers, emails and roll numbers are masked before the question
+    # is stored or sent to any LLM ("AP*****03", like the B7 warning). The chat already
+    # warned the user before sending.
+    roll = workspace_roll_pattern(current.workspace)
+    question = mask_personal_data(question, roll)
     # E5: per-user (guests: per-IP) limits -> 429; daily workspace cap -> verified only.
     await check_ask_limits(redis, settings, user=current.user, ip=ratelimit.client_ip(request))
     quota = WorkspaceQuota(redis, current.workspace_id, settings.DAILY_REQUEST_CAP)
     verified_only = await quota.reached()
-    conversation, history = await _conversation(session, current, body.conversation_id, question)
+    conversation, history = await _conversation(
+        session, current, body.conversation_id, question, roll
+    )
     conversation.updated_at = utcnow()
     user_message = Message(
         workspace_id=current.workspace_id,

@@ -29,6 +29,7 @@ from app.core.config import Settings
 from app.core.logging import get_logger
 from app.core.security import utcnow
 from app.ingest.chunking import count_tokens
+from app.ingest.pii import without_masked
 from app.models import Conversation, Message, Workspace
 from app.providers.base import Embedder, EmbeddingError, LLMUsage
 from app.providers.chain import (
@@ -320,7 +321,9 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             "mode": "verified_only" if ctx.verified_only else "normal",
         },
     )
-    vector = await _embed(ctx, standalone)
+    # Search never sees masked personal data (9C P1): "AP*****03" only adds noise.
+    search_text = without_masked(standalone) or standalone
+    vector = await _embed(ctx, search_text)
 
     # F3: a near-identical approved verified answer comes before normal search
     if ctx.verified_matching and not ctx.skip_verified:
@@ -349,7 +352,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     found = await retrieve(
         ctx.session,
         ctx.viewer,
-        standalone,
+        search_text,
         settings=s,
         embedder=ctx.embedder,
         vector=vector,

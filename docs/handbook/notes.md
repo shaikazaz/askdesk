@@ -970,3 +970,12 @@ v1 → final on Ollama: Q2 page fixed (citation moved), Q8 whole answer kept and
 **Files:** `apps/web/e2e/helpers.ts`. **Tests:** security, csp, xss, delete-data specs on Chromium phone + PC: 24/24 locally; the full matrix in CI.
 **Interview Q:** *Why wait for the network response instead of the UI?* The UI can show stale state for a moment; the response is the single source of truth for what the server decided.
 **Interview Q:** *Why did a worker restart matter?* Test-process memory dies with the worker; state that must outlive a test failure has to live outside the process.
+
+## P9C.0 Housekeeping
+Beat now runs in the dev worker (recreated; log shows "beat: Starting..."); stale STATUS lines fixed; empty `demo_docs;C` folder and `tests/test_zz_probe.py` deleted.
+
+## P9C P1 Questions are masked before the LLM and the database (SPEC I4, B7)
+**Feature:** phone numbers, emails and the workspace's roll numbers in a question are masked ("AP*****03") before the question is stored (message, conversation title) or sent to any LLM; follow-up history is masked again (old rows); search drops masked tokens.
+**Fix (2 sentences):** the chat only warned, but `/ask` stored and sent the raw text. Now `ask.py` masks with `mask_personal_data(question, workspace_roll_pattern(ws))`, `format_history` masks phone/email, and `answer.py` searches with `without_masked(...)` so "my roll no AP2211003, min attendance?" still finds the attendance policy (better than before: the raw roll number was noise).
+**Files:** `app/ingest/pii.py` (`workspace_roll_pattern`, `without_masked`), `app/api/ask.py`, `app/services/rewrite.py`, `app/services/answer.py`. **Tests:** `tests/test_question_privacy.py` (4).
+**Interview Q:** *Why mask on the server and not only warn in the browser?* The browser can be bypassed and the warning can be ignored; only the server decides what leaves it. **Interview Q:** *Why strip masked tokens from search?* They can never match a document, so they only pull the vector and keyword scores away from the real words.

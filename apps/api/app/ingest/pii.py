@@ -47,6 +47,11 @@ def compile_roll_pattern(pattern: object) -> re.Pattern[str] | None:
         return None
 
 
+def workspace_roll_pattern(workspace: Any) -> re.Pattern[str] | None:
+    """The roll-number regex of a workspace (its settings), or None."""
+    return compile_roll_pattern((getattr(workspace, "settings", None) or {}).get("roll_number_pattern"))
+
+
 def find_personal_data(
     texts: Iterable[tuple[int | None, str]], roll_pattern: re.Pattern[str] | None = None
 ) -> dict[str, Any] | None:
@@ -80,7 +85,8 @@ def find_personal_data(
 
 def mask_personal_data(text: str, roll_pattern: re.Pattern[str] | None = None) -> str:
     """The text with every email, phone number and roll number masked like the logs and the
-    B7 warning ("a***@srmap.edu.in", "98******10"). Used for exported files (SPEC G3)."""
+    B7 warning ("a***@srmap.edu.in", "98******10"). Used for exported files (SPEC G3), the
+    staff Insights screen, and every question before it is stored or sent to an LLM (SPEC I4)."""
     patterns: list[tuple[str, re.Pattern[str]]] = [("email", EMAIL), ("phone", PHONE)]
     if roll_pattern is not None:
         patterns.append(("roll_number", roll_pattern))
@@ -89,3 +95,12 @@ def mask_personal_data(text: str, roll_pattern: re.Pattern[str] | None = None) -
             lambda m, kind=kind: mask(kind, m.group()) if m.group() else m.group(), text
         )
     return text
+
+
+_MASKED_TOKEN = re.compile(r"[^\s,;:?!]*\*{2,}[^\s,;:?!]*")
+
+
+def without_masked(text: str) -> str:
+    """The text without masked values ("AP*****03", "a***@x.in"): for SEARCH only. A
+    masked roll number or phone number never matches a document and only adds noise."""
+    return " ".join(_MASKED_TOKEN.sub(" ", text).split())
