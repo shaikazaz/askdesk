@@ -106,3 +106,22 @@ async def test_a_normal_document_is_not_flagged(staff_client, db_session, ws):
     doc = await _draft(db_session, ws, "Exams start on 5 January 2027.")
     r = await staff_client.get(f"/documents/{doc.id}")
     assert r.json()["synthetic_test"] is False
+
+
+def test_the_seed_command_has_a_demo_only_flag():
+    from app.seed import parse_args
+
+    args = parse_args(["--demo-only"])
+    assert args.demo_only is True
+    full = parse_args(
+        ["--slug", "p", "--name", "P", "--domain", "c.edu", "--admin-email", "a@c.edu"]
+    )
+    assert full.demo_only is False
+
+
+def test_without_demo_only_the_pilot_details_are_required(capsys):
+    from app.seed import parse_args
+
+    with pytest.raises(SystemExit):
+        parse_args([])
+    assert "--slug" in capsys.readouterr().err

@@ -47,9 +47,16 @@ class SeedInput:
     admin_email: str
     demo_slug: str
     demo_name: str = DEMO_NAME
+    demo_only: bool = False  # 9E E5: only the public demo workspace (no pilot, no admin)
 
 
 def check_input(data: SeedInput) -> SeedInput:
+    if data.demo_only:
+        if not re.fullmatch(SLUG_RE, data.demo_slug):
+            raise SeedError(
+                f"Bad slug {data.demo_slug!r}: use 2-40 lowercase letters, digits or '-'."
+            )
+        return data
     domain = data.domain.strip().lower().lstrip("@")
     email = normalize_email(data.admin_email)
     for slug in (data.slug, data.demo_slug):
@@ -162,18 +169,31 @@ async def _seed_demo(session: AsyncSession, data: SeedInput, report: list[str]) 
 
 def parse_args(argv: list[str] | None = None) -> SeedInput:
     parser = argparse.ArgumentParser(description="Create the pilot and demo workspaces.")
-    parser.add_argument("--slug", required=True, help="pilot workspace slug, e.g. cse")
-    parser.add_argument("--name", required=True, help='pilot workspace name, e.g. "CSE Dept"')
-    parser.add_argument("--domain", required=True, help="sign-up email domain, e.g. college.edu")
-    parser.add_argument("--admin-email", required=True, help="the first admin's email")
+    parser.add_argument("--slug", help="pilot workspace slug, e.g. cse")
+    parser.add_argument("--name", help='pilot workspace name, e.g. "CSE Dept"')
+    parser.add_argument("--domain", help="sign-up email domain, e.g. college.edu")
+    parser.add_argument("--admin-email", help="the first admin's email")
     parser.add_argument("--demo-slug", default=None, help="demo slug (default: from settings)")
+    parser.add_argument(
+        "--demo-only", action="store_true", help="create only the public demo workspace"
+    )
     args = parser.parse_args(argv)
+    demo_slug = args.demo_slug or get_settings().DEMO_WORKSPACE_SLUG
+    if args.demo_only:
+        return SeedInput("", "", "", "", demo_slug, demo_only=True)
+    missing = [
+        f"--{k.replace('_', '-')}"
+        for k in ("slug", "name", "domain", "admin_email")
+        if not getattr(args, k)
+    ]
+    if missing:
+        parser.error(f"{', '.join(missing)} needed (or --demo-only for the demo workspace alone)")
     return SeedInput(
         slug=args.slug,
         name=args.name,
         domain=args.domain,
         admin_email=args.admin_email,
-        demo_slug=args.demo_slug or get_settings().DEMO_WORKSPACE_SLUG,
+        demo_slug=demo_slug,
     )
 
 
@@ -182,7 +202,9 @@ async def _main(data: SeedInput) -> list[str]:
     try:
         async with make_sessionmaker(engine)() as session:
             settings = get_settings()
-            demo_only = settings.ENV == "production" and not settings.ALLOW_PRIVATE_WORKSPACES
+            demo_only = data.demo_only or (
+                settings.ENV == "production" and not settings.ALLOW_PRIVATE_WORKSPACES
+            )
             return await run_seed(session, data, ask_password, demo_only=demo_only)
     finally:
         await engine.dispose()

@@ -1,6 +1,21 @@
 # AskDesk Status
 
+## FEATURE FREEZE from 2026-12-17
+Only deploy (Prompt 10), reliability (Prompt 11), fixes and docs from here.
+
 ## Current
+Prompt 9E (final features, demo showcase, numbers): done (2026-12-17). Decisions D52-D58 pending owner approval.
+- [x] E1 One helpdesk for every branch: optional branch/year/level profile (two taps in the chat, Security page, guests), admin "College settings", "applies to" on documents, branch-first ranking without hiding, "Source 1 is for ECE students", a clarify question when rules differ by branch; pilot display name changed in the dev database only (slug `cse` kept); 3 demo eval rows (two profiles + no profile)
+- [x] E2 Own-record questions (English + Hinglish) get a fixed reply with the coordinator button; other people's records are refused; no LLM call
+- [x] E3 GROQ_MODELS fallback chain, each model with its own daily budget; daily limit or retired model = off for the day; backup badge per model
+- [x] E4 8 fictional circulars (versions, corrigendum, ECE/ME circulars, attendance policy, scan), 8 Try-these verified answers (0 LLM calls), kind demo-cap message, demo banner, public staff tour (`npm run tour:shots`)
+- [x] E5 Demo-only production: startup check, `--demo-only` seed, synthetic test documents can't be published in production (warning in dev)
+- [x] E6 `first_token_ms` + `scripts/perf_report.py`; CI concurrency smoke (20 parallel asks with exact counting, parallel publish/unpublish)
+- [x] E6b The new texts pass the not-AI gate (design-gate test covers src and the README)
+- [x] E7 README (sourced numbers only), MIT licence, test that nothing from private/ is tracked
+- [x] E8 This freeze; every pending decision in the table at the top of DECISIONS.md, newest first
+
+## Prompt 9D
 Prompt 9D (UI polish with Hallmark + Unslop): done (2026-12-17). Decisions D47-D51 pending owner approval; the owner picks direction A or B in `private/ui/compare.html`.
 - [x] 9C.1 Two directions: A "editorial notice board" (built) and B "modern minimal" (screenshots only), side by side in private/ui/compare.html (D47)
 - [x] 9C.2 DESIGN.md + `@theme` tokens (Tailwind's own colours switched off: ink, seal, ok, warn, danger, verified), self-hosted IBM Plex Sans + Source Serif 4, lucide-react (D48)

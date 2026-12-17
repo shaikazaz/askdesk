@@ -7,37 +7,49 @@ Approve or change each row (details in the sections below). Rows taken while the
 
 | # | Prompt | Decision in short | Owner |
 |---|--------|-------------------|-------|
-| D17 | 8B | Feedback: one vote per answer and user, thumbs-down needs a reason, 300 votes/day | ☐ approve ☐ change |
-| D18 | 8B | Insights: two median response times; knowledge gaps grouped by word overlap | ☐ approve ☐ change |
+| D58 | 9E | MIT licence; README numbers only from files (pilot 89.5% correct, not 92.9%: no file has that number) | ☐ approve ☐ change |
+| D57 | 9E | first_token_ms, perf_report.py, CI concurrency smoke | ☐ approve ☐ change |
+| D56 | 9E | Demo showcase: 8 fictional circulars, 8 Try-these verified answers, demo cap message, banner, staff tour | ☐ approve ☐ change |
+| D55 | 9E | GROQ_MODELS chain (20b, 120b, qwen) with per-model daily budgets; only 20b is measured | ☐ approve ☐ change |
+| D54 | 9E | Branch profile, "applies to" on documents, branch-first ranking without hiding, clarify when rules differ; pilot renamed in the dev database only | ☐ approve ☐ change |
+| D53 | 9E | Production server is demo-only (startup check, demo-only seed, synthetic test documents refused) | ☐ approve ☐ change |
+| D52 | 9E | Own-record questions get a fixed reply + coordinator; other people's records refused; no LLM call | ☐ approve ☐ change |
+| D50 | 9D | axe accessibility check in e2e; screenshots as a CI artifact; visible text inside accessible names | ☐ approve ☐ change |
+| D49 | 9D | Student wording: "Source 1", "My questions to coordinators", no document list on clarify; GET /sources/{id}/page, GET /whats-new | ☐ approve ☐ change |
+| D48 | 9D | Self-hosted IBM Plex Sans + Source Serif 4, lucide-react icons | ☐ approve ☐ change |
+| D47 | 9D | Look A "editorial notice board" built; B kept as screenshots; choose in private/ui/compare.html | ☐ approve ☐ change |
+| D51 | 9C2 | Job token for ingest jobs; Redis AOF in dev (recreate Redis once); e2e 2FA limit | ☐ approve ☐ change |
+| D46 | 9C2 | Grounding: question counts trusted + code-checked arithmetic + one "Not in the documents" line kept (Ollama: correct 50.0 → 54.5); answer-v6 built but NOT the default (50.0 vs v4's 54.5) | ☐ approve ☐ change |
+| D45 | 9C2 | Accounts/ops: ENV required; sign-up/reset answer after >= 400 ms; one verified answer per escalation; stuck "processing" documents re-queued once after 30 min, then failed; in CI a "not mounted" skip fails | ☐ approve ☐ change |
+| D44 | 9C2 | Glossary: 10 student terms added; capital terms that are everyday words (ME, IT, IS) match only in capitals | ☐ approve ☐ change |
+| D43 | 9C2 | Token refresh across tabs: Web Locks (navigator.locks) in the browser, no server grace window | ☐ approve ☐ change |
+| D42 | 9C | Grounding checks whole dates (day + month) and trusts today's date only for relative-date questions; correct 50.0 → 50.0, 3 unsupported date claims now "not found" | ☐ approve ☐ change |
+| D41 | 9C | Publishing any document flags approved verified answers whose question is >= 0.55 similar to one of its chunks (needs review) | ☐ approve ☐ change |
+| D40 | 9C | Accounts: password chosen on the verify page (sign-up = email only); 1 email per address per 10 min + 300/day; login 20/min per IP; lockout per email+IP (10) and per email (50/hour); IPv6 /64 | ☐ approve ☐ change |
+| D39 | 9C | Limits: 35 LLM calls/day per workspace, 15 questions/day per student, 80 LLM calls/day for the whole server, 10/day for the demo; every LLM call counts (rewrite too); Gemini first for the demo | ☐ approve ☐ change |
+| D38 | 9C | Only the staff member who TOOK an escalation sees the student's email (queue and others: "A student") | ☐ approve ☐ change |
+| D37 | 9C | Privacy: questions masked before storage/LLM; open escalations deleted after 2 x 180 days untouched; Sentry (Prompt 11) must use send_default_pii=False + masking before_send | ☐ approve ☐ change |
+| D36 | 9B | Accepted scan findings: dev images run as root until Prompt 10; e2e DROP DATABASE lines | ☐ approve ☐ change |
+| D35 | 9B | Delete my data deletes the user row; staff content stays as "Deleted user"; audit keeps the action only | ☐ approve ☐ change |
+| D34 | 9B | Celery Beat inside the single worker (no extra container) | ☐ approve ☐ change |
+| D33 | 9B | Retention: 180 days data, 30 days ended sessions, 7 days tokens, 365 days audit, 24 h guests | ☐ approve ☐ change |
+| D32 | 9B | CI minutes: docs-only pushes skipped, E2E only on app changes, pinned actions | ☐ approve ☐ change |
+| D31 | 9B | Scan thresholds (prod packages only, Semgrep ERROR, Trivy HIGH+); 2 test keys allowlisted | ☐ approve ☐ change |
+| D30 | 9B | `POST /csp-report`: no login, 8 KB, 20/min per IP, masked log | ☐ approve ☐ change |
+| D29 | 9B | Web CSP: report-only in production first, enforce after a clean week | ☐ approve ☐ change |
+| D27 | 9A | e2e uses a throwaway TOTP secret; Playwright computes codes | ☐ approve ☐ change |
+| D26 | 9A | Command-line tools ask the code with getpass, keep a device id, log out | ☐ approve ☐ change |
+| D25 | 9A | Members may turn 2FA off; staff/admins can't; admins can't reset their own | ☐ approve ☐ change |
+| D24 | 9A | New-login email also on the first login and when an old device is logged out | ☐ approve ☐ change |
+| D23 | 9A | 2FA failures share the password lockout; 5 code tries/minute | ☐ approve ☐ change |
+| D22 | 9A | Common passwords also refused with digits/symbols added ("password123") | ☐ approve ☐ change |
+| D21 | 9A | Re-auth on role change, delete document, 2FA reset/off, backup codes, delete data; single publish without | ☐ approve ☐ change |
+| D20 | 9A | A login counts as re-auth for 5 minutes, per device | ☐ approve ☐ change |
 | D19 | 8B | Weekly review: 20 random answers stored as a batch; masked CSV + admin-only key | ☐ approve ☐ change |
+| D18 | 8B | Insights: two median response times; knowledge gaps grouped by word overlap | ☐ approve ☐ change |
+| D17 | 8B | Feedback: one vote per answer and user, thumbs-down needs a reason, 300 votes/day | ☐ approve ☐ change |
 | Groq | 8B | Groq free limits are a rolling 24 h window; evals stop and `--resume` later | ☐ approve ☐ change |
 | 7 | 8B | answer-v4 stays the default (answer-v5 worse on near_miss and Hinglish); Groq confirmation pending | ☐ approve ☐ change |
-| D20 | 9A | A login counts as re-auth for 5 minutes, per device | ☐ approve ☐ change |
-| D21 | 9A | Re-auth on role change, delete document, 2FA reset/off, backup codes, delete data; single publish without | ☐ approve ☐ change |
-| D22 | 9A | Common passwords also refused with digits/symbols added ("password123") | ☐ approve ☐ change |
-| D23 | 9A | 2FA failures share the password lockout; 5 code tries/minute | ☐ approve ☐ change |
-| D24 | 9A | New-login email also on the first login and when an old device is logged out | ☐ approve ☐ change |
-| D25 | 9A | Members may turn 2FA off; staff/admins can't; admins can't reset their own | ☐ approve ☐ change |
-| D26 | 9A | Command-line tools ask the code with getpass, keep a device id, log out | ☐ approve ☐ change |
-| D27 | 9A | e2e uses a throwaway TOTP secret; Playwright computes codes | ☐ approve ☐ change |
-| D29 | 9B | Web CSP: report-only in production first, enforce after a clean week | ☐ approve ☐ change |
-| D30 | 9B | `POST /csp-report`: no login, 8 KB, 20/min per IP, masked log | ☐ approve ☐ change |
-| D31 | 9B | Scan thresholds (prod packages only, Semgrep ERROR, Trivy HIGH+); 2 test keys allowlisted | ☐ approve ☐ change |
-| D32 | 9B | CI minutes: docs-only pushes skipped, E2E only on app changes, pinned actions | ☐ approve ☐ change |
-| D33 | 9B | Retention: 180 days data, 30 days ended sessions, 7 days tokens, 365 days audit, 24 h guests | ☐ approve ☐ change |
-| D34 | 9B | Celery Beat inside the single worker (no extra container) | ☐ approve ☐ change |
-| D35 | 9B | Delete my data deletes the user row; staff content stays as "Deleted user"; audit keeps the action only | ☐ approve ☐ change |
-| D36 | 9B | Accepted scan findings: dev images run as root until Prompt 10; e2e DROP DATABASE lines | ☐ approve ☐ change |
-| D37 | 9C | Privacy: questions masked before storage/LLM; open escalations deleted after 2 x 180 days untouched; Sentry (Prompt 11) must use send_default_pii=False + masking before_send | ☐ approve ☐ change |
-| D38 | 9C | Only the staff member who TOOK an escalation sees the student's email (queue and others: "A student") | ☐ approve ☐ change |
-| D39 | 9C | Limits: 35 LLM calls/day per workspace, 15 questions/day per student, 80 LLM calls/day for the whole server, 10/day for the demo; every LLM call counts (rewrite too); Gemini first for the demo | ☐ approve ☐ change |
-| D40 | 9C | Accounts: password chosen on the verify page (sign-up = email only); 1 email per address per 10 min + 300/day; login 20/min per IP; lockout per email+IP (10) and per email (50/hour); IPv6 /64 | ☐ approve ☐ change |
-| D41 | 9C | Publishing any document flags approved verified answers whose question is >= 0.55 similar to one of its chunks (needs review) | ☐ approve ☐ change |
-| D42 | 9C | Grounding checks whole dates (day + month) and trusts today's date only for relative-date questions; correct 50.0 → 50.0, 3 unsupported date claims now "not found" | ☐ approve ☐ change |
-| D43 | 9C2 | Token refresh across tabs: Web Locks (navigator.locks) in the browser, no server grace window | ☐ approve ☐ change |
-| D44 | 9C2 | Glossary: 10 student terms added; capital terms that are everyday words (ME, IT, IS) match only in capitals | ☐ approve ☐ change |
-| D45 | 9C2 | Accounts/ops: ENV required; sign-up/reset answer after >= 400 ms; one verified answer per escalation; stuck "processing" documents re-queued once after 30 min, then failed; in CI a "not mounted" skip fails | ☐ approve ☐ change |
-| D46 | 9C2 | Grounding: question counts trusted + code-checked arithmetic + one "Not in the documents" line kept (Ollama: correct 50.0 → 54.5); answer-v6 built but NOT the default (50.0 vs v4's 54.5) | ☐ approve ☐ change |
 | F3 check | 8B | (Open question) add a with/without negation guard to verified matching? | ☐ yes ☐ no |
 | H2 judge | 8B | (Open question) try a bigger local judge model (needs more RAM) | ☐ yes ☐ no |
 
@@ -165,4 +177,5 @@ Taken while the owner was away: the safest option each time.
 | D54 | **Pending owner approval.** E1 one helpdesk for every branch: (a) the pilot workspace's display name was changed in the owner's dev database to the pilot helpdesk name with `python -m app.workspace_settings` (slug stays `cse`: scripts, evals and the owner's commands use it); the real college name is not written into the repository (no data migration), and admins can change it on the new "College settings" page. (b) Workspace setting `profile_options` = branches, years (1-4), levels (UG/PG); the pilot got CSE, ECE, EEE, ME, Civil. (c) A student's profile (branch, year, level) is optional, asked once in the chat with two taps (branch, then year; Skip), editable on the Security page; staff are not asked; guests may set one for their demo session. (d) Documents carry "applies to" (empty = everyone), set on upload and on the document page (any status: it only changes ranking). (e) Search never hides a document because of the branch: documents for the asker's branch or for everyone come first, other branches' last; a branch named in the question ("ECE lab exams") wins over the profile; branch codes that are also words ("ME", "IT") count only in capitals. (f) The LLM gets the asker's profile as a note line and each source's "for ECE students only" in its label (no prompt file change); code then adds "Source 1 is for ECE students" (", not CSE" when it isn't the asker's) under the answer. (g) When no branch is known and the best 3 sources are for 2+ different branches, the answer is a clarify question ("Which branch are you in? ...") with no LLM call. | Students of every branch share one helpdesk; hiding documents would turn a wrong profile into a wrong "not found". |
 | D55 | **Pending owner approval.** E3 Groq model chain: `GROQ_MODELS` (default openai/gpt-oss-20b, openai/gpt-oss-120b, qwen/qwen3.8-27b, in that order); `GROQ_MODEL` alone still means exactly one model, so the owner's current `.env` keeps using only gpt-oss-20b until GROQ_MODELS is set. Each model is its own entry in the chain with its own daily counter in Redis (`GROQ_PER_MODEL_DAILY_CAP` = 95, under the free tier's ~100 requests per model and day); a "per day" 429 or a retired model (404 model_not_found, "decommissioned") switches that model off until the next India day and the next model answers without a retry; a retired model is logged as an error. The 9C workspace and global caps still count every call. The "backup AI" badge now shows when any later entry answered (provider AND model). Only gpt-oss-20b is measured (8A/8B); 120b and qwen are fallbacks to be confirmed by the owner's Groq checks. | One exhausted or retired model must not stop answers for the rest of the day. |
 | D56 | **Pending owner approval.** E4 demo showcase: (a) 8 new fictional circulars of "AskDesk Demo College" (Academic Calendar 2026-27 and its revision, List of Holidays 2027 and a corrigendum moving Ugadi from 08.04.2027 to 07.04.2027, ECE and ME lab-exam circulars tagged with their branch, a Student Attendance Policy, a scanned bus-timings notice read by OCR), in the layout of a real circular (Times, text letterhead, "ADC/Reg. Off/Circular/NN/2026-27", "Date: DD.MM.YYYY", subject, numbered paragraphs, ruled tables with computed weekdays, "Copy to", "Sd/- Registrar"), footer "Fictional document for the AskDesk demo. AskDesk Demo College does not exist." on every page; no real institution, person, logo or reference format. Made by `scripts/make_demo_circulars.py` with reportlab installed only in a throwaway container (reportlab is not an app dependency). (b) 8 "Try these" buttons, one per feature, seeded as approved verified answers proposed and approved by two different inactive seed-staff accounts (no password), so they answer at once with 0 LLM calls and never touch the demo cap. (c) Demo cap message: "Today's demo answers are used up ... The Try these questions at the top still answer at once." (d) Demo banner adds "Fictional college. Don't type real personal information." (e) Staff tour at /demo/staff-tour: 7 real screens (phone + PC, WebP, 14-51 KB each) with fictional data, regenerated by `docker compose --profile e2e run --rm --no-deps playwright npm run tour:shots`; the script serves a production build and answers every API call from `scripts/tour-fixtures.mjs` instead of running the whole e2e stack (lighter on the 8 GB laptop); the 2FA QR in the tour is a placeholder pattern. | Recruiters only see the public demo; every feature must be visible there at zero Groq cost. |
+| D58 | **Pending owner approval.** E7: MIT licence (copyright line "shaikazaz"); the README quotes only numbers that have a file: the pilot answer result is 89.5% correct (rule-graded, 19 test questions, gpt-oss-20b, private report pilot-answer-8b-test-v4-20b); the 92.9% in the 9E prompt has no source file, so it is not used. Nothing under private/ is tracked (test_repo_hygiene.py, CI). | A public README must be checkable. |
 | D57 | **Pending owner approval.** E6 numbers: `messages.first_token_ms` (migration 0016) is the time to the first visible answer text (equal to the latency when an answer is shown at once: verified, fixed replies, not found). `scripts/perf_report.py` prints p50/p95 answer time and first-text time per provider, model and answer type, answers per India day, and the not-found / verified / clarify / error shares, counts only. A CI-only concurrency smoke (e2e/concurrency.spec.ts, one Playwright project): 20 parallel questions all answered and the daily count exact (21 used for 21 questions), 5 parallel publishes plus a double publish (exactly one 409) and 5 parallel unpublishes, no 5xx. | Real numbers come from the deployed demo after Prompt 10; the smoke catches the race-bug class early. |
