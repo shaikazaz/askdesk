@@ -7,7 +7,8 @@ them, so it cannot copy the value into the header.
 
 Exempt (no session exists yet): signup, login, the login's 2FA step, verify email, password
 reset, guest session. The 2FA step's pending cookie is SameSite=Lax and path-limited, so
-another site can't send it with a cross-site POST.
+another site can't send it with a cross-site POST. Also exempt: /csp-report (browsers send
+CSP violation reports without our header; it only writes a log line, SPEC I2).
 This is a pure ASGI middleware, so it also covers every endpoint added later.
 """
 
@@ -34,6 +35,7 @@ EXEMPT_PATHS = [
     re.compile(r"^/auth/password-reset/confirm$"),
     re.compile(r"^/auth/guest$"),
     re.compile(r"^/auth/2fa/verify$"),
+    re.compile(r"^/csp-report$"),
 ]
 
 

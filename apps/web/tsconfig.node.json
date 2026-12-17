@@ -24,6 +24,8 @@
     "proxy.test.ts",
     "proxy.ts",
     "pwa.test.ts",
+    "security-headers.test.ts",
+    "security-headers.ts",
     "vite.config.ts"
   ]
 }

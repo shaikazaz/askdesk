@@ -64,6 +64,8 @@ class Row:
 # (method, path) -> who gets which status
 MATRIX: dict[tuple[str, str], Row] = {
     ("GET", "/health"): Row(everyone(200)),
+    # SPEC I2: browsers send CSP reports without login or CSRF header (body limit + rate limit)
+    ("POST", "/csp-report"): Row(everyone(204)),
     ("POST", "/w/{slug}/auth/signup"): Row(
         everyone(202), lambda w: {"email": "newcomer@matrix.edu", "password": "x" * 12}
     ),

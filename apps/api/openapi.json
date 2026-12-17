@@ -2861,6 +2861,20 @@
           }
         }
       }
+    },
+    "/csp-report": {
+      "post": {
+        "tags": [
+          "security"
+        ],
+        "summary": "Receive a browser's CSP violation report (no login; logged without personal data)",
+        "operationId": "csp_report_csp_report_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        }
+      }
     }
   },
   "components": {

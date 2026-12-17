@@ -184,6 +184,7 @@ class Settings(BaseSettings):
     LOCKOUT_FAILURES: int = 10
     LOCKOUT_MINUTES: int = 15
     GUEST_SESSIONS_PER_IP_PER_HOUR: int = 5
+    CSP_REPORTS_PER_MINUTE: int = 20  # per IP (SPEC I2: POST /csp-report has no login)
 
     # Documents and ingestion (SPEC B1, C1, C3, C5)
     STORAGE_DIR: str = "/data/uploads"  # files on the server disk (DECISIONS: no cloud storage)

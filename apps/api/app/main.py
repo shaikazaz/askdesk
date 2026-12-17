@@ -11,6 +11,7 @@ from app.api import (
     admin,
     ask,
     auth,
+    csp,
     documents,
     escalations,
     feedback,
@@ -25,6 +26,7 @@ from app.core.cache import NoStoreMiddleware
 from app.core.config import Settings, get_settings
 from app.core.csrf import CSRFMiddleware
 from app.core.errors import register_error_handlers
+from app.core.headers import SecurityHeadersMiddleware
 from app.core.logging import configure_logging, get_logger
 from app.core.request_context import RequestContextMiddleware
 from app.db.session import make_engine, make_sessionmaker
@@ -87,6 +89,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(RequestContextMiddleware)
     # Outermost: every response, errors included, says "never store me" (SPEC K2).
     app.add_middleware(NoStoreMiddleware)
+    # SPEC I2: security headers on every response, errors included. No CORSMiddleware on
+    # purpose: the web app and the API share one origin (/api), so no other site may read
+    # our responses (tests/test_security_headers.py checks that no CORS header appears).
+    app.add_middleware(SecurityHeadersMiddleware, production=is_prod)
 
     app.include_router(health.router)
     app.include_router(auth.router)
@@ -101,4 +107,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(insights.router)
     app.include_router(verified_answers.router)
     app.include_router(glossary.router)
+    app.include_router(csp.router)
     return app

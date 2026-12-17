@@ -3,6 +3,7 @@ import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { apiProxy } from './proxy.ts'
+import { parseCspMode, webSecurityHeaders } from './security-headers.ts'
 
 // In Docker the API is at http://api:8000; on the laptop it is http://localhost:8000.
 const apiTarget = process.env.VITE_API_PROXY_TARGET ?? 'http://localhost:8000'
@@ -12,6 +13,9 @@ const usePolling = process.env.VITE_USE_POLLING === 'true'
 // (which is no-store too), and there is no service worker. Production: Caddy (SPEC J1)
 // sends no-store for index.html and long caching only for the hashed /assets files.
 export const NO_STORE_HEADERS = { 'Cache-Control': 'no-store' }
+// SPEC I2: CSP_MODE=report-only|enforce (the e2e stack enforces it; production starts in
+// report-only, DECISIONS D29).
+const cspMode = parseCspMode(process.env.CSP_MODE)
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -29,7 +33,7 @@ export default defineConfig({
     // The e2e browser container reaches the preview server by its compose name.
     allowedHosts: ['web-e2e'],
     proxy: apiProxy(apiTarget),
-    headers: NO_STORE_HEADERS,
+    headers: { ...NO_STORE_HEADERS, ...webSecurityHeaders(cspMode) },
   },
   test: {
     environment: 'jsdom',

@@ -236,6 +236,8 @@ services:
         certs: ./infra/certs
     environment:
       VITE_API_PROXY_TARGET: http://api-e2e:8000
+      # SPEC I2: the browser tests run with the CSP enforced (zero violations expected).
+      CSP_MODE: enforce
     # The production build, served by `vite preview` (same /api proxy as dev).
     command: sh -c "npx vite build --outDir /tmp/dist-e2e --emptyOutDir && npx vite preview --host 0.0.0.0 --outDir /tmp/dist-e2e"
     volumes:
