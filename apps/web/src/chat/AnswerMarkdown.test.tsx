@@ -66,6 +66,37 @@ describe('AnswerMarkdown', () => {
     expect(container.innerHTML).not.toContain('javascript:')
   })
 
+  it('keeps mailto links; drops data:, vbscript: and disguised javascript: links (I1)', () => {
+    const { container } = render(
+      <AnswerMarkdown
+        text={
+          '[mail](mailto:office@college.edu) [d](data:text/html,<script>alert(1)</script>) ' +
+          '[v](vbscript:msgbox(1)) [j](JaVaScRiPt:alert(1)) [t](java%0ascript:alert(1)) ' +
+          '[rel](/relative/path)'
+        }
+        citations={[]}
+        onOpen={() => undefined}
+      />,
+    )
+    const links = container.querySelectorAll('a')
+    expect(links).toHaveLength(1)
+    expect(links[0]).toHaveAttribute('href', 'mailto:office@college.edu')
+    expect(container.innerHTML.toLowerCase()).not.toMatch(/javascript:|vbscript:|data:text/)
+    expect(screen.getByText('rel')).toBeInTheDocument() // shown as text, not a link
+  })
+
+  it('reference-style and HTML images never load (I1)', () => {
+    const { container } = render(
+      <AnswerMarkdown
+        text={'![a][pic] <img src="x" onerror="alert(1)"> <svg onload=alert(1)>\n\n[pic]: https://evil.example/t.png'}
+        citations={[]}
+        onOpen={() => undefined}
+      />,
+    )
+    expect(container.querySelector('img, svg, script, iframe')).toBeNull()
+    expect(container.innerHTML).not.toMatch(/onerror|onload/)
+  })
+
   it('renders lists and bold from Markdown', () => {
     const { container } = render(
       <AnswerMarkdown text={'**Dates:**\n\n- 5 Jan [S1]\n- 9 Jan [S1]'} citations={[CITE]} onOpen={() => undefined} />,

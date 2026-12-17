@@ -28,6 +28,7 @@ from app.core.csrf import CSRFMiddleware
 from app.core.errors import register_error_handlers
 from app.core.headers import SecurityHeadersMiddleware
 from app.core.logging import configure_logging, get_logger
+from app.core.nul_chars import RejectNulMiddleware
 from app.core.request_context import RequestContextMiddleware
 from app.db.session import make_engine, make_sessionmaker
 from app.providers.factory import (
@@ -85,6 +86,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     register_error_handlers(app)
     # The last middleware added runs first: request IDs are set before the CSRF check.
+    app.add_middleware(RejectNulMiddleware)  # SPEC I1: NUL can't reach PostgreSQL (422)
     app.add_middleware(CSRFMiddleware)
     app.add_middleware(RequestContextMiddleware)
     # Outermost: every response, errors included, says "never store me" (SPEC K2).

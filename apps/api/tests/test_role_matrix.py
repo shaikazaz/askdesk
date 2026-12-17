@@ -234,8 +234,17 @@ def test_an_unlisted_endpoint_is_caught(app):
 
 @pytest.fixture
 async def world(db_session, settings):
-    ws = await make_workspace(db_session, slug="matrix", email_domain="matrix.edu")
-    demo = await make_workspace(db_session, slug=settings.DEMO_WORKSPACE_SLUG, is_demo=True)
+    return await build_world(db_session, settings)
+
+
+async def build_world(
+    db_session, settings, *, slug: str = "matrix", email_domain: str = "matrix.edu", demo=None
+) -> dict:
+    """One workspace with an object of every kind (also used twice by test_attacks.py:
+    workspace A attacks workspace B's ids)."""
+    ws = await make_workspace(db_session, slug=slug, email_domain=email_domain)
+    if demo is None:
+        demo = await make_workspace(db_session, slug=settings.DEMO_WORKSPACE_SLUG, is_demo=True)
     published = await make_document(db_session, ws, status="published", doc_date=DAY)
     member = await make_active_user(db_session, ws, role="member")
     escalation = Escalation(workspace_id=ws.id, user_id=member.id, question="Elective change?")
@@ -304,6 +313,25 @@ async def _glossary_term(session, ws) -> GlossaryTerm:
     return term
 
 
+def url_for(path: str, w: dict, role: str, row: Row) -> str:
+    """The path with this world's ids. Own objects ({message_id}, {session_id}) are the
+    role's own; the anonymous caller gets the member's."""
+    own = role if role not in ("anonymous",) else "member"
+    return path.format(
+        slug=w["ws"].slug,
+        user_id=w["target"].id,
+        document_id=w[row.doc].id,
+        chunk_id=w["chunk"].id,
+        escalation_id=w["escalation"].id,
+        answer_id=w["proposal"].id,
+        key="verified_matching",
+        term_id=w["term"].id,
+        message_id=w[f"answer_{own}"].id,
+        review_id=w["review"].id,
+        session_id=w[f"device_{own}"],
+    )
+
+
 @pytest.mark.parametrize("role", ROLES)
 @pytest.mark.parametrize(("method", "path"), sorted(MATRIX))
 async def test_role_gets_expected_status(
@@ -315,19 +343,7 @@ async def test_role_gets_expected_status(
     else:
         await log_in(db_client, db_session, settings, world[role])
     row = MATRIX[(method, path)]
-    url = path.format(
-        slug=world["ws"].slug,
-        user_id=world["target"].id,
-        document_id=world[row.doc].id,
-        chunk_id=world["chunk"].id,
-        escalation_id=world["escalation"].id,
-        answer_id=world["proposal"].id,
-        key="verified_matching",
-        term_id=world["term"].id,
-        message_id=world[f"answer_{role}" if role != "anonymous" else "answer_member"].id,
-        review_id=world["review"].id,
-        session_id=world[f"device_{role}" if role != "anonymous" else "device_member"],
-    )
+    url = url_for(path, world, role, row)
     response = await db_client.request(
         method,
         url,

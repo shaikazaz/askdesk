@@ -18,7 +18,8 @@ function safeHref(href: string | undefined): string | null {
   if (!href) return null
   try {
     const url = new URL(href)
-    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null
+    // SPEC I1: only web and email links; javascript:, data:, vbscript: ... become plain text.
+    return ['https:', 'http:', 'mailto:'].includes(url.protocol) ? url.href : null
   } catch {
     return null
   }
