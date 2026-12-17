@@ -1,4 +1,7 @@
 import { type Page, expect } from '@playwright/test'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import * as OTPAuth from 'otpauth'
 
 export const PASSWORD = process.env.E2E_PASSWORD ?? 'playwright-only-pass-7341'
@@ -17,7 +20,24 @@ const STEP_MS = 30_000
 // A code can't be used twice (the server remembers the last 30-second step per user). Tests
 // run one at a time, so remember the last step used per account and take the next one: the
 // server accepts one step ahead; further ahead means waiting for the clock.
-const lastStep = new Map<string, number>()
+// The steps are also kept in a file: after a failed test Playwright starts a new worker
+// process, and a forgotten step would be reused and refused (found in CI, Prompt 9B).
+const STEPS_FILE = join(tmpdir(), 'askdesk-e2e-totp-steps.json')
+const lastStep = {
+  read(): Record<string, number> {
+    try {
+      return existsSync(STEPS_FILE) ? (JSON.parse(readFileSync(STEPS_FILE, 'utf-8')) as Record<string, number>) : {}
+    } catch {
+      return {}
+    }
+  },
+  get(email: string): number | undefined {
+    return this.read()[email]
+  },
+  set(email: string, step: number) {
+    writeFileSync(STEPS_FILE, JSON.stringify({ ...this.read(), [email]: step }))
+  },
+}
 
 export function rememberTwoFactor(email: string, secret: string) {
   TWO_FACTOR.set(email, secret)
@@ -41,12 +61,16 @@ export async function nextCode(email: string, secret = TWO_FACTOR.get(email)!): 
 export async function enterTwoFactorCode(page: Page, email: string, done: RegExp = /\/chat$/) {
   for (let attempt = 0; attempt < 2; attempt++) {
     await page.getByLabel('Authentication code').fill(await nextCode(email))
-    await page.getByRole('button', { name: 'Verify' }).click()
-    const outcome = await Promise.race([
-      page.waitForURL(done, { timeout: 15_000 }).then(() => 'ok' as const),
-      page.getByRole('alert').waitFor({ timeout: 15_000 }).then(() => 'refused' as const),
+    // Decide by the server's answer, not by an alert on the page: an alert from an earlier
+    // attempt may still be visible while this one succeeds (found in CI, Prompt 9B).
+    const [response] = await Promise.all([
+      page.waitForResponse((r) => r.url().endsWith('/api/auth/2fa/verify') && r.request().method() === 'POST'),
+      page.getByRole('button', { name: 'Verify' }).click(),
     ])
-    if (outcome === 'ok') return
+    if (response.ok()) {
+      await page.waitForURL(done)
+      return
+    }
     lastStep.set(email, Math.floor(Date.now() / STEP_MS) + 1)
   }
   throw new Error(`2FA code refused twice for ${email}`)

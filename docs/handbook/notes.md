@@ -963,3 +963,10 @@ v1 → final on Ollama: Q2 page fixed (citation moved), Q8 whole answer kept and
 **Files:** `app/core/config.py` (`_real_settings_in_production`, empty TOTP key = unset), `scripts/make_env.py`, `.env.example`, `tests/test_role_matrix.py` (`all_routes`), `docs/SPEC-CHECK.md`, `docs/DECISIONS.md` (pending table).
 **Interview Q:** *Why refuse placeholders at startup instead of failing later?* A server that starts but can't send emails looks healthy until a student can't verify their account; failing at deploy time is loud and immediate.
 **Interview Q:** *How do you keep an audit cheap?* Time-box it, split it by area, make the readers read-only, and fix only small real bugs on the spot; everything else becomes a listed known issue.
+
+## P9B.9 Fix: flaky 2FA steps in the Playwright helper (found by the final CI run)
+**Feature:** `enterTwoFactorCode` now decides "accepted or refused" from the real `POST /auth/2fa/verify` response, and the used 30-second TOTP steps are kept in a temp file.
+**Why:** CI failed 2 tests: an alert left over from the previous (refused) code made a successful login look refused, and after that failure Playwright started a new worker that had forgotten which steps were used, so it sent an already-used code (refused, correctly, by the server's replay rule).
+**Files:** `apps/web/e2e/helpers.ts`. **Tests:** security, csp, xss, delete-data specs on Chromium phone + PC: 24/24 locally; the full matrix in CI.
+**Interview Q:** *Why wait for the network response instead of the UI?* The UI can show stale state for a moment; the response is the single source of truth for what the server decided.
+**Interview Q:** *Why did a worker restart matter?* Test-process memory dies with the worker; state that must outlive a test failure has to live outside the process.
