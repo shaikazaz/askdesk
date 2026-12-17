@@ -9,7 +9,9 @@ COPY --from=certs . /usr/local/share/ca-certificates/extra/
 RUN update-ca-certificates
 
 # Tesseract OCR with English (SPEC C6): reads scanned PDF pages in the Celery worker.
+# 9F: Debian security updates first (the weekly image scan found fixed CVEs in the base image).
 RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng \
     && rm -rf /var/lib/apt/lists/*
 

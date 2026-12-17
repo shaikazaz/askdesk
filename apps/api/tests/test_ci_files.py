@@ -151,3 +151,11 @@ def test_dependabot_watches_every_kind_of_dependency():
         ], update["package-ecosystem"]
     docker = next(u for u in data["updates"] if u["package-ecosystem"] == "docker")
     assert {"dependency-name": "python", "versions": [">=3.14"]} in docker["ignore"]
+
+
+def test_the_image_scan_fails_only_on_findings_with_a_fix_and_images_get_security_updates():
+    # 9F: the first run of the weekly image scan failed on base-image CVEs
+    scan = (ROOT / ".github" / "workflows" / "security.yml").read_text(encoding="utf-8")
+    assert "--ignore-unfixed" in scan and "--pkg-types os askdesk-web-dev" in scan
+    for dockerfile in ("apps/api/Dockerfile", "apps/web/Dockerfile"):
+        assert "apt-get upgrade -y" in (ROOT / dockerfile).read_text(encoding="utf-8"), dockerfile

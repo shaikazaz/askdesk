@@ -111,11 +111,14 @@ jobs:
           docker compose build api web
       - name: Scan the images
         run: |
-          for image in askdesk-api-dev askdesk-web-dev; do
-            echo "::group::$image"
+          # 9F: only findings that have a fix fail the scan (--ignore-unfixed). The web dev
+          # image is checked for OS packages only: its npm, node_modules and the TypeScript
+          # compiler are build tools that never ship (app packages: npm audit above).
+          scan() {
             docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/src" -w /src \
-              "$TRIVY_IMAGE" image --severity HIGH,CRITICAL --exit-code 1 \
-              --ignorefile .trivyignore.yaml --no-progress "$image" || failed=1
-            echo "::endgroup::"
-          done
+              "$TRIVY_IMAGE" image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+              --ignorefile .trivyignore.yaml --no-progress "$@" || failed=1
+          }
+          echo "::group::askdesk-api-dev"; scan askdesk-api-dev; echo "::endgroup::"
+          echo "::group::askdesk-web-dev"; scan --pkg-types os askdesk-web-dev; echo "::endgroup::"
           exit "${failed:-0}"

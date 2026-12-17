@@ -1,6 +1,34 @@
 # Exact Trivy findings accepted after review: each one needs a statement, the paths it
 # applies to and an expiry date (docs/SECURITY.md, "Accepted findings"). Never a whole rule.
-vulnerabilities: []
+vulnerabilities:
+  - id: CVE-2026-114613
+    purls:
+      - "pkg:pypi/msgpack@1.1.2"
+    statement: >-
+      msgpack inside the base image's own pip (python:3.13-slim), which the app never runs: it
+      runs from /opt/venv, installed by uv. Prompt 10's production image removes pip.
+    expired_at: 2027-01-31
+  - id: GHSA-6v7p-g79w-8964
+    purls:
+      - "pkg:pypi/msgpack@1.1.2"
+    statement: >-
+      msgpack inside the base image's own pip (python:3.13-slim), which the app never runs: it
+      runs from /opt/venv, installed by uv. Prompt 10's production image removes pip.
+    expired_at: 2027-01-31
+  - id: CVE-2026-97687
+    purls:
+      - "pkg:pypi/urllib3@2.7.0"
+    statement: >-
+      urllib3 inside the base image's own pip (python:3.13-slim), which the app never runs: it
+      runs from /opt/venv, installed by uv. Prompt 10's production image removes pip.
+    expired_at: 2027-01-31
+  - id: CVE-2025-47273
+    purls:
+      - "pkg:pypi/setuptools@70.3.0"
+    statement: >-
+      setuptools inside the base image's own pip (python:3.13-slim), which the app never runs: it
+      runs from /opt/venv, installed by uv. Prompt 10's production image removes pip.
+    expired_at: 2027-01-31
 misconfigurations:
   - id: DS-0002
     paths:

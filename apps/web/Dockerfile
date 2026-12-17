@@ -2,6 +2,9 @@
 # node_modules stays inside the container (an anonymous volume), never the Windows copy.
 FROM node:24-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
 
+# 9F: Debian security updates (the weekly image scan found fixed CVEs in the base image)
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
+
 # Optional extra CA certificates from infra/certs (see its README). Node uses its own
 # root list, so we build one bundle: Node's roots + any extra *.crt files.
 COPY --from=certs . /tmp/extra-certs/
