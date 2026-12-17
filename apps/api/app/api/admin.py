@@ -11,6 +11,7 @@ from typing import Annotated, Any, Literal
 from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import BaseModel
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import AdminDep, ReauthDep, SessionDep, SettingsDep
 from app.core.errors import AppError
@@ -79,6 +80,18 @@ async def list_users(
     return [_user_out(u) for u in rows.scalars()]
 
 
+async def _still_admin(session: AsyncSession, current) -> None:
+    """9C2 AC6: re-read the caller's role AFTER the workspace lock. An admin demoted by
+    another admin a moment ago (whose request held the lock) must not finish this one."""
+    role = await session.scalar(
+        select(User.role)
+        .where(User.id == current.user.id)
+        .execution_options(populate_existing=True)
+    )
+    if role != "admin":
+        raise AppError(403, "forbidden", "You are no longer an admin.")
+
+
 @router.patch("/users/{user_id}", response_model=UserOut)
 async def change_role(
     user_id: uuid.UUID, body: RoleIn, current: AdminDep, _fresh: ReauthDep, session: SessionDep
@@ -90,6 +103,7 @@ async def change_role(
     await session.execute(
         select(Workspace.id).where(Workspace.id == current.workspace_id).with_for_update()
     )
+    await _still_admin(session, current)
     target = (
         await session.execute(
             select(User)
@@ -105,7 +119,8 @@ async def change_role(
         raise AppError(404, "not_found", "User not found.")
     if target.role == body.role:
         return _user_out(target)
-    if target.role == "admin":
+    # 9C2 AC7: only removing an ACTIVE admin can leave the workspace without one
+    if target.role == "admin" and target.is_active:
         admins = await session.scalar(
             select(func.count())
             .select_from(User)
@@ -276,6 +291,7 @@ async def delete_user_data(
     """The same deletion as DELETE /me, for a user of the admin's own workspace (audited
     "data_deletion" with the admin as actor). Not the last admin (409)."""
     target = await data_deletion.lock_target(session, current.workspace_id, user_id)
+    await _still_admin(session, current)  # 9C2 AC6
     if target is None:
         raise AppError(404, "not_found", "User not found.")
     await data_deletion.delete_user_data(

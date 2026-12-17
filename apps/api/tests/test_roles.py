@@ -128,3 +128,51 @@ async def test_admin_lists_users_of_the_workspace(as_admin, db_session, ws, admi
     assert set(rows) == {str(admin.id), str(member.id)}
     assert rows[str(member.id)]["role"] == "member"
     assert "password_hash" not in rows[str(member.id)]
+
+
+async def test_an_inactive_admin_can_be_demoted_by_the_only_active_one(as_admin, db_session, ws):
+    # 9C2 AC7: the last-ACTIVE-admin rule blocked removing an inactive admin
+    sleeping = await make_active_user(
+        db_session, ws, role="admin", is_active=False, email="old-admin@college.edu"
+    )
+    response = await set_role(as_admin, sleeping.id, "member")
+    assert response.status_code == 200, response.text
+
+
+async def test_a_demoted_admin_cannot_finish_a_role_change(as_admin, db_session, ws, admin):
+    # 9C2 AC6: the role is checked again after the workspace lock (the other admin's
+    # request that demoted this one held it)
+    from sqlalchemy import update
+
+    from app.models import User
+
+    member = await make_active_user(db_session, ws)
+    await make_active_user(db_session, ws, role="admin", email="other-admin@college.edu")
+    await db_session.execute(
+        update(User).where(User.id == admin.id).values(role="staff")
+        .execution_options(synchronize_session=False)
+    )  # fmt: skip
+    response = await set_role(as_admin, member.id, "staff")
+    assert response.status_code == 403
+
+
+async def test_the_role_is_read_again_after_the_lock(db_session, admin):
+    # 9C2 AC6, directly: the request started as admin; the row says staff now
+    import pytest as _pytest
+    from sqlalchemy import update
+
+    from app.api.admin import _still_admin
+    from app.core.errors import AppError
+    from app.models import User
+
+    class Current:
+        user = admin
+
+    await _still_admin(db_session, Current)  # still admin: fine
+    await db_session.execute(
+        update(User).where(User.id == admin.id).values(role="staff")
+        .execution_options(synchronize_session=False)
+    )  # fmt: skip
+    with _pytest.raises(AppError) as info:
+        await _still_admin(db_session, Current)
+    assert info.value.status_code == 403

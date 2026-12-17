@@ -617,3 +617,37 @@ async def test_turning_2fa_on_needs_reauth_and_does_not_grant_it(
     ).status_code == 200
     await db_session.refresh(device)
     assert utcnow() - device.reauth_at > dt.timedelta(minutes=3)  # not renewed by enabling
+
+
+async def test_one_pending_token_cannot_start_two_sessions_even_in_a_race(
+    db_client, redis, staff, monkeypatch
+):
+    # 9C2 AC4: both requests passed the exists() check before either marked the token used
+    await password_step(db_client)
+    pending = db_client.cookies.get(PENDING)
+
+    async def never_seen(*keys):
+        return 0
+
+    monkeypatch.setattr(redis, "exists", never_seen)
+    assert (await code_step(db_client, totp_code())).status_code == 200
+    db_client.cookies.set(PENDING, pending, domain="test.local", path="/auth/2fa")
+    second = await code_step(db_client, totp_code(steps_ahead=1))
+    assert (second.status_code, second.json()["error"]["code"]) == (401, "two_factor_expired")
+
+
+async def test_new_backup_codes_lock_the_user_row(db_client, db_session, settings, staff, monkeypatch):
+    # 9C2 AC3: two "new backup codes" at once left 20 valid codes
+    from app.services import twofactor as tf
+
+    locked = []
+    real = tf.lock_user
+
+    async def spy(session, user):
+        locked.append(user.id)
+        return await real(session, user)
+
+    monkeypatch.setattr(tf, "lock_user", spy)
+    await log_in(db_client, db_session, settings, staff)
+    response = await db_client.post("/me/2fa/backup-codes", headers=csrf(db_client))
+    assert response.status_code == 200 and locked == [staff.id]

@@ -88,7 +88,7 @@ async def delete_user_data(
     by: str,
 ) -> dict[str, int]:
     """Delete everything listed above and commit. `target` must be locked (lock_target)."""
-    if target.role == "admin":
+    if target.role == "admin" and target.is_active:  # 9C2 AC7: an inactive admin may go
         admins = await _count(
             session,
             User,

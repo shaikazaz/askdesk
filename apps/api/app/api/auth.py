@@ -5,7 +5,9 @@ Error messages are generic on purpose: no answer tells a caller whether an email
 account (no user enumeration).
 """
 
+import asyncio
 import datetime as dt
+import time
 import uuid
 from typing import Annotated, Literal
 
@@ -232,6 +234,7 @@ async def signup(
     """Create an inactive account (no password yet) and email a verification link; the
     password is set on the verify page (9C Q6). Sending again = "Resend the link". Always
     202 for a valid request, whether or not the email already has an account."""
+    started = time.perf_counter()
     await ratelimit.hit(
         redis, "signup", ratelimit.client_ip(request), settings.SIGNUP_LIMIT_PER_MINUTE, 60
     )
@@ -254,6 +257,7 @@ async def signup(
             await session.flush()
         except IntegrityError:  # the same email signed up at the same moment
             await session.rollback()
+            await _same_time(started, settings)
             return AcceptedOut(message=CHECK_EMAIL)
         token = await issue_email_token(session, user, VERIFY_EMAIL, lifetime)
         message = mail.verify_email_message(settings, email, ws.name, token)
@@ -267,6 +271,7 @@ async def signup(
     await session.commit()
     if await ratelimit.may_send_email(redis, settings, str(ws.id), email):  # 9C Q4
         await mailer.send(message)
+    await _same_time(started, settings)
     return AcceptedOut(message=CHECK_EMAIL)
 
 
@@ -351,6 +356,13 @@ async def login(
     return await finish_login(request, response, session, settings, mailer, user, ws)
 
 
+async def _same_time(started: float, settings: Settings) -> None:
+    """9C2 AC5: pad the answer to EMAIL_RESPONSE_FLOOR_MS."""
+    wait = settings.EMAIL_RESPONSE_FLOOR_MS / 1000 - (time.perf_counter() - started)
+    if wait > 0:
+        await asyncio.sleep(wait)
+
+
 PENDING_COOKIE = "twofa_pending"
 
 BAD_CODE = "The code is not correct. Try again, or use a backup code."
@@ -402,8 +414,15 @@ async def verify_two_factor(
         await session.rollback()  # expires `user`: use the email read above
         await ratelimit.login_failed(redis, settings, ws_key, email, ip)
         raise AppError(401, "invalid_code", BAD_CODE)
-    # The pending token works once: a second verify with it is refused.
-    await redis.set(f"2fa:used:{claims.jti}", "1", ex=settings.TWOFA_PENDING_MINUTES * 60 + 60)
+    # The pending token works once: a second verify with it is refused. 9C2 AC4: SET NX
+    # after the code check, so two requests with one token can't both pass the exists()
+    # check above and start two sessions.
+    first_use = await redis.set(
+        f"2fa:used:{claims.jti}", "1", ex=settings.TWOFA_PENDING_MINUTES * 60 + 60, nx=True
+    )
+    if not first_use:
+        await session.rollback()
+        raise AppError(401, "two_factor_expired", PENDING_EXPIRED)
     if method == twofactor.BACKUP:
         audit.record(
             session,
@@ -518,6 +537,7 @@ async def request_password_reset(
     mailer: MailerDep,
 ) -> AcceptedOut:
     """Email a reset link (single use, 30 minutes) if the account exists. Always 202."""
+    started = time.perf_counter()
     await ratelimit.hit(
         redis, "reset", ratelimit.client_ip(request), settings.RESET_LIMIT_PER_MINUTE, 60
     )
@@ -530,6 +550,7 @@ async def request_password_reset(
             token = await issue_email_token(session, user, RESET_PASSWORD, lifetime)
             await session.commit()
             await mailer.send(mail.reset_password_message(settings, email, token))
+    await _same_time(started, settings)
     return AcceptedOut(message=CHECK_EMAIL)
 
 

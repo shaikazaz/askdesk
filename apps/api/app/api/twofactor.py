@@ -130,7 +130,7 @@ async def enable(
 @router.post("/2fa/disable", status_code=status.HTTP_204_NO_CONTENT)
 async def disable(current: AccountDep, _fresh: ReauthDep, session: SessionDep) -> Response:
     """Members only (re-auth): staff and admins must keep 2FA."""
-    user = current.user
+    user = await twofactor.lock_user(session, current.user)  # 9C2 AC3
     if twofactor.is_required(user):
         raise AppError(
             403, "two_factor_required", "Two-factor authentication is required for your role."
@@ -155,7 +155,8 @@ async def regenerate_backup_codes(
     current: AccountDep, _fresh: ReauthDep, session: SessionDep
 ) -> BackupCodesOut:
     """10 new backup codes (re-auth); every old code stops working."""
-    user = current.user
+    # 9C2 AC3: one at a time per user (two at once left 20 valid codes)
+    user = await twofactor.lock_user(session, current.user)
     if not twofactor.is_enabled(user):
         raise AppError(409, "two_factor_off", "Two-factor authentication is not on.")
     codes = await twofactor.replace_backup_codes(session, user)

@@ -146,3 +146,19 @@ async def test_one_reset_email_per_address_per_10_minutes(db_client, user, outbo
     assert (await ask_reset(db_client)).status_code == 202
     assert (await ask_reset(db_client)).status_code == 202
     assert len(outbox) == 1
+
+
+async def test_known_and_unknown_emails_answer_after_the_same_floor(app, db_client, user, outbox):
+    # 9C2 AC5: a real account does more work (token + email); the answer time is padded
+    import time
+
+    app.state.settings.EMAIL_RESPONSE_FLOOR_MS = 300
+    app.state.settings.EMAIL_PER_ADDRESS_MINUTES = 0
+    timings = {}
+    for email in (user.email, "nobody-here@college.edu"):
+        start = time.perf_counter()
+        response = await db_client.post("/w/cse/auth/password-reset", json={"email": email})
+        timings[email] = time.perf_counter() - start
+        assert response.status_code == 202
+    assert all(t >= 0.29 for t in timings.values())
+    assert abs(timings[user.email] - timings["nobody-here@college.edu"]) < 0.15
