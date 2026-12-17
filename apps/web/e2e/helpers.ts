@@ -1,6 +1,6 @@
 import { type Page, expect } from '@playwright/test'
 
-export const PASSWORD = process.env.E2E_PASSWORD ?? 'e2e-only-password-123'
+export const PASSWORD = process.env.E2E_PASSWORD ?? 'playwright-only-pass-7341'
 export const STAFF_EMAIL = 'staff@e2e.test'
 export const STAFF_B_EMAIL = 'staff2@e2e.test' // a second staff member (SPEC F2)
 export const STUDENT_EMAIL = 'student@e2e.test'

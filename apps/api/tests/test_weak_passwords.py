@@ -38,7 +38,7 @@ def test_common_passwords_are_refused(password):
 
 @pytest.mark.parametrize(
     "password",
-    ["correct-horse-battery", "violet tram 77 ladder", "Kx9#mQ2!vLp4", "e2e-only-password-123"],
+    ["correct-horse-battery", "violet tram 77 ladder", "Kx9#mQ2!vLp4", "playwright-only-pass-7341"],
 )
 def test_good_passwords_pass(password):
     assert password_problem(password, email="ravi@college.edu", workspace_slug="cse") is None
@@ -134,3 +134,10 @@ async def test_existing_weak_passwords_still_log_in(db_client, db_session, ws):
         "/w/cse/auth/login", json={"email": "old@college.edu", "password": "password123"}
     )
     assert response.status_code == 200
+
+
+def test_the_e2e_password_passes_in_the_e2e_workspace():
+    # Playwright signs up in the "e2e" workspace with this throwaway password: it must not
+    # contain "e2e" (the workspace slug), or the browser tests can't create an account.
+    assert password_problem("playwright-only-pass-7341", workspace_slug="e2e") is None
+    assert password_problem("e2e-only-password-123", workspace_slug="e2e") is not None

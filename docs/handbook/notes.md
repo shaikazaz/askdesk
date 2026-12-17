@@ -853,3 +853,10 @@ v1 → final on Ollama: Q2 page fixed (citation moved), Q8 whole answer kept and
 **Tests:** `tests/test_weak_passwords.py` (common, personal, length, short email names ignored, signup 422, reset keeps the link, old weak password still logs in).
 **Interview Q:** *Why not a strength meter like zxcvbn?* A bundled list plus simple, explainable rules covers the common attacks (credential stuffing with top passwords) offline, with a clear message; a meter is a nice later step.
 **Interview Q:** *Why not force old users to change?* We never see their password after login except at login time; forcing changes annoys everyone and leads to "password1" → "password2". New passwords follow the rule; 2FA protects staff.
+
+## P8B.7 Part 7 decision: answer-v5 vs answer-v4 (same rows, per category)
+**Feature:** the 22 pilot test rows answered with answer-v4 were answered again with answer-v5 (`--rows-from`), on local Ollama because every Groq model was at its rolling daily limit, and compared per category with `app.evals.compare --rows`.
+**Result:** correct 50.0% → 50.0%, right page 42.1% → 57.9%. v5 fixed one version trap but answered the near-miss "When is the 5th convocation ceremony?" with a wrong date (v4: not found) and answered a Hinglish question in English. The owner's rule (keep only if no category is worse) keeps **answer-v4** as the default; v5 stays available by setting.
+**Why per category:** an overall tie hid a new wrong answer on the most dangerous kind of question (a near-miss). Averages trade one category against another; a safety rule must not.
+**Interview Q:** *Why re-use the same rows?* Different random rows would mix "the prompt changed" with "the questions changed". `--rows-from` asks exactly the same questions, so the difference is the prompt.
+**Interview Q:** *Is 22 rows on a 3B model enough?* No, it is a signal, not proof: 1-5 rows per category. That is why the decision is "don't switch" (the safe default) and the Groq run on the server model is still planned.

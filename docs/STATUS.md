@@ -1,7 +1,10 @@
 # AskDesk Status
 
 ## Current
-Prompt 8B (quality, feedback and evals, SPEC G1-G3, H1-H3; owner's update: student-first answers, Part 7): built and tested; answer runs on Groq: see the REPORT.
+Prompt 9A (login security, SPEC A10-A15): in progress.
+
+## Prompt 8B
+Prompt 8B (quality, feedback and evals, SPEC G1-G3, H1-H3; owner's update: student-first answers, Part 7): done (2026-12-17). Groq confirmation pending: last task of 9A.
 - Pilot set = real college documents + 5 synthetic upcoming documents (Circulars 14, 15, 16, Notification 64, Academic Calendar AY 2027-28) and one new version (AY 2027-28 Revised v2), marked "SYNTHETIC TEST DOCUMENT" in their footer. Never presented as real.
 - [x] 0.1 Seed-grant condition error: `answer_not` rows (pilot-043 must say Scopus/journal and must not say "PG student"), condition-trap rows in both sets, judge rule that flags "7.00 for PG students" (unit test), answer-v5 rule 3 (keep conditions exactly; never add groups from a title)
 - [x] 0.3 Member view is the main pilot view (owner). All real documents are published now, so member = staff on the new set (retrieval hit@5 92.7, MRR 0.775 both). The first 8B table (36 draft-only questions, 12 drafts) is no longer needed (private/eval/reports/pilot-publish-table.md)
@@ -14,7 +17,8 @@ Prompt 8B (quality, feedback and evals, SPEC G1-G3, H1-H3; owner's update: stude
 - [x] H2 judge (llama3.2:3b, dev only) with a number-group rule; agreement with Claude's hand grades on 37 dev answers: 29.7% exact / 59.5% supported-vs-not (judge-v1), 32.4% / 40.5% (judge-v2): BELOW 80%, so the judge is advisory only
 - [x] H3 offline evals in CI: canary + injection rows through /ask with a leaky fake LLM (0 leaks)
 - [x] 7.7 citation chips show the document date and "changed later by ..." / "newer version" hints
-- [ ] 7.1-7.6 answer-v5 vs answer-v4 before/after on Groq (see the REPORT)
+- [x] 7.1-7.6 answer-v5 vs answer-v4, same 22 pilot test rows on local Ollama (Groq at its limit): correct 50.0 → 50.0, right page 42.1 → 57.9, but near_miss 1/1 → 0/1 (a wrong "5th convocation" date) and Hinglish answered in English → **answer-v4 stays the default** (DECISIONS row 7)
+- [ ] Groq confirmation (gpt-oss-20b, v4 then v5 on the same rows): pending, last task of 9A
 - [ ] HUMAN: check 10 random rows of the pre-graded pilot test CSV (owner_grade column)
 - Tests: API 1691 passed + 1 skipped (Docker), web 107 unit, Playwright 56 (48 + 8 new) at phone and PC sizes in Chromium and WebKit; CI green (run 49919183921)
 
