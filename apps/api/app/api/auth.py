@@ -145,8 +145,10 @@ def _guest_end(settings: Settings, user: User) -> dt.datetime | None:
     return guest_expires_at(settings, user) if user.is_guest else None
 
 
-def _check_password(password: str) -> None:
-    problem = password_problem(password)
+def _check_password(
+    password: str, *, email: str | None = None, workspace_slug: str | None = None
+) -> None:
+    problem = password_problem(password, email=email, workspace_slug=workspace_slug)
     if problem:
         raise AppError(422, "validation_error", problem)
 
@@ -178,7 +180,7 @@ async def signup(
         raise AppError(
             422, "validation_error", f"Use your @{ws.email_domain} email address to sign up."
         )
-    _check_password(body.password)
+    _check_password(body.password, email=email, workspace_slug=ws.slug)
     password_hash = hash_password(body.password)  # always hashed: same timing for every path
 
     user = await user_by_email(session, ws, email, for_update=True)
@@ -323,8 +325,15 @@ async def confirm_password_reset(
     body: ResetConfirmIn, session: SessionDep, settings: SettingsDep, redis: RedisDep
 ) -> Response:
     """Set a new password and log out every session of this account."""
-    _check_password(body.password)
+    _check_password(body.password)  # length and the common list, before the token is read
     user = await consume_email_token(session, body.token, RESET_PASSWORD)
+    ws = await session.get(Workspace, user.workspace_id)
+    problem = password_problem(
+        body.password, email=user.email, workspace_slug=ws.slug if ws else None
+    )
+    if problem:
+        await session.rollback()  # the link is not used up: try again with a better password
+        raise AppError(422, "validation_error", problem)
     user.password_hash = hash_password(body.password)
     await end_all_sessions(session, user)
     await session.commit()

@@ -845,3 +845,11 @@ v1 → final on Ollama: Q2 page fixed (citation moved), Q8 whole answer kept and
 **Files:** `tests/test_offline_evals.py`.
 **Interview Q:** *Why a leaky fake?* A polite fake can't show a leak. If the worst-case model can't leak, the permission filter is doing the work, not the model.
 **Interview Q:** *What does this not prove?* That a real model ignores injected instructions; that is measured by the injection rows in the real answer runs.
+
+## P9A.1 A15: weak passwords are refused
+**Feature:** signup and password reset (and, from 9A.2, change password) refuse passwords under 10 characters, passwords on the 10,000 most common list (also with digits or symbols added before or after, like "password123" or "Sunshine2025!"), and passwords that contain the email name, the workspace slug or "askdesk". The message says why. Old passwords keep working.
+**Why:** the 10k list alone stops almost nothing at 10+ characters (only 51 of its entries are that long); people make a common word "long enough" by adding numbers.
+**How:** `password_problem(password, email=, workspace_slug=)` in `app/core/security.py`; the list is `app/data/common_passwords.txt` (SecLists, MIT, licence and SHA-256 in `common_passwords.LICENSE.md`), loaded once into a frozenset. Reset checks the length and the list before reading the token, the personal rules after; a refusal rolls back, so the link still works.
+**Tests:** `tests/test_weak_passwords.py` (common, personal, length, short email names ignored, signup 422, reset keeps the link, old weak password still logs in).
+**Interview Q:** *Why not a strength meter like zxcvbn?* A bundled list plus simple, explainable rules covers the common attacks (credential stuffing with top passwords) offline, with a clear message; a meter is a nice later step.
+**Interview Q:** *Why not force old users to change?* We never see their password after login except at login time; forcing changes annoys everyone and leads to "password1" → "password2". New passwords follow the rule; 2FA protects staff.

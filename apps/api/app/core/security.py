@@ -6,6 +6,8 @@ import re
 import secrets
 import uuid
 from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 
 import jwt
 from argon2 import PasswordHasher
@@ -16,6 +18,8 @@ from app.core.config import Settings
 PASSWORD_MIN = 10
 PASSWORD_MAX = 128  # long inputs make hashing slow: a cheap denial-of-service otherwise
 _EMAIL = re.compile(r"^[a-z0-9._%+-]+@([a-z0-9-]+\.)+[a-z]{2,}$")
+_COMMON_PASSWORDS_FILE = Path(__file__).resolve().parents[1] / "data" / "common_passwords.txt"
+_EDGE_JUNK = re.compile(r"^[\d\W_]+|[\d\W_]+$")  # digits and symbols at the start or end
 
 _hasher = PasswordHasher()  # Argon2id with the library's recommended (RFC 9106) parameters
 # Compared against when the email is unknown, so a wrong email costs the same time as a
@@ -42,12 +46,54 @@ def email_domain(email: str) -> str:
     return email.rsplit("@", 1)[-1]
 
 
-def password_problem(password: str) -> str | None:
-    """A message for the user if the password is not allowed, else None."""
+@lru_cache(maxsize=1)
+def common_passwords() -> frozenset[str]:
+    """The 10,000 most common passwords (SecLists, MIT licence; see the LICENSE file next to
+    the list). Read once from the bundled file: no online service (SPEC A15)."""
+    with _COMMON_PASSWORDS_FILE.open(encoding="utf-8") as f:
+        return frozenset(line.strip().lower() for line in f if line.strip())
+
+
+def _is_common(password: str) -> bool:
+    """On the list, or a listed password with digits or symbols added before or after
+    ("password123", "!!sunshine2025"): only 51 listed passwords have 10+ characters, so the
+    list alone would stop almost nothing at our minimum length."""
+    low = password.lower()
+    words = common_passwords()
+    core = _EDGE_JUNK.sub("", low)
+    return low in words or (bool(core) and core in words)
+
+
+def _email_names(email: str) -> list[str]:
+    """The email name and its letter runs of 4+ ("azaz_shaik2024" -> azaz_shaik2024, azaz,
+    shaik). Shorter pieces would refuse too many unrelated passwords."""
+    local = email.split("@", 1)[0].lower()
+    names = [local] if len(local) >= 3 else []
+    names += [part for part in re.split(r"[^a-z]+", local) if len(part) >= 4 and part != local]
+    return names
+
+
+def password_problem(
+    password: str, *, email: str | None = None, workspace_slug: str | None = None
+) -> str | None:
+    """A message for the user if the password is not allowed, else None (SPEC A15).
+    Only checked when a password is set (signup, reset, change); old passwords still work."""
     if len(password) < PASSWORD_MIN:
         return f"Password must have at least {PASSWORD_MIN} characters."
     if len(password) > PASSWORD_MAX:
         return f"Password must have at most {PASSWORD_MAX} characters."
+    low = password.lower()
+    if "askdesk" in low:
+        return 'Password must not contain the word "askdesk".'
+    if email and any(name in low for name in _email_names(email)):
+        return "Password must not contain your email name."
+    if workspace_slug and len(workspace_slug) >= 3 and workspace_slug.lower() in low:
+        return f'Password must not contain the workspace name "{workspace_slug}".'
+    if _is_common(password):
+        return (
+            "This password is too common (it is on a list of the 10,000 most used passwords, "
+            "maybe with numbers or symbols added). Choose one that is harder to guess."
+        )
     return None
 
 
