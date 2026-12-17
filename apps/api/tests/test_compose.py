@@ -1,0 +1,45 @@
+"""Dev Docker Compose rules (Prompt 9B.1, 9B.6).
+
+The compose file sits at the repo root. CI checks out the whole repo; the dev api container
+mounts only apps/api, so there these tests are skipped (reason printed).
+"""
+
+import os
+from pathlib import Path
+
+import pytest
+import yaml
+
+_PARENTS = Path(__file__).resolve().parents
+COMPOSE = Path(
+    os.environ.get("ASKDESK_COMPOSE_FILE")
+    or (_PARENTS[3] / "docker-compose.yml" if len(_PARENTS) > 3 else "/no-compose-file")
+)
+
+pytestmark = pytest.mark.skipif(
+    not COMPOSE.is_file(),
+    reason="docker-compose.yml is not mounted in the dev api container (runs in CI)",
+)
+
+
+def _services() -> dict:
+    return yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]
+
+
+def test_dev_api_and_worker_restart_after_a_crash() -> None:
+    services = _services()
+    assert services["api"]["restart"] == "unless-stopped"
+    assert services["worker"]["restart"] == "unless-stopped"
+
+
+def test_e2e_and_infra_services_keep_their_restart_policy() -> None:
+    # Negative: only the two dev app services changed; e2e services stay one-shot.
+    services = _services()
+    for name in ("api-e2e", "worker-e2e", "web-e2e", "playwright"):
+        assert "restart" not in services[name], name
+
+
+def test_worker_reloads_only_on_app_code() -> None:
+    command = _services()["worker"]["command"]
+    assert command.startswith("watchfiles --filter python")
+    assert command.rstrip().endswith(" app")  # /app/app only: not migrations, tests, data

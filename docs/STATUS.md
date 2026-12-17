@@ -1,6 +1,11 @@
 # AskDesk Status
 
 ## Current
+Prompt 9B (security and privacy, SPEC I1-I4): in progress.
+- [x] 9B.0 Human checks of 9A and 8B recorded (below)
+- [x] 9B.1 Dev robustness: `restart: unless-stopped` for the dev api and worker (worker watchfiles already watches only /app/app); test_compose.py
+
+## Prompt 9A
 Prompt 9A (login security, SPEC A10-A15): built and tested; human checks pending (see the REPORT). Decisions D20-D28 pending owner approval.
 - [x] 9A.0 Prompt 8B finished: answer-v5 vs v4 on the same 22 pilot test rows (Ollama) → answer-v4 stays (DECISIONS row 7); demo v5 report committed
 - [x] 9A.1 A15 weak passwords: 10k SecLists list (MIT, bundled) + added digits/symbols, email name, workspace slug, "askdesk"; signup, reset (the link survives a refusal), change password
@@ -12,7 +17,7 @@ Prompt 9A (login security, SPEC A10-A15): built and tested; human checks pending
 - [x] 9A.7 Logs: a structlog processor masks password/code/secret/device_id/token keys; tests check codes and the device id never reach the logs
 - [x] 9A.8 Fix (found by Playwright): the re-auth dialog opened under the page's own "Delete this document?" dialog (same z-index, earlier in the page), so Confirm couldn't be clicked; it now sits on a higher layer (`Dialog onTop`), unit test added
 - [x] Tests: API 1853 passed + 1 skipped (Docker, ruff clean); web 120 unit (web container); Playwright 72 passed (18 per project: phone + PC, Chromium + WebKit; 20 new for 9A)
-- [ ] HUMAN: the 🔔 list in the 9A REPORT (TOTP key in .env, authenticator app, admin 2FA setup, backup codes on paper, Devices, re-auth, weak password, reset_2fa)
+- [x] HUMAN 9A PASSED by hand (2026-12-17): TOTP key added to .env without showing it; admin 2FA set up (audit 2fa_enabled, 10 backup codes); login with a phone code; login with a backup code (audit backup_code_used); the same backup code refused the second time (401); Devices page, second-browser login, new-login email in Mailpit, "Log out all other devices" (audit sessions_revoked_others; the other browser's refresh got 401); delete of a test document asked "Confirm it's you" (403 reauth_required, then reauth + delete in the audit log); "password123" refused at change password (422). Item 8 (reset_2fa) not run on purpose (emergency only).
 - [ ] Groq confirmation for 8B (last task of 9A): **still pending**. At 03:11 UTC on 2026-12-17 gpt-oss-20b was still at its rolling daily limit: `--resume` answered 5 more rows, so answer-v4 now has 19 of 22 pilot test rows (89.5% correct, 78.9% right page; the 3 left: near_miss, unanswerable, canary); answer-v5 on gpt-oss-20b has 1 row. Next: `--resume` v4 (label 8b-test-v4-20b), then v5 (label 8b-test-v5-20b, `--rows-from pilot-answer-8b-test-v4-20b`, `--resume`)
 
 ## Prompt 8B
@@ -31,7 +36,9 @@ Prompt 8B (quality, feedback and evals, SPEC G1-G3, H1-H3; owner's update: stude
 - [x] 7.7 citation chips show the document date and "changed later by ..." / "newer version" hints
 - [x] 7.1-7.6 answer-v5 vs answer-v4, same 22 pilot test rows on local Ollama (Groq at its limit): correct 50.0 → 50.0, right page 42.1 → 57.9, but near_miss 1/1 → 0/1 (a wrong "5th convocation" date) and Hinglish answered in English → **answer-v4 stays the default** (DECISIONS row 7)
 - [ ] Groq confirmation (gpt-oss-20b, v4 then v5 on the same rows): still pending after 9A (Groq rolling limit; v4 19/22 rows, v5 1/22)
-- [ ] HUMAN: check 10 random rows of the pre-graded pilot test CSV (owner_grade column)
+- [x] HUMAN 8B PASSED by hand (2026-12-17): 9 hand-grade (owner agreed with all 10 pre-grades: 9 correct, pilot-043 partly); 11 thumbs up/down + escalation offered and sent; 12 insights matched; 13 review CSV has no model names.
+- [ ] HUMAN 8B still PENDING (Groq): 10 seed grant, 14 next semester, 15 Diwali on Groq gpt-oss-20b in the chat, and the --resume Groq confirmation. On local qwen2.5:3b + answer-v4 the chat got Diwali right, but said "sem starts 14 December 2026" (the registration date, already passed) and dropped the Scopus option for the seed grant.
+- .env: LLM_PROVIDERS=groq,ollama (owner's choice, 2026-12-17).
 - Tests: API 1691 passed + 1 skipped (Docker), web 107 unit, Playwright 56 (48 + 8 new) at phone and PC sizes in Chromium and WebKit; CI green (run 49919183921)
 
 ## Prompt 8A
@@ -165,6 +172,8 @@ Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Gro
 - Private GitHub repo created: https://github.com/shaikazaz/askdesk
 
 ## Known issues
+- Small local model (qwen2.5:3b) confuses the registration date with the class start ("sem starts 14 December 2026") and drops the Scopus option for the seed grant; Groq gets both right in the eval (pilot-201, pilot-043).
+- Fixed in 9B.1: the dev worker crashed with "Cannot allocate memory (os error 12)" inside watchfiles and stayed down for hours (no restart policy).
 - 2FA secrets are encrypted with TOTP_ENCRYPTION_KEY. Set the real key in .env BEFORE anyone sets up 2FA: secrets made with the dev key can't be read with a new key (that user gets an error at login; fix: `python -m app.reset_2fa`, then set up again). Never change the key later without resetting everyone's 2FA.
 - The dev stack uses the fixed dev 2FA key until the owner adds TOTP_ENCRYPTION_KEY (the app refuses the dev key only when ENV=production).
 - After 9A the owner's admin account has no 2FA yet: the next login goes straight to "Set up two-factor authentication" (by design).

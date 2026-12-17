@@ -47,6 +47,9 @@ services:
       additional_contexts:
         certs: ./infra/certs
     image: askdesk-api-dev
+    # Come back after a crash (9B.1: the worker once died with "Cannot allocate memory"
+    # inside watchfiles and stayed down for hours). `docker compose stop` still stops it.
+    restart: unless-stopped
     env_file: .env
     environment: &api_env
       # Inside Docker the services are reached by name, not localhost.
@@ -88,9 +91,11 @@ services:
   worker:
     build: *api_build
     image: askdesk-api-dev
+    restart: unless-stopped
     env_file: .env
     environment: *api_env
     # watchfiles restarts the worker when Python files change (polling, see WATCHFILES_FORCE_POLLING).
+    # It watches only /app/app (the last argument), not migrations, tests or data.
     command: >-
       watchfiles --filter python
       "celery -A app.worker.celery_app worker --loglevel=INFO --concurrency=1"

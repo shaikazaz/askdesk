@@ -894,3 +894,11 @@ v1 → final on Ollama: Q2 page fixed (citation moved), Q8 whole answer kept and
 **Files:** `app/core/logging.py` (`mask_sensitive`, `SENSITIVE_KEYS`); `tests/test_log_masking.py`; caplog checks in `test_two_factor.py` and `test_devices.py`.
 **Interview Q:** *Isn't a deny-list fragile?* Yes: it is a second line. The first is not logging request bodies at all; tests assert codes and device ids never appear in the captured logs.
 **Interview Q:** *Why mask the device id?* It is a long-lived bearer value for "known device"; in logs it would let someone skip the new-login alert.
+
+## P9B.1 Dev robustness: restart policy
+**Feature:** the dev `api` and `worker` services have `restart: unless-stopped`; the worker's watchfiles reloads only on `/app/app` changes.
+**Why:** the worker crashed with "Cannot allocate memory (os error 12)" inside watchfiles and stayed down for hours: ingestion and emails silently stopped.
+**How:** Docker restarts a container that exits unless someone stopped it on purpose (`docker compose stop` still works). The e2e services keep no policy (they are one-shot test runs).
+**Files:** `docker-compose.yml`; test `tests/test_compose.py` (parses the compose file; runs in CI, skipped in the dev container where the file isn't mounted).
+**Interview Q:** *Why `unless-stopped` and not `always`?* `always` would also restart a service you stopped on purpose after a Docker restart; `unless-stopped` respects the manual stop.
+**Interview Q:** *Does a restart policy fix the memory problem?* No: it limits the damage (minutes instead of hours down). The cause is the 8 GB laptop; mem_limit and one worker keep it rare.
