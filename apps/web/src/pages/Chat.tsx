@@ -563,7 +563,8 @@ export function ChatPage() {
               {!m.streaming && m.messageId && m.answerType && m.answerType !== 'error' && (
                 <FeedbackBar
                   messageId={m.messageId}
-                  canEscalate={canEscalate}
+                  // 9F: a not-found or personal-record answer already offers the button
+                  canEscalate={canEscalate && m.answerType !== 'not_found' && m.answerType !== 'personal'}
                   onEscalate={() => setEscalating({ messageId: m.messageId, question: m.asked })}
                 />
               )}

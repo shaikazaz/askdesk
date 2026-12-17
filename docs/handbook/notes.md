@@ -1183,3 +1183,4 @@ Beat now runs in the dev worker (recreated; log shows "beat: Starting..."); stal
 | look.spec | axe saw low contrast in the source dialog | measured during the 180 ms fade-in | wait for finite animations | look.spec.ts `expectAccessible()` |
 | concurrency.spec (9E) | 5 test PDFs "failed" | 11 words; pages under 12 words are skipped | 12+ words | concurrency.spec.ts |
 | trust.spec (flaky) | "The student was emailed." missing until a reload | the worker sends the email a moment later; the page read once | re-read every 3 s for 2 minutes while unconfirmed | trust.test.tsx emailPending |
+| journey 2 | a not-found answer showed two "Ask a coordinator" buttons after a thumbs-down | the not-found note and the feedback offer each added one | the feedback bar offers it only when the answer doesn't already | trust.test.tsx "a thumbs-down on a not-found answer does not add a second coordinator button (9F)" |

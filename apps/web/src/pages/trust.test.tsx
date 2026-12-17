@@ -125,6 +125,23 @@ describe('chat: ask a coordinator and Not my question', () => {
     expect(await bodies(api.calls, '/escalations')).toEqual([{ message_id: 'msg-9', note: 'Exam is next week' }])
   })
 
+  it('a thumbs-down on a not-found answer does not add a second coordinator button (9F)', async () => {
+    mockApi({
+      'GET /me': json(MEMBER),
+      'POST /ask': stream(['meta', META], ['done', done({ answer_type: 'not_found', content: 'Not found.' })]),
+      'PUT /messages/msg-9/feedback': json({ message_id: 'msg-9', rating: 'down', reason: 'wrong', comment: null, updated_at: '2026-12-17T03:00:00Z', offer_escalation: true }),
+    })
+    renderAt('/chat')
+    const user = await ask('Is the DBMS exam open book?')
+    const answer = await screen.findByRole('article', { name: 'Answer' })
+    await user.click(within(answer).getByRole('button', { name: 'Not helpful' }))
+    const why = screen.getByRole('dialog', { name: 'What was wrong with this answer?' })
+    await user.click(within(why).getByText('Wrong'))
+    await user.click(within(why).getByRole('button', { name: 'Send' }))
+    expect(await within(answer).findByText('Thanks for your feedback.')).toBeInTheDocument()
+    expect(within(answer).getAllByRole('button', { name: 'Ask a coordinator' })).toHaveLength(1)
+  })
+
   it('the header button sends a typed question; a server error is shown', async () => {
     const api = mockApi({
       'GET /me': json(MEMBER),

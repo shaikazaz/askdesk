@@ -4,6 +4,24 @@
 Only deploy (Prompt 10), reliability (Prompt 11), fixes and docs from here.
 
 ## Current
+Release candidate: Prompts 9C-9F done (2026-12-17). Next: the owner's checks (the 🔔 list), then Prompt 10 (deploy).
+
+## Release candidate (2026-12-17, after Prompt 9F)
+- Tests: API 2417 passed (local, Docker; the 21 local skips need the repo root and run in CI, where skips are refused); web 212 passed + 2 skipped (CI-only); Playwright in CI on phone 375x812 and desktop 1280x800, Chromium and WebKit, including 7 human-like journeys (`e2e/journeys.spec.ts`).
+- Acceptance: docs/ACCEPTANCE.md, 150 rows, every row names a real test (checked by script): 139 pass, 11 wait for the owner (8 deployment rows for Prompt 10, 3 real-phone checks).
+- Quality, local Ollama qwen2.5:3b (no Groq): demo set 109 rows: correct 59.6%, right page 59.1%; unanswerable 8/8 and canaries 4/4 (nothing leaked). Search alone: hit@5 100% (88 scored), MRR 0.954; pilot search hit@5 92.3%, MRR 0.784. Last Groq number (private pilot, gpt-oss-20b, answer-v4): 89.5% correct on 19 test rows.
+- Known limits: the small local model copies the prompt's worked example and often says NOT_FOUND with the right source (the number guard turns invented numbers into "not found"); the number guard can't see "attend 30" turned into "miss 30" (dev row 117, for the owner's Groq run); real-phone checks and deployment wait for Prompt 10.
+- Longevity: demo date fixed (17 Dec 2026), images pinned by digest, Dependabot weekly (no major versions), CI with browser tests weekly, a fresh-clone job, docs/MAINTENANCE.md.
+
+## Prompt 9F
+Prompt 9F (acceptance of every feature, fixes, longevity): done (2026-12-17). Decisions D59-D60 pending owner approval.
+- [x] Part 1 docs/ACCEPTANCE.md (150 rows, real test names)
+- [x] Part 2 seven journeys (recruiter, ECE student, Civil student, two staff, admin, attacker-ish) on 4 browser projects; `tests/test_demo_journeys.py` asks their questions against the real demo PDFs. Found and fixed: verified answers mid-chat (student's own words first), the fake model's rewrite, CI races (menu, answer wait, axe during fade-in), a 9E test PDF under 12 words, the escalation page's email confirmation
+- [x] Part 3 local Ollama check of all demo rows + 5 new student questions (dev rows 116-120); fixed: comparison words ("difference between OD and ML") no longer block the keyword search
+- [x] Part 4 time bombs (demo date, eval runner date), pins, Dependabot, weekly CI, fresh-clone job, every-provider-down test, MAINTENANCE.md
+- [x] Part 5 full suites, CI and security workflow (see the REPORT)
+
+## Prompt 9E
 Prompt 9E (final features, demo showcase, numbers): done (2026-12-17). Decisions D52-D58 pending owner approval.
 - [x] E1 One helpdesk for every branch: optional branch/year/level profile (two taps in the chat, Security page, guests), admin "College settings", "applies to" on documents, branch-first ranking without hiding, "Source 1 is for ECE students", a clarify question when rules differ by branch; pilot display name changed in the dev database only (slug `cse` kept); 3 demo eval rows (two profiles + no profile)
 - [x] E2 Own-record questions (English + Hinglish) get a fixed reply with the coordinator button; other people's records are refused; no LLM call
@@ -270,7 +288,7 @@ Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Gro
 - Keyword search needs every word; since Prompt 8A an OR fallback (half the words) opens the weak-search gate (SPEC D5).
 - If the browser disconnects in the middle of an answer, the question is saved but the answer is not.
 - Verified-answer matching (F3): re-checked in 8B on 13 near-miss pairs, 0 wrong; 'without' vs 'with late fee' scores 0.958 (threshold 0.965): a negation guard would make it safer (pending owner).
-- The e2e escalates through the header button, not a not-found answer (with the fake embedder a "not found" depends on hash collisions). The not-found path is covered by API and web unit tests.
+- With the fake embedder a "not found" depends on hash slots (the demo text fills 789 of 1024): journey 2 uses words in free slots and tries the next pair if an uploaded test document collides.
 - Escalation emails contain the coordinator's answer text (the student's own question and reply). Gmail SMTP will carry it in production (J3).
 - No real revised version of a pilot document is on disk, so the manual needs_review check uses "unpublish"; "replace" is covered by Playwright and API tests.
 - The weak-search threshold was re-tuned on 164 eval questions in Prompt 8A (0.45 / 0.35).
