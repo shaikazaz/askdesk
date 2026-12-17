@@ -12,7 +12,7 @@ Prompt 9B (security and privacy, SPEC I1-I4): in progress.
 - [x] 9B.7 I4 delete my data: `DELETE /me` + `DELETE /admin/users/{id}/data` (re-auth, last admin 409, email first, audit without email, staff content as "Deleted user"), web Security + Users screens (D35); scan fixes: Semgrep search.py bound parameter, accepted DS-0002 dev images + e2e DROP DATABASE (D36, SECURITY.md)
 
 ## Prompt 9A
-Prompt 9A (login security, SPEC A10-A15): built and tested; human checks pending (see the REPORT). Decisions D20-D28 pending owner approval.
+Prompt 9A (login security, SPEC A10-A15): done; human checks passed (2026-12-17). Decisions D20-D27 pending owner approval (D28 is a plain record).
 - [x] 9A.0 Prompt 8B finished: answer-v5 vs v4 on the same 22 pilot test rows (Ollama) → answer-v4 stays (DECISIONS row 7); demo v5 report committed
 - [x] 9A.1 A15 weak passwords: 10k SecLists list (MIT, bundled) + added digits/symbols, email name, workspace slug, "askdesk"; signup, reset (the link survives a refusal), change password
 - [x] 9A.2 A11-A13 device sessions (migration 0010, `sid` in the access token, instant logout), new-login email (no IP), Devices API, max 3 devices (`MAX_SESSIONS_PER_USER`), change password (other devices logged out)
@@ -197,10 +197,10 @@ Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Gro
 - Client IP comes from the direct connection. Behind the Vite proxy (dev) and Caddy (prod) every visitor looks like one IP, so per-IP limits are shared. Fix with the trusted proxy header in SPEC J1, before going live.
 - Two refreshes at the same moment from two different TABS (each has its own single-flight lock) still count as reuse and log the user out. Within one tab this is fixed (6.2). A short grace period can be added if it happens in practice.
 - `users.failed_login_count` and `users.locked_until` are unused: the lockout lives in Redis so it also covers emails with no account.
-- Guest user rows are not cleaned up yet (retention job, SPEC I4).
+- Fixed in 9B.6: guest user rows are deleted 24 hours after their demo session ended (hourly retention job).
 - Windows Smart App Control blocks SQLAlchemy's compiled files on the laptop: run API tests in Docker (`docker compose run --rm api python -m pytest`).
 - AVG HTTPS scanning: Docker builds need `infra/certs/*.crt` (see infra/certs/README.md).
-- Vitest on Windows now fails to load rolldown's native file ("Cannot find native binding"), probably Smart App Control again. Run web tests in the container: `docker compose exec web npm test` (5/5 pass there and in CI).
+- Vitest on Windows now fails to load rolldown's native file ("Cannot find native binding"), probably Smart App Control again. Run web tests in the container: `docker compose exec web npm test` (they pass there and in CI).
 - Uploads: the whole request body is received before the 20 MB check runs. Caddy must limit the body size in production (SPEC J1).
 - "unpublished" is final, as in SPEC B2. To bring it back, delete it and upload again (the same file can't be uploaded while the old row exists: duplicate check).
 - The roll-number pattern (B7) is read from `workspaces.settings.roll_number_pattern`, but there is no admin endpoint to set it yet (only SQL).
@@ -232,4 +232,4 @@ Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Gro
 - Retrieval: "next sem classes kab start honge?" misses Circular 15 (Hinglish + "next sem"); Circular 10 ranks 6th for "last teaching day of the odd semester in 2026".
 
 ## Next
-- Prompt 8. (Prompt 10: run the deferred Prompt 6 phone checks on the HTTPS domain.)
+- The owner's Groq re-check for 8B (gpt-oss-20b, --resume), then Prompt 10 (free deployment; run the deferred phone checks on the HTTPS domain; CSP report-only; production images as non-root).

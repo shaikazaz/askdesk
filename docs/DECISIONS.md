@@ -2,6 +2,36 @@
 
 Choices already made. Change one only after asking the owner.
 
+## Waiting for the owner: every "pending owner approval" decision in one place
+Approve or change each row (details in the sections below). Rows taken while the owner was away: the safest option each time.
+
+| # | Prompt | Decision in short | Owner |
+|---|--------|-------------------|-------|
+| D17 | 8B | Feedback: one vote per answer and user, thumbs-down needs a reason, 300 votes/day | ☐ approve ☐ change |
+| D18 | 8B | Insights: two median response times; knowledge gaps grouped by word overlap | ☐ approve ☐ change |
+| D19 | 8B | Weekly review: 20 random answers stored as a batch; masked CSV + admin-only key | ☐ approve ☐ change |
+| Groq | 8B | Groq free limits are a rolling 24 h window; evals stop and `--resume` later | ☐ approve ☐ change |
+| 7 | 8B | answer-v4 stays the default (answer-v5 worse on near_miss and Hinglish); Groq confirmation pending | ☐ approve ☐ change |
+| D20 | 9A | A login counts as re-auth for 5 minutes, per device | ☐ approve ☐ change |
+| D21 | 9A | Re-auth on role change, delete document, 2FA reset/off, backup codes, delete data; single publish without | ☐ approve ☐ change |
+| D22 | 9A | Common passwords also refused with digits/symbols added ("password123") | ☐ approve ☐ change |
+| D23 | 9A | 2FA failures share the password lockout; 5 code tries/minute | ☐ approve ☐ change |
+| D24 | 9A | New-login email also on the first login and when an old device is logged out | ☐ approve ☐ change |
+| D25 | 9A | Members may turn 2FA off; staff/admins can't; admins can't reset their own | ☐ approve ☐ change |
+| D26 | 9A | Command-line tools ask the code with getpass, keep a device id, log out | ☐ approve ☐ change |
+| D27 | 9A | e2e uses a throwaway TOTP secret; Playwright computes codes | ☐ approve ☐ change |
+| D29 | 9B | Web CSP: report-only in production first, enforce after a clean week | ☐ approve ☐ change |
+| D30 | 9B | `POST /csp-report`: no login, 8 KB, 20/min per IP, masked log | ☐ approve ☐ change |
+| D31 | 9B | Scan thresholds (prod packages only, Semgrep ERROR, Trivy HIGH+); 2 test keys allowlisted | ☐ approve ☐ change |
+| D32 | 9B | CI minutes: docs-only pushes skipped, E2E only on app changes, pinned actions | ☐ approve ☐ change |
+| D33 | 9B | Retention: 180 days data, 30 days ended sessions, 7 days tokens, 365 days audit, 24 h guests | ☐ approve ☐ change |
+| D34 | 9B | Celery Beat inside the single worker (no extra container) | ☐ approve ☐ change |
+| D35 | 9B | Delete my data deletes the user row; staff content stays as "Deleted user"; audit keeps the action only | ☐ approve ☐ change |
+| D36 | 9B | Accepted scan findings: dev images run as root until Prompt 10; e2e DROP DATABASE lines | ☐ approve ☐ change |
+| F3 check | 8B | (Open question) add a with/without negation guard to verified matching? | ☐ yes ☐ no |
+| H2 judge | 8B | (Open question) try a bigger local judge model (needs more RAM) | ☐ yes ☐ no |
+
+## Decisions
 | # | Decision | Why |
 |---|----------|-----|
 | D1 | Free stack only. Warn before anything could cost money. | Student project with no budget. |
@@ -59,7 +89,7 @@ Taken while the owner was asleep: the safest option each time, all **pending own
 | # | Decision | Why |
 |---|----------|-----|
 | D20 | **Pending owner approval.** A login counts as a re-auth (SPEC A14): the password (and the 2FA code) were just entered, so a new session is "fresh" for 5 minutes. Re-auth time is kept per device session (`user_sessions.reauth_at`), so confirming on the PC doesn't unlock the phone. | It is literally "password (+ code) entered in the last 5 minutes"; asking again right after login only annoys. |
-| D21 | **Pending owner approval.** A14 guards are on the endpoints that exist: role change, delete document, admin 2FA reset, new backup codes, turning 2FA off. "Publish/unpublish many at once" and "delete user data" have no endpoint yet (the web app publishes one document at a time; DELETE /me is SPEC I4, a later prompt): they get `ReauthDep` when they are built. Single publish/unpublish stay without re-auth. | Don't build endpoints the SPEC doesn't ask for yet; the guard is one parameter (`_fresh: ReauthDep`). |
+| D21 | **Pending owner approval.** (Update 9B.7: `DELETE /me` and `DELETE /admin/users/{id}/data` now exist and use `ReauthDep`.) A14 guards are on the endpoints that exist: role change, delete document, admin 2FA reset, new backup codes, turning 2FA off. "Publish/unpublish many at once" and "delete user data" have no endpoint yet (the web app publishes one document at a time; DELETE /me is SPEC I4, a later prompt): they get `ReauthDep` when they are built. Single publish/unpublish stay without re-auth. | Don't build endpoints the SPEC doesn't ask for yet; the guard is one parameter (`_fresh: ReauthDep`). |
 | D22 | **Pending owner approval.** A15 "common password" also refuses a listed password with digits or symbols added before or after ("password123", "Sunshine2025!"). The SecLists 10k list itself does not contain "password123", and only 51 of its entries have 10+ characters. Email-name rule: the whole email name (3+ characters) and its letter runs of 4+ ("ravi.kumar" → ravi.kumar, kumar). Slug rule needs 3+ characters. The e2e password changed to `playwright-only-pass-7341` (the old one contained the e2e slug). | Without the added-digits rule the 10k list stops almost nothing at our 10-character minimum; the owner's own check (#7) expects "password123" to be refused. |
 | D23 | **Pending owner approval.** 2FA failures (login step and re-auth) count toward the same lockout as wrong passwords (10 → 15 minutes, per workspace + email), and a correct password does not clear that count while the code is still missing. The 2FA step itself: 5 attempts per minute per IP + user. | Otherwise "right password, wrong code" could be repeated forever (each correct password would reset the counter). |
 | D24 | **Pending owner approval.** New-login email: also for the very first login of an account, and also when a known device's login logs out another device (A13), with a different subject. Logging in again from the same browser replaces that browser's old session (it doesn't use a second place). | Simplest consistent rule; a first-login email also proves the alert works. |

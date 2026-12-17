@@ -213,6 +213,42 @@ def test_every_endpoint_is_in_the_matrix(app):
     assert not missing, f"add these endpoints to MATRIX: {sorted(missing)}"
 
 
+def all_routes(node) -> set[tuple[str, str]]:
+    """Every (method, path) the app answers, including routers wrapped by include_router
+    (this FastAPI keeps them as nested router nodes)."""
+    from fastapi.routing import APIRoute
+
+    found: set[tuple[str, str]] = set()
+    for route in node.routes:
+        inner = getattr(route, "original_router", None)
+        if inner is not None:
+            found |= all_routes(inner)
+        elif isinstance(route, APIRoute):
+            found |= {(m, route.path) for m in route.methods if m != "HEAD"}
+    return found
+
+
+def test_no_route_is_hidden_from_the_schema(app):
+    """The matrix and the IDOR/CSRF tables (test_attacks.py) read the OpenAPI schema, so a
+    route with include_in_schema=False would escape them all (found in the 9B.8 recheck)."""
+    routes = all_routes(app)
+    assert len(routes) >= len(MATRIX)  # the walk really sees the app's routes
+    assert routes == api_endpoints(app), sorted(routes ^ api_endpoints(app))
+
+
+def test_a_hidden_route_is_caught(app):
+    from fastapi import APIRouter
+
+    probe = APIRouter()
+
+    @probe.delete("/_hidden", include_in_schema=False)
+    async def _hidden() -> None:
+        return None
+
+    app.include_router(probe)
+    assert all_routes(app) - api_endpoints(app) == {("DELETE", "/_hidden")}
+
+
 def test_matrix_has_no_stale_rows(app):
     stale = set(MATRIX) - api_endpoints(app)
     assert not stale, f"these MATRIX rows have no endpoint: {sorted(stale)}"
