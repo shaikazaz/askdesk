@@ -122,7 +122,12 @@ async def test_0010_keeps_active_logins(empty_db_engine):
 
 async def test_migrations_match_the_models(db_engine):
     def diff(sync_conn):
-        return compare_metadata(MigrationContext.configure(sync_conn), Base.metadata)
+        # 9C2 QA6: server defaults too (a default only in the model, or only in the
+        # database, was invisible before)
+        context = MigrationContext.configure(
+            sync_conn, opts={"compare_type": True, "compare_server_default": True}
+        )
+        return compare_metadata(context, Base.metadata)
 
     async with db_engine.connect() as conn:
         assert await conn.run_sync(diff) == []

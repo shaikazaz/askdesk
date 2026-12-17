@@ -28,7 +28,12 @@ def _database_url() -> str:
 
 
 def _configure(**kwargs) -> None:
-    context.configure(target_metadata=target_metadata, compare_type=True, **kwargs)
+    context.configure(
+        target_metadata=target_metadata,
+        compare_type=True,
+        compare_server_default=True,  # 9C2 QA6
+        **kwargs,
+    )
 
 
 def run_migrations_offline() -> None:
