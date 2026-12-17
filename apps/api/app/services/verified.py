@@ -105,6 +105,7 @@ class VerifiedMatch:
     answer: str
     similarity: float
     sources: list[dict] = field(default_factory=list)  # title and date of each document
+    approved_at: dt.datetime | None = None  # shown as "Verified on 17 Dec 2026" (9C C2)
 
 
 async def find_verified_answer(
@@ -161,6 +162,7 @@ async def find_verified_answer(
             answer=answer.answer,
             similarity=float(similarity),
             sources=await _source_list(session, answer.id),
+            approved_at=answer.approved_at,
         )
     return None
 

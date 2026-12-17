@@ -142,6 +142,10 @@ class Settings(BaseSettings):
     # ("DBMS exam" / "DBMS lab exam", "3 Nov" / "4 Nov") reach 0.946, near-identical
     # rewordings start at 0.982. A number check runs as well (docs/DECISIONS.md D11).
     VERIFIED_MATCH_MIN_SIMILARITY: float = Field(default=0.965, ge=0, le=1)
+    # 9C C2: publishing a document flags approved verified answers whose question is at least
+    # this close to one of its chunks (a corrigendum is a new document, not a new version).
+    # Measured on the demo eval set (DECISIONS D41).
+    VERIFIED_STALE_MIN_SIMILARITY: float = Field(default=0.55, ge=0, le=1)
     # "Ask a coordinator" per user per day (SPEC F1): staff time is the scarce resource.
     ESCALATIONS_PER_DAY: int = 10
     FEEDBACK_PER_DAY: int = 300  # SPEC G1: thumbs per user and day (changes count too)

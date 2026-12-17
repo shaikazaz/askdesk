@@ -482,7 +482,7 @@ async def confirm_personal_data(
 
 @router.post("/{document_id}/publish", response_model=DocumentOut)
 async def publish_document(
-    document_id: uuid.UUID, current: StaffDep, session: SessionDep
+    document_id: uuid.UUID, current: StaffDep, session: SessionDep, settings: SettingsDep
 ) -> DocumentOut:
     """Publish a draft (SPEC B4, B5, B7). If another version of the same document is
     published, it becomes "replaced" and its verified answers "needs_review", in the same
@@ -494,6 +494,7 @@ async def publish_document(
         actor_user_id=current.user.id,
         document_id=document_id,
         version_group_id=base.version_group_id,
+        stale_similarity=settings.VERIFIED_STALE_MIN_SIMILARITY,
     )
     await session.commit()
     await session.refresh(doc)

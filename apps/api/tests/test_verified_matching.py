@@ -227,3 +227,15 @@ def test_fixed_dates_are_not_relative(question):
     from app.services.verified import has_relative_date
 
     assert not has_relative_date(question)
+
+
+async def test_a_verified_answer_says_when_it_was_verified(app, member, db_session, ws):
+    # 9C C2: "Verified on 17 Dec 2026" under the answer
+    import datetime as dt
+
+    va = await add_verified(db_session, ws)
+    va.approved_at = dt.datetime(2026, 12, 16, 20, 0, tzinfo=dt.UTC)  # 17 Dec in Kolkata
+    await db_session.flush()
+    use_llm(app, "x")
+    _, events = await ask(member, Q)
+    assert last(events)["verified"]["verified_on"] == "2026-12-17"

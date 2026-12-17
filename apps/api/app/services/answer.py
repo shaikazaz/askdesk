@@ -26,6 +26,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
+from app.core.ratelimit import KOLKATA
 from app.core.logging import get_logger
 from app.core.security import utcnow
 from app.ingest.chunking import count_tokens
@@ -124,6 +125,7 @@ class Outcome:
     verified_answer_id: uuid.UUID | None = None
     verified_question: str | None = None
     verified_sources: list[dict] = field(default_factory=list)
+    verified_on: str | None = None  # ISO date the answer was approved (9C C2)
     error_code: str | None = None
     # Sentences removed by the grounding check (no citation / a number not in its sources).
     checks: dict | None = None
@@ -242,6 +244,7 @@ async def _finish(ctx: AskContext, outcome: Outcome) -> Event:
             "id": str(outcome.verified_answer_id),
             "question": outcome.verified_question,
             "sources": outcome.verified_sources,
+            "verified_on": outcome.verified_on,
         }
     if outcome.answer_type == "error":
         return Event("error", {**data, "code": outcome.error_code, "message": outcome.content})
@@ -278,6 +281,9 @@ async def _verified(
         verified_answer_id=match.id,
         verified_question=match.question,
         verified_sources=match.sources,
+        verified_on=(
+            match.approved_at.astimezone(KOLKATA).date().isoformat() if match.approved_at else None
+        ),
     )
     return [Event("token", {"text": match.answer}), await _finish(ctx, outcome)]
 

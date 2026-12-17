@@ -37,6 +37,7 @@ type AssistantMessage = {
   citations: Citation[]
   answerType?: AnswerType
   verifiedQuestion?: string | null
+  verifiedOn?: string | null
   verifiedSources?: VerifiedSource[]
   notMine?: boolean // "Not my question" was pressed
   verifiedOnly?: boolean
@@ -216,6 +217,7 @@ export function ChatPage() {
             citations: done.citations,
             answerType: done.answer_type,
             verifiedQuestion: done.verified?.question ?? null,
+            verifiedOn: done.verified?.verified_on ?? null,
             verifiedSources: done.verified?.sources ?? [],
             suggestions: done.suggestions ?? [],
             streaming: false,
@@ -337,7 +339,10 @@ export function ChatPage() {
             >
               <AnswerBadges message={m} />
               {m.answerType === 'verified' && m.verifiedQuestion && (
-                <p className="text-sm text-green-800">Verified answer to: &ldquo;{m.verifiedQuestion}&rdquo;</p>
+                <p className="text-sm text-green-800">
+                  Verified answer to: &ldquo;{m.verifiedQuestion}&rdquo;
+                  {m.verifiedOn && <> · Verified on {formatDate(m.verifiedOn)}</>}
+                </p>
               )}
               {m.answerType === 'error' ? (
                 <Alert>{m.text}</Alert>

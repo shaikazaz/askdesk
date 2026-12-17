@@ -226,7 +226,7 @@ describe('chat page', () => {
         done('The DBMS exam is on Monday.', {
           answer_type: 'verified',
           citations: [],
-          verified: { id: 'v1', question: 'When is the DBMS exam?' },
+          verified: { id: 'v1', question: 'When is the DBMS exam?', verified_on: '2026-12-17' },
         }),
       ]),
     })
@@ -234,6 +234,7 @@ describe('chat page', () => {
     await typeAndAsk('dbms exam date')
     expect(await screen.findByText('Verified answer')).toBeInTheDocument()
     expect(screen.getByText(/Verified answer to: .When is the DBMS exam\?./)).toBeInTheDocument()
+    expect(screen.getByText(/Verified on 17 Dec 2026/)).toBeInTheDocument() // 9C C2
     expect(screen.getByText('Today: verified answers only')).toBeInTheDocument()
   })
 

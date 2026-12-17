@@ -7,12 +7,12 @@ deadlock). If another version is published, it becomes "replaced" and its verifi
 
 import uuid
 
-from sqlalchemy import select, update
+from sqlalchemy import exists, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.core.security import utcnow
-from app.models import Document, VerifiedAnswer, VerifiedAnswerSource
+from app.models import Chunk, Document, VerifiedAnswer, VerifiedAnswerSource
 from app.services import audit
 from app.services.document_states import InvalidStatusChange, change_status
 from app.services.vocabulary import refresh_vocabulary
@@ -61,6 +61,50 @@ async def mark_linked_answers(
     return result.rowcount or 0  # type: ignore[attr-defined]
 
 
+# 9C C2: a verified answer whose question is this close (cosine, bge-m3) to a chunk of a
+# newly published document is checked again. Measured on the demo eval set (DECISIONS D41):
+# at 0.55 a question's right document reaches it 69% of the time, an unrelated one 13%.
+STALE_MIN_SIMILARITY = 0.55
+
+
+async def mark_close_answers(
+    session: AsyncSession,
+    workspace_id: uuid.UUID,
+    doc: Document,
+    *,
+    min_similarity: float = STALE_MIN_SIMILARITY,
+) -> int:
+    """9C C2: a corrigendum (a separate circular) or a new calendar never replaces the
+    verified answer's own source, so only the wording tells: approved answers whose question
+    is close to any chunk of the new document need review."""
+    close_chunk = exists(
+        select(Chunk.id).where(
+            Chunk.document_id == doc.id,
+            Chunk.workspace_id == workspace_id,
+            Chunk.embedding.is_not(None),
+            Chunk.embedding.cosine_distance(VerifiedAnswer.question_embedding)
+            <= 1 - min_similarity,
+        )
+    )
+    date = doc.doc_date.strftime("%d %b %Y") if doc.doc_date else "no date"
+    result = await session.execute(
+        update(VerifiedAnswer)
+        .where(
+            VerifiedAnswer.workspace_id == workspace_id,
+            VerifiedAnswer.status == "approved",
+            VerifiedAnswer.is_knowledge_gap.is_(False),
+            VerifiedAnswer.question_embedding.is_not(None),
+            close_chunk,
+        )
+        .values(
+            status="needs_review",
+            review_reason=f'A new document "{doc.title}" ({date}) may change this answer.',
+        )
+        .execution_options(synchronize_session=False)
+    )
+    return result.rowcount or 0  # type: ignore[attr-defined]
+
+
 async def publish(
     session: AsyncSession,
     *,
@@ -68,6 +112,7 @@ async def publish(
     actor_user_id: uuid.UUID | None,
     document_id: uuid.UUID,
     version_group_id: uuid.UUID,
+    stale_similarity: float = STALE_MIN_SIMILARITY,
 ) -> Document:
     """Publish a draft; replace the published version of the same group. Raises AppError
     (404, 409) or InvalidStatusChange (409). Does not commit."""
@@ -118,6 +163,10 @@ async def publish(
     change_status(doc, "published")
     doc.published_at = utcnow()
     doc.published_by = actor_user_id
+    await session.flush()
+    close_answers = await mark_close_answers(
+        session, workspace_id, doc, min_similarity=stale_similarity
+    )
     audit.record(
         session,
         workspace_id=workspace_id,
@@ -129,6 +178,7 @@ async def publish(
             "title": doc.title,
             "version": doc.version,
             "replaces": str(old.id) if old else None,
+            "close_verified_answers_needing_review": close_answers,
         },
     )
     await session.flush()

@@ -50,7 +50,7 @@ export type DoneData = {
   content: string
   citations: Citation[]
   // A staff-approved answer served before search (SPEC F3)
-  verified?: { id: string; question: string | null; sources?: VerifiedSource[] }
+  verified?: { id: string; question: string | null; sources?: VerifiedSource[]; verified_on?: string | null }
   suggestions?: Suggestion[]
 }
 

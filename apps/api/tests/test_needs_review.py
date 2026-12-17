@@ -219,3 +219,38 @@ async def test_knowledge_gap_list(as_user, db_session, ws, rules_v1):
     assert open_gaps[0]["id"] == gap.json()["id"]
     rows = await db_session.execute(select(VerifiedAnswer.is_knowledge_gap))
     assert sorted(rows.scalars()) == [False, True, True]
+
+
+async def test_a_separate_corrigendum_flags_close_verified_answers(
+    app, as_user, db_session, ws, rules_v1
+):
+    # 9C C2: a corrigendum is a NEW document (not a version of the answer's source), so only
+    # the wording can tell that the answer may be stale. The fake bag-of-words embedder gives
+    # lower similarities than bge-m3 (here 0.43 vs 0.10), so the test lowers the threshold.
+    app.state.settings.VERIFIED_STALE_MIN_SIMILARITY = 0.3
+    answer = await approved_answer(as_user, rules_v1)
+    unrelated = await make_document(
+        db_session, ws, title="Library rules", status="draft", doc_date=DAY
+    )
+    await add_chunk(db_session, unrelated, "Library books are lent for 14 days; the fine is Rs 2.")
+    assert (await post(await as_user("b"), f"/documents/{unrelated.id}/publish")).status_code == 200
+    detail = (await (await as_user("a")).get(f"/verified-answers/{answer['id']}")).json()
+    assert detail["status"] == "approved"  # an unrelated document changes nothing
+
+    fix = await make_document(db_session, ws, title="Circular 16", status="draft", doc_date=DAY)
+    await add_chunk(db_session, fix, "Corrigendum: hall tickets are issued 7 days before the exam.")
+    assert (await post(await as_user("b"), f"/documents/{fix.id}/publish")).status_code == 200
+    detail = (await (await as_user("a")).get(f"/verified-answers/{answer['id']}")).json()
+    assert detail["status"] == "needs_review"
+    assert 'A new document "Circular 16"' in detail["review_reason"]
+    listed = (
+        await (await as_user("a")).get("/verified-answers", params={"status": "needs_review"})
+    ).json()
+    assert [a["id"] for a in listed] == [answer["id"]]  # in the staff review queue
+
+
+async def test_the_close_answer_check_uses_the_measured_threshold(db_session, ws, rules_v1):
+    from app.services.publishing import STALE_MIN_SIMILARITY, mark_close_answers
+
+    assert STALE_MIN_SIMILARITY == 0.55
+    assert await mark_close_answers(db_session, ws.id, rules_v1, min_similarity=1.01) == 0
