@@ -183,15 +183,15 @@ Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Gro
 
 ## Known issues
 - SPEC A14: there is no "publish/unpublish many at once" endpoint, so nothing to guard (D21). SPEC K1: no automatic accessibility scan (axe); only role/label selectors and 44 px checks. Suggested: one @axe-core/playwright scan per main page (new dev dependency, owner's call).
-- The running dev worker was started before 9B.6: Celery Beat (retention schedule) starts only after `docker compose up -d worker` recreates it.
+- Done 9C.0: the dev worker was recreated; its log shows "beat: Starting..." (retention schedule runs).
 - Dev Docker images run as root (Trivy DS-0002, accepted until Prompt 10): the production images must use a non-root user.
 - Tests import PyYAML and Pillow/pypdfium2, which arrive only through other packages (uvicorn[standard], pdfplumber); add them to the dev group if one of those ever drops them.
-- No README.md at the repo root yet (portfolio: owner's call). An empty, untracked folder `demo_docs;C` sits at the repo root (a mistyped command; safe to delete by hand). An empty file `apps/api/tests/test_zz_probe.py` was committed in Prompt 5 by mistake (delete it if you agree). `evals/public/.gitkeep` is unused.
+- No README.md at the repo root yet (portfolio: owner's call). The empty folder `demo_docs;C` and the empty `apps/api/tests/test_zz_probe.py` were deleted in 9C.0. `evals/public/.gitkeep` is unused.
 - Small local model (qwen2.5:3b) confuses the registration date with the class start ("sem starts 14 December 2026") and drops the Scopus option for the seed grant; Groq gets both right in the eval (pilot-201, pilot-043).
 - Fixed in 9B.1: the dev worker crashed with "Cannot allocate memory (os error 12)" inside watchfiles and stayed down for hours (no restart policy).
 - 2FA secrets are encrypted with TOTP_ENCRYPTION_KEY. Set the real key in .env BEFORE anyone sets up 2FA: secrets made with the dev key can't be read with a new key (that user gets an error at login; fix: `python -m app.reset_2fa`, then set up again). Never change the key later without resetting everyone's 2FA.
-- The dev stack uses the fixed dev 2FA key until the owner adds TOTP_ENCRYPTION_KEY (the app refuses the dev key only when ENV=production).
-- After 9A the owner's admin account has no 2FA yet: the next login goes straight to "Set up two-factor authentication" (by design).
+- Done 2026-12-17: the owner added a real TOTP_ENCRYPTION_KEY to .env (the app refuses the dev key when ENV=production).
+- Done 2026-12-17: the owner's admin account has 2FA (9A human checks).
 - "Last active" on the Devices page moves with each token refresh (about every 15 minutes), not with every click.
 - Re-auth in the e2e test is triggered by answering the first DELETE with the server's own "reauth_required" reply (the real 5-minute expiry is covered by API tests).
 - Command-line tools save a random device id in ~/.askdesk/device_id inside the container; with `docker compose run --rm` it is lost after each run, so each run sends a new-login email (set ASKDESK_DEVICE_FILE to a mounted path to avoid it).
