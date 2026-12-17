@@ -454,6 +454,48 @@
         }
       }
     },
+    "/me/profile": {
+      "patch": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Update Profile",
+        "description": "9E E1: set the branch, year and level (two taps in the chat, or the account page).\nGuests may set one for their demo session. Values must be in the college's lists.",
+        "operationId": "update_profile_me_profile_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProfileIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/me/sessions": {
       "get": {
         "tags": [
@@ -883,6 +925,67 @@
         }
       }
     },
+    "/admin/workspace": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Get Workspace Settings",
+        "operationId": "get_workspace_settings_admin_workspace_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceSettingsOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Update Workspace Settings",
+        "description": "Change the display name (the slug in links never changes) and the profile lists.",
+        "operationId": "update_workspace_settings_admin_workspace_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceSettingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceSettingsOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/admin/audit-logs": {
       "get": {
         "tags": [
@@ -1208,7 +1311,7 @@
           "documents"
         ],
         "summary": "Upload New Version",
-        "description": "Upload a revised file as the next version of a document (SPEC B5). The published\nversion stays live until the new one is published. Title and visibility default to the\npublished version's (else the newest version's).",
+        "description": "Upload a revised file as the next version of a document (SPEC B5). The published\nversion stays live until the new one is published. Title, visibility and \"applies to\"\ndefault to the published version's (else the newest version's).",
         "operationId": "upload_new_version_documents__document_id__versions_post",
         "parameters": [
           {
@@ -3270,6 +3373,19 @@
             ],
             "title": "Doc Date",
             "description": "YYYY-MM-DD; needed to publish"
+          },
+          "applies_to": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applies To",
+            "description": "9E E1: JSON, e.g. {\"programmes\": [\"ECE\"]}"
           }
         },
         "type": "object",
@@ -3326,6 +3442,19 @@
             ],
             "title": "Doc Date",
             "description": "YYYY-MM-DD; needed to publish"
+          },
+          "applies_to": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applies To",
+            "description": "9E E1: JSON; default: the live version's"
           }
         },
         "type": "object",
@@ -3587,6 +3716,14 @@
               }
             ],
             "title": "Synthetic Test"
+          },
+          "applies_to": {
+            "additionalProperties": {
+              "items": {},
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Applies To"
           }
         },
         "type": "object",
@@ -3651,6 +3788,19 @@
               }
             ],
             "title": "Doc Date"
+          },
+          "applies_to": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applies To",
+            "description": "9E E1: {\"programmes\": [\"ECE\"], \"years\": [2], \"levels\": []}; empty = everyone"
           }
         },
         "type": "object",
@@ -4295,6 +4445,9 @@
             "title": "Two Factor Setup Required",
             "description": "Staff or admin without 2FA: only the account pages work until it is set up.",
             "default": false
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ProfileOut"
           }
         },
         "type": "object",
@@ -4369,6 +4522,134 @@
           "new_password"
         ],
         "title": "PasswordChangeIn"
+      },
+      "ProfileIn": {
+        "properties": {
+          "programme": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 30
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Programme"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 5
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          }
+        },
+        "type": "object",
+        "title": "ProfileIn",
+        "description": "Only the fields sent change; null clears one. Sending {} just records \"asked\" (Skip)."
+      },
+      "ProfileOptionsOut": {
+        "properties": {
+          "programmes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Programmes"
+          },
+          "years": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Years"
+          },
+          "levels": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "UG",
+                "PG"
+              ]
+            },
+            "type": "array",
+            "title": "Levels"
+          }
+        },
+        "type": "object",
+        "required": [
+          "programmes",
+          "years",
+          "levels"
+        ],
+        "title": "ProfileOptionsOut",
+        "description": "9E E1: the programmes, years and levels this college uses (set by an admin)."
+      },
+      "ProfileOut": {
+        "properties": {
+          "programme": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Programme"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "UG",
+                  "PG"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "asked": {
+            "type": "boolean",
+            "title": "Asked",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "ProfileOut",
+        "description": "9E E1: the student's branch, year and level (all optional); asked = the chat asked once."
       },
       "ProposeIn": {
         "properties": {
@@ -5913,6 +6194,16 @@
             ],
             "title": "Roll Number Pattern",
             "description": "The workspace's roll-number regex (SPEC B7), so the chat can warn before a question with personal information is sent (SPEC I4). Only valid patterns."
+          },
+          "profile_options": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProfileOptionsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "type": "object",
@@ -5922,6 +6213,98 @@
           "is_demo"
         ],
         "title": "WorkspaceOut"
+      },
+      "WorkspaceSettingsIn": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "programmes": {
+            "anyOf": [
+              {
+                "items": {},
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Programmes"
+          },
+          "years": {
+            "anyOf": [
+              {
+                "items": {},
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Years"
+          },
+          "levels": {
+            "anyOf": [
+              {
+                "items": {},
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Levels"
+          }
+        },
+        "type": "object",
+        "title": "WorkspaceSettingsIn"
+      },
+      "WorkspaceSettingsOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "programmes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Programmes"
+          },
+          "years": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Years"
+          },
+          "levels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Levels"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "programmes",
+          "years",
+          "levels"
+        ],
+        "title": "WorkspaceSettingsOut",
+        "description": "9E E1: the college's display name and the programme / year / level lists."
       },
       "app__api__auth__CodeIn": {
         "properties": {

@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Path, Request, Response, status
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StrictInt
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -37,7 +37,7 @@ from app.core.security import (
 )
 from app.ingest.pii import compile_roll_pattern
 from app.models import User, Workspace
-from app.services import audit, mail, twofactor
+from app.services import audit, mail, profiles, twofactor
 from app.services.accounts import (
     RESET_PASSWORD,
     VERIFY_EMAIL,
@@ -110,6 +110,14 @@ class VerifiedOut(BaseModel):
     status: Literal["verified"] = "verified"
 
 
+class ProfileOptionsOut(BaseModel):
+    """9E E1: the programmes, years and levels this college uses (set by an admin)."""
+
+    programmes: list[str]
+    years: list[int]
+    levels: list[Literal["UG", "PG"]]
+
+
 class WorkspaceOut(BaseModel):
     slug: str
     name: str
@@ -122,6 +130,7 @@ class WorkspaceOut(BaseModel):
         description="The workspace's roll-number regex (SPEC B7), so the chat can warn before "
         "a question with personal information is sent (SPEC I4). Only valid patterns.",
     )
+    profile_options: ProfileOptionsOut | None = None
 
 
 MAX_EXAMPLE_QUESTIONS = 6
@@ -137,6 +146,23 @@ def example_questions(workspace: Workspace) -> list[str]:
     return [q[:200] for q in found][:MAX_EXAMPLE_QUESTIONS]
 
 
+class ProfileOut(BaseModel):
+    """9E E1: the student's branch, year and level (all optional); asked = the chat asked once."""
+
+    programme: str | None = None
+    year: int | None = None
+    level: Literal["UG", "PG"] | None = None
+    asked: bool = False
+
+
+class ProfileIn(BaseModel):
+    """Only the fields sent change; null clears one. Sending {} just records "asked" (Skip)."""
+
+    programme: str | None = Field(default=None, max_length=30)
+    year: StrictInt | None = None
+    level: str | None = Field(default=None, max_length=5)
+
+
 class MeOut(BaseModel):
     id: uuid.UUID
     email: str
@@ -149,6 +175,7 @@ class MeOut(BaseModel):
         default=False,
         description="Staff or admin without 2FA: only the account pages work until it is set up.",
     )
+    profile: ProfileOut = Field(default_factory=ProfileOut)
 
 
 class TwoFactorRequiredOut(BaseModel):
@@ -178,11 +205,23 @@ def me_out(user: User, workspace: Workspace, guest_expires_at: dt.datetime | Non
             is_demo=workspace.is_demo,
             example_questions=example_questions(workspace),
             roll_number_pattern=roll_number_pattern(workspace),
+            profile_options=_options_out(workspace),
         ),
         guest_expires_at=guest_expires_at,
         two_factor_enabled=twofactor.is_enabled(user),
         two_factor_setup_required=twofactor.setup_required(user),
+        profile=_profile_out(user),
     )
+
+
+def _options_out(workspace: Workspace) -> ProfileOptionsOut:
+    opts = profiles.options_of(workspace.settings)
+    return ProfileOptionsOut(programmes=opts.programmes, years=opts.years, levels=opts.levels)  # type: ignore[arg-type]
+
+
+def _profile_out(user: User) -> ProfileOut:
+    p = profiles.profile_of(user.profile)
+    return ProfileOut(programme=p.programme, year=p.year, level=p.level, asked=p.asked)  # type: ignore[arg-type]
 
 
 def _guest_end(settings: Settings, user: User) -> dt.datetime | None:
@@ -627,3 +666,21 @@ async def start_guest_session(
 async def me(current: CurrentUserDep) -> MeOut:
     """The logged-in user (or guest) and their workspace."""
     return me_out(current.user, current.workspace, current.guest_expires_at)
+
+
+@router.patch("/me/profile", response_model=MeOut)
+async def update_profile(body: ProfileIn, current: CurrentUserDep, session: SessionDep) -> MeOut:
+    """9E E1: set the branch, year and level (two taps in the chat, or the account page).
+    Guests may set one for their demo session. Values must be in the college's lists."""
+    options = profiles.options_of(current.workspace.settings)
+    sent = {k: getattr(body, k) for k in body.model_fields_set}
+    try:
+        changes = profiles.check_profile(sent, options)
+    except ValueError as exc:
+        raise AppError(422, "validation_error", str(exc)) from None
+    user = await session.get(User, current.user.id, with_for_update=True, populate_existing=True)
+    if user is None:
+        raise AppError(401, "unauthorized", "Please log in.")
+    user.profile = {**(user.profile or {}), **changes, "asked": True}
+    await session.commit()
+    return me_out(user, current.workspace, current.guest_expires_at)

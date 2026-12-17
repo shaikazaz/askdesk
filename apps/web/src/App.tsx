@@ -16,6 +16,7 @@ import {
   VerifyEmailPage,
 } from './pages/auth'
 import { ChatPage } from './pages/Chat'
+import { CollegeSettingsPage } from './pages/CollegeSettings'
 import { DocumentDetailPage } from './pages/DocumentDetail'
 import { DocumentsPage } from './pages/Documents'
 import { EscalationDetailPage } from './pages/EscalationDetail'
@@ -73,6 +74,7 @@ export function AppRoutes() {
       </Route>
       <Route element={<RequireAuth allow={isAdmin} />}>
         <Route path="/admin/users" element={<AdminUsersPage />} />
+        <Route path="/admin/college" element={<CollegeSettingsPage />} />
       </Route>
       <Route path="*" element={<NotFoundPage />} />
       </Routes>

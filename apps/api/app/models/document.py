@@ -58,6 +58,9 @@ class Document(UUIDPk, WorkspaceScoped, Timestamps, Base):
     # document if the token it read when it started is still the current one.
     processing_token: Mapped[uuid.UUID | None] = mapped_column(default=uuid.uuid4)
     pii_findings: Mapped[dict[str, Any] | None]  # SPEC B7
+    # 9E E1: who the document is for: {"programmes": [...], "years": [...], "levels": [...]};
+    # empty means everyone. Search never hides a document because of it, only ranks.
+    applies_to: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
     pii_confirmed_at: Mapped[dt.datetime | None]
     pii_confirmed_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")

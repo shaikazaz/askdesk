@@ -19,6 +19,7 @@ import {
   useUpdateDoc,
   useVersions,
 } from '../documents/api'
+import { type AppliesTo, AppliesToPicker, EVERYONE, appliesLabel } from '../documents/AppliesTo'
 import { UploadDialog } from '../documents/UploadDialog'
 import { formatDay, formatWhen } from '../trust/api'
 
@@ -46,11 +47,19 @@ function DetailsForm({ doc }: { doc: DocumentOut }) {
   const [title, setTitle] = useState(doc.title)
   const [docDate, setDocDate] = useState(doc.doc_date ?? '')
   const [visibility, setVisibility] = useState(doc.visibility)
+  const initialApplies = (doc.applies_to as AppliesTo | undefined) ?? EVERYONE
+  const [appliesTo, setAppliesTo] = useState<AppliesTo>(initialApplies)
   const update = useUpdateDoc(doc.id)
-  const changes: { title?: string; doc_date?: string | null; visibility?: 'everyone' | 'staff' } = {}
+  const changes: {
+    title?: string
+    doc_date?: string | null
+    visibility?: 'everyone' | 'staff'
+    applies_to?: AppliesTo
+  } = {}
   if (editable && title.trim() && title.trim() !== doc.title) changes.title = title.trim()
   if (editable && (docDate || null) !== (doc.doc_date ?? null)) changes.doc_date = docDate || null
   if (visibility !== doc.visibility) changes.visibility = visibility
+  if (JSON.stringify(appliesTo) !== JSON.stringify(initialApplies)) changes.applies_to = appliesTo // 9E E1
   const dirty = Object.keys(changes).length > 0
   const reprocesses = doc.status === 'draft' && ('title' in changes || 'doc_date' in changes)
 
@@ -75,6 +84,7 @@ function DetailsForm({ doc }: { doc: DocumentOut }) {
         <option value="everyone">Everyone (students and staff)</option>
         <option value="staff">Staff only</option>
       </SelectField>
+      <AppliesToPicker value={appliesTo} onChange={setAppliesTo} />
       {reprocesses && <Alert kind="info">Saving a new title or date processes the draft again (about a minute).</Alert>}
       {update.isError && <Alert>{errorMessage(update.error)}</Alert>}
       {update.isSuccess && !dirty && <Alert kind="success">Saved.</Alert>}
@@ -231,6 +241,9 @@ export function DocumentDetailPage() {
           <Badge tone={STATUS_TONE[doc.status]}>{STATUS_LABEL[doc.status]}</Badge>
           <Badge>Version {doc.version}</Badge>
           {doc.visibility === 'staff' && <Badge tone="amber">Staff only</Badge>}
+          {appliesLabel(doc.applies_to as AppliesTo) !== 'Everyone' && (
+            <Badge tone="blue">For {appliesLabel(doc.applies_to as AppliesTo)}</Badge>
+          )}
         </div>
         <p className="break-anywhere mt-2 text-sm text-ink-600">
           {doc.original_filename}, {formatSize(doc.size_bytes)}

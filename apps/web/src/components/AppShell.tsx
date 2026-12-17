@@ -18,6 +18,7 @@ export const MENU: Item[] = [
   { label: 'Glossary', to: '/glossary', show: isStaff },
   { label: 'Insights', to: '/insights', show: isStaff },
   { label: 'Users', to: '/admin/users', show: isAdmin },
+  { label: 'College settings', to: '/admin/college', show: isAdmin }, // 9E E1
   { label: 'Devices', to: '/devices', show: hasAccount },
   { label: 'Security', to: '/security', show: hasAccount },
   { label: 'Privacy', to: '/privacy', show: () => true },

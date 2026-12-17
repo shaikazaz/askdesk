@@ -19,6 +19,7 @@ import { FeedbackBar } from '../chat/Feedback'
 import { type PersonalKind, personalDataKinds, rollPattern } from '../chat/personalData'
 import { OCR_NOTE, SourceViewer, formatDate, freshnessNote, placeLabel } from '../chat/SourceViewer'
 import { Alert, Badge, Button, Spinner } from '../components/ui'
+import { ProfileBar } from '../profile/Profile'
 
 export const MAX_QUESTION = 500
 export const DEFAULT_EXAMPLES = [
@@ -129,6 +130,7 @@ export function SourcesList({ citations, onOpen }: { citations: Citation[]; onOp
                   {formatDate(c.doc_date)}
                   {placeLabel(c) && `, ${placeLabel(c).replace(/^Page/, 'page')}`}
                 </span>
+                {c.applies_to && <span className="block text-sm font-medium text-seal-800">{c.applies_to}</span>}
                 {olderYear(c.academic_year) && (
                   <span className="mt-1 inline-block rounded border border-ink-500 px-1 text-sm text-ink-700">
                     From {c.academic_year}
@@ -448,6 +450,11 @@ export function ChatPage() {
           )}
         </div>
       </div>
+      {me && me.role === 'member' && (
+        <div className="px-4 pt-2">
+          <ProfileBar me={me} />
+        </div>
+      )}
       <p className="sr-only" role="status">
         {status}
       </p>

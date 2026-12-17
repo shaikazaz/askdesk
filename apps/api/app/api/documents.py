@@ -12,6 +12,7 @@ These endpoints manage documents in every status, so they don't use the permissi
 
 import asyncio
 import datetime as dt
+import json
 import uuid
 from typing import Annotated, Any, Literal
 
@@ -27,7 +28,7 @@ from app.core.errors import AppError
 from app.core.logging import get_logger
 from app.core.security import utcnow
 from app.models import Chunk, Document
-from app.services import audit, publishing
+from app.services import audit, profiles, publishing
 from app.services.demo_only import is_synthetic_test
 from app.services.document_states import change_status, new_job_token
 from app.services.files import CheckedFile, FileRejected, check_upload
@@ -72,12 +73,20 @@ class DocumentOut(BaseModel):
     # 9E E5: the text says "SYNTHETIC TEST DOCUMENT" (the owner's generated test circulars):
     # never published in production; staff see a warning in development. Detail only.
     synthetic_test: bool | None = None
+    # 9E E1: who it is for; empty lists = everyone (search ranks with it, never hides)
+    applies_to: dict[str, list] = Field(
+        default_factory=lambda: {"programmes": [], "years": [], "levels": []}
+    )
 
 
 class DocumentPatch(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=300)
     visibility: Visibility | None = None
     doc_date: dt.date | None = None
+    applies_to: dict[str, Any] | None = Field(
+        default=None,
+        description='9E E1: {"programmes": ["ECE"], "years": [2], "levels": []}; empty = everyone',
+    )
 
 
 class ChunkOut(BaseModel):
@@ -113,6 +122,7 @@ def _out(
         published_at=doc.published_at,
         chunk_count=chunk_count,
         synthetic_test=synthetic_test,
+        applies_to=profiles.applies_of(doc.applies_to).as_dict(),
     )
 
 
@@ -175,6 +185,24 @@ async def _refuse_duplicate(session: AsyncSession, current: CurrentUser, sha256:
         )
 
 
+def _applies_to(current: CurrentUser, raw: str | dict | None) -> dict | None:
+    """9E E1: checks "applies to" against the college's lists (a form sends JSON text)."""
+    if raw is None:
+        return None
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raise AppError(422, "validation_error", "applies_to: must be JSON.") from None
+    try:
+        return profiles.check_applies(
+            raw,  # type: ignore[arg-type]
+            profiles.options_of(current.workspace.settings),
+        ).as_dict()
+    except ValueError as exc:
+        raise AppError(422, "validation_error", str(exc)) from None
+
+
 def _new_document(
     current: CurrentUser,
     storage: Storage,
@@ -185,6 +213,7 @@ def _new_document(
     doc_date: dt.date | None,
     version_group_id: uuid.UUID,
     version: int,
+    applies_to: dict | None = None,
 ) -> Document:
     default_title = checked.filename.rsplit(".", 1)[0].replace("_", " ").strip()
     return Document(
@@ -198,6 +227,7 @@ def _new_document(
         mime_type=checked.mime_type,
         size_bytes=len(checked.data),
         sha256=checked.sha256,
+        applies_to=applies_to or {},
         page_count=checked.page_count,
         status="processing",
         visibility=visibility,
@@ -269,9 +299,13 @@ async def upload_document(
     title: Annotated[str | None, Form(max_length=300)] = None,
     visibility: Annotated[Visibility, Form()] = "everyone",
     doc_date: Annotated[dt.date | None, Form(description="YYYY-MM-DD; needed to publish")] = None,
+    applies_to: Annotated[
+        str | None, Form(max_length=2000, description='9E E1: JSON, e.g. {"programmes": ["ECE"]}')
+    ] = None,
 ) -> DocumentOut:
     """Upload a new document (SPEC B1). It is processed in the background, then becomes a
     draft (or failed, with a reason)."""
+    applies = _applies_to(current, applies_to)
     checked = await _read_upload(file, settings)
     await _refuse_duplicate(session, current, checked.sha256)
     doc = _new_document(
@@ -283,6 +317,7 @@ async def upload_document(
         doc_date=doc_date,
         version_group_id=uuid.uuid4(),
         version=1,
+        applies_to=applies,
     )
     return await _store_and_queue(session, storage, queue, doc, checked.data)
 
@@ -301,10 +336,14 @@ async def upload_new_version(
     title: Annotated[str | None, Form(max_length=300)] = None,
     visibility: Annotated[Visibility | None, Form()] = None,
     doc_date: Annotated[dt.date | None, Form(description="YYYY-MM-DD; needed to publish")] = None,
+    applies_to: Annotated[
+        str | None, Form(max_length=2000, description="9E E1: JSON; default: the live version's")
+    ] = None,
 ) -> DocumentOut:
     """Upload a revised file as the next version of a document (SPEC B5). The published
-    version stays live until the new one is published. Title and visibility default to the
-    published version's (else the newest version's)."""
+    version stays live until the new one is published. Title, visibility and "applies to"
+    default to the published version's (else the newest version's)."""
+    applies = _applies_to(current, applies_to)
     base = await _get_doc(session, current, document_id)
     checked = await _read_upload(file, settings)
     await _refuse_duplicate(session, current, checked.sha256)
@@ -324,6 +363,7 @@ async def upload_new_version(
         doc_date=doc_date,
         version_group_id=base.version_group_id,
         version=max(d.version for d in group) + 1,
+        applies_to=applies if applies is not None else model.applies_to,
     )
     return await _store_and_queue(session, storage, queue, doc, checked.data)
 
@@ -418,6 +458,8 @@ async def update_document(
     visibility_changed = body.visibility is not None and body.visibility != doc.visibility
     if body.visibility is not None:
         doc.visibility = body.visibility
+    if "applies_to" in fields:  # 9E E1: ranking only, any status, no reprocessing
+        doc.applies_to = _applies_to(current, body.applies_to or {}) or {}
     if visibility_changed and doc.status == "published":
         await session.flush()
         await refresh_vocabulary(session, current.workspace_id)  # SPEC D7

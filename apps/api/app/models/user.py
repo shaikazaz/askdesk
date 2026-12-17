@@ -1,5 +1,6 @@
 import datetime as dt
 import uuid
+from typing import Any
 
 from sqlalchemy import (
     BigInteger,
@@ -46,6 +47,8 @@ class User(UUIDPk, WorkspaceScoped, Timestamps, Base):
     totp_enabled_at: Mapped[dt.datetime | None]
     # The last 30-second step whose code was accepted: a code can't be used twice.
     totp_last_step: Mapped[int | None] = mapped_column(BigInteger)
+    # 9E E1: {"programme": "ECE", "year": 2, "level": "UG", "asked": true}, all optional
+    profile: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
 
 
 class RefreshToken(UUIDPk, WorkspaceScoped, CreatedAt, Base):

@@ -19,6 +19,7 @@ export type Citation = {
   changed_by?: DocRef
   newer_version?: DocRef
   academic_year?: string | null // 9C2 ST7: "AY 2025-26", from the document date
+  applies_to?: string | null // 9E E1: "For ECE, 2nd year"; null = everyone
 }
 
 export type DocRef = { title: string; doc_date: string | null }

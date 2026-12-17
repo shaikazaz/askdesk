@@ -86,6 +86,8 @@ MATRIX: dict[tuple[str, str], Row] = {
     ),
     ("POST", "/auth/guest"): Row(everyone(201)),
     ("GET", "/me"): Row(LOGGED_IN),
+    # 9E E1: your own branch/year/level; guests may set one for their demo session
+    ("PATCH", "/me/profile"): Row(LOGGED_IN, lambda w: {}),
     # SPEC A12, A15: your own devices and password. {session_id} is another device of the
     # caller's own account, so accounts may log it out.
     ("GET", "/me/sessions"): Row(ACCOUNTS),
@@ -116,6 +118,9 @@ MATRIX: dict[tuple[str, str], Row] = {
         lambda w: {"current_password": PASSWORD, "new_password": "violet tram 77 ladder"},
     ),
     ("GET", "/admin/users"): Row(ADMIN_ONLY),
+    # 9E E1: the college's display name and programme / year / level lists
+    ("GET", "/admin/workspace"): Row(ADMIN_ONLY),
+    ("PATCH", "/admin/workspace"): Row(ADMIN_ONLY, lambda w: {"name": "Matrix College"}),
     # SPEC I4: delete my data (re-auth; a login counts as one, D20). The world's admin is
     # the workspace's only admin, so deleting themselves is refused (409).
     ("DELETE", "/me"): Row({**ACCOUNTS, "member": 204, "staff": 204, "admin": 409}),

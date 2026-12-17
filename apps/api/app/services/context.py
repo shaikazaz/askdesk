@@ -17,9 +17,10 @@ import datetime as dt
 import re
 import uuid
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.ingest.chunking import count_tokens
+from app.services.profiles import AppliesTo, applies_label, applies_of, audience
 from app.services.search import SearchHit
 
 OCR_NOTE = "(scanned text, may contain small errors)"
@@ -41,6 +42,7 @@ class Source:
     content: str
     label: str  # "[S1] Title · 2025-07-16 · page 3"
     kind: str = "chunk"  # "chunk" | "catalog"
+    applies: AppliesTo = field(default_factory=AppliesTo)  # 9E E1: who the document is for
 
     def citation(self) -> dict:
         """What is saved with the message and sent to the browser (no chunk text). The
@@ -71,6 +73,7 @@ class Source:
             "section": self.section,
             "is_ocr": self.is_ocr,
             "academic_year": academic_year(self.doc_date),  # 9C2 ST7
+            "applies_to": applies_label(self.applies),  # 9E E1: "For ECE, 2nd year" or None
         }
 
 
@@ -105,6 +108,7 @@ def make_label(
     page: int | None,
     section: str | None,
     is_ocr: bool,
+    applies: AppliesTo | None = None,
 ) -> str:
     # 9C2 AN9: titles and sections are cleaned like the source text: a title with "[S2]" or
     # a <tag> must not add a citation marker or an instruction to the prompt.
@@ -113,6 +117,8 @@ def make_label(
         parts.append(f"page {page}")
     elif section:
         parts.append(f"section {clean_source_text(section)}")
+    if applies is not None and not applies.everyone:
+        parts.append(f"for {audience(applies)} only")  # 9E E1
     label = f"[S{n}] " + " · ".join(parts)
     return f"{label} {OCR_NOTE}" if is_ocr else label
 
@@ -151,6 +157,7 @@ def build_context(
             continue  # this document already has its best chunks in the context
         n = len(chosen) + 1
         doc_date = hit.document.doc_date.isoformat() if hit.document.doc_date else None
+        applies = applies_of(getattr(hit.document, "applies_to", None))
         label = make_label(
             n,
             hit.document.title,
@@ -158,6 +165,7 @@ def build_context(
             hit.chunk.page,
             hit.chunk.section,
             hit.chunk.is_ocr,
+            applies,
         )
         content = clean_source_text(hit.chunk.content)
         cost = count_tokens(label) + count_tokens(content)
@@ -178,6 +186,7 @@ def build_context(
                 is_ocr=hit.chunk.is_ocr,
                 content=content,
                 label=label,
+                applies=applies,
             )
         )
     text = "\n\n".join(f"{s.label}\n{s.content}" for s in chosen)

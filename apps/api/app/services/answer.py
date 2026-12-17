@@ -43,10 +43,11 @@ from app.providers.chain import (
     StreamStarted,
 )
 from app.providers.openai_compat import estimate_tokens
+from app.services import profiles
 from app.services.catalog import CATALOG_TITLE
 from app.services.citations import NotFoundGate, check_citations, new_valid_citations
 from app.services.clarify import clarify_message, closest_documents, is_vague
-from app.services.context import add_catalog, build_context
+from app.services.context import Source, add_catalog, build_context
 from app.services.datecheck import date_warnings
 from app.services.freshness import annotate_citations
 from app.services.grounding import day_months, ground_answer, numbers_in, question_counts
@@ -119,6 +120,8 @@ class AskContext:
     # an unexpected error could not be saved.
     workspace_id: Any = None
     conversation_id: Any = None
+    # 9E E1: the asker's branch / year / level (empty: not given)
+    profile: profiles.Profile = field(default_factory=profiles.Profile)
 
     def __post_init__(self) -> None:
         self.workspace_id = self.workspace.id
@@ -376,6 +379,51 @@ async def answer_events(ctx: AskContext) -> AsyncIterator[Event]:
             yield Event("error", {"code": "internal", "message": INTERNAL_MESSAGE})
 
 
+BRANCH_CHECK_TOP = 3  # the best sources looked at for "the rules differ by branch"
+
+
+def branch_specific(sources: list[Source]) -> list[Source]:
+    return [s for s in sources if s.applies.programmes]
+
+
+def branch_question(sources: list[Source]) -> str:
+    """9E E1: the clarify text when sources for different branches compete."""
+    names = []
+    for s in sources:
+        for p in s.applies.programmes:
+            if p not in names:
+                names.append(p)
+    return (
+        "Which branch are you in? The documents give different rules for "
+        + ", ".join(names[:-1])
+        + f" and {names[-1]}. Set your branch at the top of the chat, or ask again with it, "
+        f'for example "{names[0]} lab exam dates".'
+    )
+
+
+def _suggestion(s: Source) -> dict:
+    return {
+        "document_id": str(s.document_id),
+        "chunk_id": str(s.chunk_id),
+        "title": s.title,
+        "doc_date": s.doc_date,
+        "page": s.page,
+    }
+
+
+def audience_notes(cited: list[Source], asker: profiles.Profile) -> list[str]:
+    """ "Source 2 is for ME students, not ECE." for every cited branch-specific source."""
+    notes = []
+    for s in cited:
+        if s.applies.everyone:
+            continue
+        line = f"Source {s.n} is for {profiles.audience(s.applies)}"
+        if profiles.fit(s.applies, asker) == "other" and asker.programme:
+            line += f", not {asker.programme}"
+        notes.append(line + ".")
+    return notes
+
+
 def _meta_event(ctx: AskContext, standalone: str) -> Event:
     s = ctx.settings
     return Event(
@@ -461,9 +509,19 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         rewriter=_rewriter(ctx, scope),
     )
     result = found.result
+    # 9E E1: never hide a document because of the branch; only rank: written for the asker
+    # (or everyone) first, other branches' documents last. A branch named in the question wins.
+    options = profiles.options_of(ctx.workspace.settings)
+    asker = profiles.with_question(ctx.profile, standalone, options)
+    ranked = sorted(
+        result.candidates,
+        key=lambda h: profiles.RANK[
+            profiles.fit(profiles.applies_of(getattr(h.document, "applies_to", None)), asker)
+        ],
+    )
     catalog_tokens = count_tokens(found.catalog_text) if found.catalog_text else 0
     context = build_context(
-        result.candidates,
+        ranked,
         budget=s.CONTEXT_TOKEN_BUDGET - catalog_tokens,
         max_sources=s.SEARCH_TOP_N,
         max_per_document=s.CONTEXT_MAX_CHUNKS_PER_DOC,
@@ -472,9 +530,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         context = add_catalog(context, found.catalog_text, today.isoformat(), CATALOG_TITLE)
     chosen = {src.chunk_id for src in context.sources if src.chunk_id is not None}
     ctx.sources_tried = tried_sources(
-        [h for h in result.candidates if h.chunk.id in chosen]
-        if chosen
-        else result.hits[:TRIED_WHEN_WEAK]
+        [h for h in ranked if h.chunk.id in chosen] if chosen else result.hits[:TRIED_WHEN_WEAK]
     )
     if found.weak or not context.sources:
         log.info(
@@ -485,6 +541,20 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         yield await _finish(ctx, await _nothing_found(ctx, standalone, found))  # E3: no LLM call
         return
 
+    # 9E E1: the rules differ by branch and we don't know the asker's: ask (no LLM call)
+    if asker.programme is None:
+        branch_sources = branch_specific(context.sources[:BRANCH_CHECK_TOP])
+        if len({tuple(s.applies.programmes) for s in branch_sources}) >= 2:
+            yield await _finish(
+                ctx,
+                Outcome(
+                    "clarify",
+                    branch_question(branch_sources),
+                    suggestions=[_suggestion(s) for s in branch_sources],
+                ),
+            )
+            return
+
     # E2 + E1: prompt and streamed answer
     messages = answer_messages(
         workspace_name=ctx.workspace.name,
@@ -492,7 +562,8 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         sources_text=context.text,
         today=today,
         version=s.ANSWER_PROMPT_VERSION,
-        notes=question_notes(found, standalone),
+        notes=question_notes(found, standalone)
+        + [n for n in [profiles.profile_note(asker)] if n],  # 9E E1: who is asking
     )
     sources = context.by_number()
     allowed = set(sources)
@@ -631,6 +702,10 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         if warnings:
             log.info("answer_date_warning", count=len(warnings))
             text = text.rstrip() + "\n\n" + "\n".join(warnings)
+    # 9E E1: always say who a branch-specific rule is for (code, not the model's memory)
+    for_whom = audience_notes([sources[n] for n in final.valid], asker)
+    if for_whom:
+        text = text.rstrip() + "\n\n" + "\n".join(for_whom)
     # 7.7: "changed by a later circular" / "newer version" hints for the citation chips
     citations = await annotate_citations(
         ctx.session, ctx.viewer, text, citations, preview=ctx.preview_drafts

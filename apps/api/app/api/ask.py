@@ -26,7 +26,7 @@ from app.ingest.pii import mask_personal_data, workspace_roll_pattern
 from app.models import Conversation, Message
 from app.providers.base import Embedder, EmbeddingError
 from app.providers.chain import LLMChain
-from app.services import flags
+from app.services import flags, profiles
 from app.services.answer import AskContext, Event, answer_events
 from app.services.ask_limits import WorkspaceQuota, check_ask_limits
 from app.services.permissions import Viewer
@@ -190,6 +190,7 @@ async def ask(
         ),
         skip_verified=body.skip_verified,
         search_rewrite_chain=request.app.state.search_rewrite_chain,
+        profile=profiles.profile_of(current.user.profile),  # 9E E1
     )
 
     async def stream() -> AsyncIterator[str]:

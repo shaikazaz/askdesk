@@ -11,6 +11,7 @@ import { Link, useNavigate } from 'react-router'
 import { api, errorMessage, unwrap, type Me } from '../api/client'
 import { ME_KEY, announceSessionChange, isStaff, useMe } from '../auth/session'
 import { Alert, Badge, Button, ConfirmDialog, PageHeading, SkeletonRows, Spinner, TextField } from '../components/ui'
+import { ProfileEditor } from '../profile/Profile'
 
 const TWO_FA_KEY = ['me', '2fa'] as const
 const DEVICES_KEY = ['me', 'sessions'] as const
@@ -421,10 +422,26 @@ function DeleteMyData() {
   )
 }
 
+// 9E E1: the branch, year and level, editable here as well as in the chat
+function BranchSection() {
+  const { data: me } = useMe()
+  if (!me || !me.workspace.profile_options?.programmes.length) return null
+  return (
+    <section aria-labelledby="branch-title" className="rounded-lg border border-ink-200 bg-white p-4">
+      <h2 id="branch-title" className="mb-1 text-xl font-semibold text-ink-900">
+        Your branch
+      </h2>
+      <p className="mb-3 text-sm text-ink-600">Some circulars are only for one branch or year; AskDesk puts yours first.</p>
+      <ProfileEditor key={me.id} me={me} />
+    </section>
+  )
+}
+
 export function SecurityPage() {
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-4 py-4">
       <PageHeading>Security</PageHeading>
+      <BranchSection />
       <TwoFactorSection />
       <ChangePassword />
       <Link className="inline-flex min-h-11 items-center self-start text-seal-800 underline" to="/devices">

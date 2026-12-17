@@ -70,6 +70,7 @@ export type UploadInput = {
   docDate?: string
   visibility?: 'everyone' | 'staff'
   versionOf?: string // upload as the next version of this document (SPEC B5)
+  appliesTo?: { programmes: string[]; years: number[]; levels: string[] } // 9E E1
 }
 
 export function uploadProblem(file: File | null | undefined): string | null {
@@ -85,6 +86,7 @@ function uploadForm(input: UploadInput): FormData {
   if (input.title?.trim()) form.append('title', input.title.trim())
   if (input.docDate) form.append('doc_date', input.docDate)
   if (input.visibility) form.append('visibility', input.visibility)
+  if (input.appliesTo) form.append('applies_to', JSON.stringify(input.appliesTo))
   return form
 }
 
@@ -127,7 +129,12 @@ export function useDocAction(id: string) {
 export function useUpdateDoc(id: string) {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (body: { title?: string; doc_date?: string | null; visibility?: 'everyone' | 'staff' }) =>
+    mutationFn: (body: {
+      title?: string
+      doc_date?: string | null
+      visibility?: 'everyone' | 'staff'
+      applies_to?: { programmes: string[]; years: number[]; levels: string[] }
+    }) =>
       unwrap(api.PATCH('/documents/{document_id}', { params: { path: { document_id: id } }, body })),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: DOCS_KEY }),
   })

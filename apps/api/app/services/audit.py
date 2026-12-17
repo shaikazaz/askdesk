@@ -34,6 +34,7 @@ AUDIT_ACTIONS = (
     "glossary_delete",
     "reprocess_published",
     "reprocess_published_result",  # 9C2 DO11
+    "workspace_settings_changed",  # 9E E1: name and programme lists
     # Login security (SPEC A10-A15)
     "password_change",
     "session_revoked",

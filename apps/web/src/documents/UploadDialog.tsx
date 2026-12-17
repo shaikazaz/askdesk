@@ -4,6 +4,7 @@ import { type FormEvent, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { errorMessage } from '../api/client'
 import { Alert, Button, Dialog, SelectField, TextField } from '../components/ui'
+import { type AppliesTo, AppliesToPicker, EVERYONE } from './AppliesTo'
 import { MAX_UPLOAD_MB, uploadProblem, useUpload } from './api'
 
 const ACCEPT = '.pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document'
@@ -19,6 +20,7 @@ export function UploadDialog({
   const [title, setTitle] = useState('')
   const [docDate, setDocDate] = useState('')
   const [visibility, setVisibility] = useState<'' | 'everyone' | 'staff'>(versionOf ? '' : 'everyone')
+  const [appliesTo, setAppliesTo] = useState<AppliesTo>(EVERYONE)
   const [problem, setProblem] = useState<string | null>(null)
   const upload = useUpload()
   const navigate = useNavigate()
@@ -29,7 +31,14 @@ export function UploadDialog({
     setProblem(issue)
     if (issue || !file) return
     upload.mutate(
-      { file, title, docDate: docDate || undefined, visibility: visibility || undefined, versionOf: versionOf?.id },
+      {
+        file,
+        title,
+        docDate: docDate || undefined,
+        visibility: visibility || undefined,
+        versionOf: versionOf?.id,
+        appliesTo: versionOf ? undefined : appliesTo, // a new version keeps the old one's
+      },
       {
         onSuccess: (doc) => {
           onClose()
@@ -79,6 +88,7 @@ export function UploadDialog({
           <option value="everyone">Everyone (students and staff)</option>
           <option value="staff">Staff only</option>
         </SelectField>
+        {!versionOf && <AppliesToPicker value={appliesTo} onChange={setAppliesTo} />}
         {problem && <Alert>{problem}</Alert>}
         {upload.isError && <Alert>{errorMessage(upload.error)}</Alert>}
         <div className="mt-2 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

@@ -256,6 +256,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Profile
+         * @description 9E E1: set the branch, year and level (two taps in the chat, or the account page).
+         *     Guests may set one for their demo session. Values must be in the college's lists.
+         */
+        patch: operations["update_profile_me_profile_patch"];
+        trace?: never;
+    };
     "/me/sessions": {
         parameters: {
             query?: never;
@@ -521,6 +542,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/workspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Workspace Settings */
+        get: operations["get_workspace_settings_admin_workspace_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Workspace Settings
+         * @description Change the display name (the slug in links never changes) and the profile lists.
+         */
+        patch: operations["update_workspace_settings_admin_workspace_patch"];
+        trace?: never;
+    };
     "/admin/audit-logs": {
         parameters: {
             query?: never;
@@ -639,8 +681,8 @@ export interface paths {
         /**
          * Upload New Version
          * @description Upload a revised file as the next version of a document (SPEC B5). The published
-         *     version stays live until the new one is published. Title and visibility default to the
-         *     published version's (else the newest version's).
+         *     version stays live until the new one is published. Title, visibility and "applies to"
+         *     default to the published version's (else the newest version's).
          */
         post: operations["upload_new_version_documents__document_id__versions_post"];
         delete?: never;
@@ -1404,6 +1446,11 @@ export interface components {
              * @description YYYY-MM-DD; needed to publish
              */
             doc_date?: string | null;
+            /**
+             * Applies To
+             * @description 9E E1: JSON, e.g. {"programmes": ["ECE"]}
+             */
+            applies_to?: string | null;
         };
         /** Body_upload_new_version_documents__document_id__versions_post */
         Body_upload_new_version_documents__document_id__versions_post: {
@@ -1422,6 +1469,11 @@ export interface components {
              * @description YYYY-MM-DD; needed to publish
              */
             doc_date?: string | null;
+            /**
+             * Applies To
+             * @description 9E E1: JSON; default: the live version's
+             */
+            applies_to?: string | null;
         };
         /** ChunkOut */
         ChunkOut: {
@@ -1527,6 +1579,10 @@ export interface components {
             chunk_count?: number | null;
             /** Synthetic Test */
             synthetic_test?: boolean | null;
+            /** Applies To */
+            applies_to?: {
+                [key: string]: unknown[];
+            };
         };
         /** DocumentPatch */
         DocumentPatch: {
@@ -1536,6 +1592,13 @@ export interface components {
             visibility?: ("everyone" | "staff") | null;
             /** Doc Date */
             doc_date?: string | null;
+            /**
+             * Applies To
+             * @description 9E E1: {"programmes": ["ECE"], "years": [2], "levels": []}; empty = everyone
+             */
+            applies_to?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** EditIn */
         EditIn: {
@@ -1787,6 +1850,7 @@ export interface components {
              * @default false
              */
             two_factor_setup_required: boolean;
+            profile?: components["schemas"]["ProfileOut"];
         };
         /**
          * PageOut
@@ -1813,6 +1877,47 @@ export interface components {
             current_password: string;
             /** New Password */
             new_password: string;
+        };
+        /**
+         * ProfileIn
+         * @description Only the fields sent change; null clears one. Sending {} just records "asked" (Skip).
+         */
+        ProfileIn: {
+            /** Programme */
+            programme?: string | null;
+            /** Year */
+            year?: number | null;
+            /** Level */
+            level?: string | null;
+        };
+        /**
+         * ProfileOptionsOut
+         * @description 9E E1: the programmes, years and levels this college uses (set by an admin).
+         */
+        ProfileOptionsOut: {
+            /** Programmes */
+            programmes: string[];
+            /** Years */
+            years: number[];
+            /** Levels */
+            levels: ("UG" | "PG")[];
+        };
+        /**
+         * ProfileOut
+         * @description 9E E1: the student's branch, year and level (all optional); asked = the chat asked once.
+         */
+        ProfileOut: {
+            /** Programme */
+            programme?: string | null;
+            /** Year */
+            year?: number | null;
+            /** Level */
+            level?: ("UG" | "PG") | null;
+            /**
+             * Asked
+             * @default false
+             */
+            asked: boolean;
         };
         /** ProposeIn */
         ProposeIn: {
@@ -2373,6 +2478,32 @@ export interface components {
              * @description The workspace's roll-number regex (SPEC B7), so the chat can warn before a question with personal information is sent (SPEC I4). Only valid patterns.
              */
             roll_number_pattern?: string | null;
+            profile_options?: components["schemas"]["ProfileOptionsOut"] | null;
+        };
+        /** WorkspaceSettingsIn */
+        WorkspaceSettingsIn: {
+            /** Name */
+            name?: string | null;
+            /** Programmes */
+            programmes?: unknown[] | null;
+            /** Years */
+            years?: unknown[] | null;
+            /** Levels */
+            levels?: unknown[] | null;
+        };
+        /**
+         * WorkspaceSettingsOut
+         * @description 9E E1: the college's display name and the programme / year / level lists.
+         */
+        WorkspaceSettingsOut: {
+            /** Name */
+            name: string;
+            /** Programmes */
+            programmes: string[];
+            /** Years */
+            years: number[];
+            /** Levels */
+            levels: string[];
         };
         /** CodeIn */
         app__api__auth__CodeIn: {
@@ -2745,6 +2876,39 @@ export interface operations {
             };
         };
     };
+    update_profile_me_profile_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProfileIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_devices_me_sessions_get: {
         parameters: {
             query?: never;
@@ -3071,6 +3235,59 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_workspace_settings_admin_workspace_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceSettingsOut"];
+                };
+            };
+        };
+    };
+    update_workspace_settings_admin_workspace_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceSettingsOut"];
+                };
             };
             /** @description Validation Error */
             422: {

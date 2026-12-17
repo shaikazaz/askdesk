@@ -9,7 +9,7 @@ import uuid
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query, Response, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,7 +17,7 @@ from app.api.deps import AdminDep, ReauthDep, SessionDep, SettingsDep
 from app.core.errors import AppError
 from app.models import AuditLog, FeatureFlag, User, Workspace
 from app.models.user import ROLES
-from app.services import audit, data_deletion, flags, mail, twofactor
+from app.services import audit, data_deletion, flags, mail, profiles, twofactor
 from app.services.sessions import TWOFA_RESET, end_all_sessions
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -190,6 +190,78 @@ async def reset_two_factor(
     )
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+class WorkspaceSettingsOut(BaseModel):
+    """9E E1: the college's display name and the programme / year / level lists."""
+
+    name: str
+    programmes: list[str]
+    years: list[int]
+    levels: list[str]
+
+
+class WorkspaceSettingsIn(BaseModel):
+    name: str | None = Field(default=None, max_length=200)
+    programmes: list[Any] | None = None
+    years: list[Any] | None = None
+    levels: list[Any] | None = None
+
+
+def _settings_out(ws: Workspace) -> WorkspaceSettingsOut:
+    opts = profiles.options_of(ws.settings)
+    return WorkspaceSettingsOut(
+        name=ws.name, programmes=opts.programmes, years=opts.years, levels=opts.levels
+    )
+
+
+@router.get("/workspace", response_model=WorkspaceSettingsOut)
+async def get_workspace_settings(current: AdminDep, session: SessionDep) -> WorkspaceSettingsOut:
+    ws = await session.get(Workspace, current.workspace_id)
+    if ws is None:
+        raise AppError(404, "not_found", "Workspace not found.")
+    return _settings_out(ws)
+
+
+@router.patch("/workspace", response_model=WorkspaceSettingsOut)
+async def update_workspace_settings(
+    body: WorkspaceSettingsIn, current: AdminDep, session: SessionDep
+) -> WorkspaceSettingsOut:
+    """Change the display name (the slug in links never changes) and the profile lists."""
+    fields = body.model_fields_set
+    if "name" in fields and not (body.name or "").strip():
+        raise AppError(422, "validation_error", "name: can't be empty.")
+    try:
+        checked = profiles.check_options(
+            body.programmes if "programmes" in fields else None,
+            body.years if "years" in fields else None,
+            body.levels if "levels" in fields else None,
+        )
+    except ValueError as exc:
+        raise AppError(422, "validation_error", str(exc)) from None
+    ws = await session.get(Workspace, current.workspace_id, with_for_update=True)
+    if ws is None:
+        raise AppError(404, "not_found", "Workspace not found.")
+    old = profiles.options_of(ws.settings)
+    new = {
+        "programmes": checked.programmes if "programmes" in fields else old.programmes,
+        "years": checked.years if "years" in fields else old.years,
+        "levels": checked.levels if "levels" in fields else old.levels,
+    }
+    ws.settings = {**(ws.settings or {}), "profile_options": new}
+    if "name" in fields and body.name:
+        ws.name = body.name.strip()
+    audit.record(
+        session,
+        workspace_id=ws.id,
+        actor_user_id=current.user.id,
+        action="workspace_settings_changed",
+        target_type="workspace",
+        target_id=ws.id,
+        details={"fields": sorted(fields)},
+    )
+    await session.commit()
+    return _settings_out(ws)
 
 
 @router.get("/audit-logs", response_model=list[AuditOut])
