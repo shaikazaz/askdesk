@@ -541,3 +541,11 @@ async def test_todays_date_is_trusted_only_for_relative_date_questions(
     use_llm(app, "Today is 17 December 2026; the DBMS exam is on 12 November 2025 [S1].")
     _, events = await ask(db_client, "Is the DBMS exam today?")
     assert last(events)["answer_type"] == "answer"  # "today" was resolved by AskDesk
+
+
+async def test_an_answer_that_starts_with_the_words_not_found_is_kept(app, db_client, member):
+    # 9C C6: only the NOT_FOUND token (or a bare "Not found.") means not found
+    use_llm(app, "Not found in the lab rules, but the DBMS exam is on 12 November 2025 [S1].")
+    _, events = await ask(db_client, "When is the DBMS exam?")
+    assert last(events)["answer_type"] == "answer"
+    assert "12 November 2025" in last(events)["content"]

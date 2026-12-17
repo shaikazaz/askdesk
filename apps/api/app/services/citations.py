@@ -72,8 +72,35 @@ def _head(text: str) -> str:
     return _SEPARATORS.sub("_", text.lstrip(_LEADING_JUNK).upper())
 
 
+_TOKEN = re.compile(r"^[\s*_\"'`>#]*NOT_FOUND", re.IGNORECASE)  # the model's own token
+_PHRASE = re.compile(r"^[\s*_\"'`>#]*NOT[\s_-]+FOUND", re.IGNORECASE)
+
+
+def _decide(text: str) -> bool | None:
+    """True = a NOT_FOUND reply, False = an answer, None = can't tell yet (stream).
+
+    9C C6: the token NOT_FOUND counts unless a letter follows it directly ("NOT_FOUNDATION").
+    The words "not found" count only when nothing but punctuation follows them, or a
+    non-letter comes next: "Not found in the 2026 list, but the 2027 list says ... [S1]" is
+    an answer whose cited sentences are kept."""
+    for pattern, words in ((_TOKEN, False), (_PHRASE, True)):
+        match = pattern.match(text)
+        if match is None:
+            continue
+        rest = text[match.end() :]
+        if words:
+            rest = rest.lstrip()
+            if rest and rest[0] in "*_\"'`":
+                rest = rest.lstrip("*_\"'`").lstrip()
+        if not rest:
+            return None  # the next character decides
+        return not rest[0].isalpha()
+    return False
+
+
 def looks_not_found(text: str) -> bool:
-    return _head(text).startswith(NOT_FOUND)
+    decided = _decide(text)
+    return decided is None or decided  # at the end, a bare "NOT_FOUND" is not found
 
 
 class NotFoundGate:
@@ -89,19 +116,27 @@ class NotFoundGate:
             return "" if self.not_found else piece
         self._held += piece
         head = _head(self._held)
-        if head.startswith(NOT_FOUND):
-            self.decided, self.not_found = True, True
-            return ""
         if head == "" or NOT_FOUND.startswith(head):
             return ""  # could still become NOT_FOUND: hold it
+        if head.startswith(NOT_FOUND):
+            decided = _decide(self._held)
+            if decided is None:
+                return ""  # "NOT_FOUND" so far: the next character decides
+            self.decided, self.not_found = True, decided
+            if decided:
+                return ""
         self.decided = True
         released, self._held = self._held, ""
         return released
 
     def finish(self) -> str:
-        """End of stream: release anything still held (it was not NOT_FOUND)."""
+        """End of stream: release anything still held (unless it is exactly NOT_FOUND)."""
         if self.decided:
             return ""
         self.decided = True
+        if looks_not_found(self._held):
+            self.not_found = True
+            self._held = ""
+            return ""
         released, self._held = self._held, ""
         return released

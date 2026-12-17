@@ -124,3 +124,21 @@ def test_new_citations_while_streaming():
     assert found == [2, 1]
     seen.update(found)
     assert new_valid_citations("A [S2]. B [S9][S1]. C [S1][S3]", ALLOWED, seen) == [3]
+
+
+@pytest.mark.parametrize(
+    ("pieces", "not_found"),
+    [
+        (["Not found in the 2026 list, but the 2027 list says 29 October [S1]."], False),
+        (["Not ", "found", " in the", " circular; it says [S1]."], False),
+        (["NOT_FOUNDATION day is 5 May [S1]."], False),
+        (["Not found."], True),
+        (["NOT_FOUND"], True),
+        (["**Not found**"], True),
+    ],
+)
+def test_not_found_only_as_the_token_or_the_whole_reply(pieces, not_found):
+    # 9C C6: "Not found in ..." followed by cited sentences is an answer
+    shown, found = run_gate(pieces)
+    assert found is not_found
+    assert (shown == "") is not_found
