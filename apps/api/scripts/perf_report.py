@@ -63,7 +63,8 @@ async def report(session: AsyncSession, *, workspace_slug: str, since: dt.date) 
     lines += [
         "## Answer time (ms)",
         "",
-        "| provider | model | answer type | answers | p50 | p95 | first text p50 | first text p95 |",
+        "| provider | model | answer type | answers | p50 | p95 | first text p50 "
+        "| first text p95 |",
         "|---|---|---|---|---|---|---|---|",
     ]
     for provider, model, kind, n, p50, p95, f50, f95 in rows:
