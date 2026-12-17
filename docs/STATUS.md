@@ -13,7 +13,7 @@ Prompt 9A (login security, SPEC A10-A15): built and tested; human checks pending
 - [x] 9A.8 Fix (found by Playwright): the re-auth dialog opened under the page's own "Delete this document?" dialog (same z-index, earlier in the page), so Confirm couldn't be clicked; it now sits on a higher layer (`Dialog onTop`), unit test added
 - [x] Tests: API 1853 passed + 1 skipped (Docker, ruff clean); web 120 unit (web container); Playwright 72 passed (18 per project: phone + PC, Chromium + WebKit; 20 new for 9A)
 - [ ] HUMAN: the 🔔 list in the 9A REPORT (TOTP key in .env, authenticator app, admin 2FA setup, backup codes on paper, Devices, re-auth, weak password, reset_2fa)
-- [ ] Groq confirmation for 8B (last task of 9A): see below
+- [ ] Groq confirmation for 8B (last task of 9A): **still pending**. At 03:11 UTC on 2026-12-17 gpt-oss-20b was still at its rolling daily limit: `--resume` answered 5 more rows, so answer-v4 now has 19 of 22 pilot test rows (89.5% correct, 78.9% right page; the 3 left: near_miss, unanswerable, canary); answer-v5 on gpt-oss-20b has 1 row. Next: `--resume` v4 (label 8b-test-v4-20b), then v5 (label 8b-test-v5-20b, `--rows-from pilot-answer-8b-test-v4-20b`, `--resume`)
 
 ## Prompt 8B
 Prompt 8B (quality, feedback and evals, SPEC G1-G3, H1-H3; owner's update: student-first answers, Part 7): done (2026-12-17). Groq confirmation pending: last task of 9A.
@@ -30,7 +30,7 @@ Prompt 8B (quality, feedback and evals, SPEC G1-G3, H1-H3; owner's update: stude
 - [x] H3 offline evals in CI: canary + injection rows through /ask with a leaky fake LLM (0 leaks)
 - [x] 7.7 citation chips show the document date and "changed later by ..." / "newer version" hints
 - [x] 7.1-7.6 answer-v5 vs answer-v4, same 22 pilot test rows on local Ollama (Groq at its limit): correct 50.0 → 50.0, right page 42.1 → 57.9, but near_miss 1/1 → 0/1 (a wrong "5th convocation" date) and Hinglish answered in English → **answer-v4 stays the default** (DECISIONS row 7)
-- [ ] Groq confirmation (gpt-oss-20b, v4 then v5 on the same rows): pending, last task of 9A
+- [ ] Groq confirmation (gpt-oss-20b, v4 then v5 on the same rows): still pending after 9A (Groq rolling limit; v4 19/22 rows, v5 1/22)
 - [ ] HUMAN: check 10 random rows of the pre-graded pilot test CSV (owner_grade column)
 - Tests: API 1691 passed + 1 skipped (Docker), web 107 unit, Playwright 56 (48 + 8 new) at phone and PC sizes in Chromium and WebKit; CI green (run 49919183921)
 
