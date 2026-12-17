@@ -43,7 +43,11 @@ async def _with_session(work):
         await engine.dispose()
 
 
-async def run_ingest(document_id: uuid.UUID) -> str:
+async def run_read_token(document_id: uuid.UUID) -> uuid.UUID | None:
+    return await _with_session(lambda session: ingest.read_job_token(session, document_id))
+
+
+async def run_ingest(document_id: uuid.UUID, job_token: uuid.UUID | None) -> str:
     settings = get_settings()
     return await _with_session(
         lambda session: ingest.ingest_document(
@@ -52,12 +56,17 @@ async def run_ingest(document_id: uuid.UUID) -> str:
             storage=DiskStorage(settings.STORAGE_DIR),
             embedder=get_embedder(settings),
             settings=settings,
+            token=job_token,
         )
     )
 
 
-async def run_mark_failed(document_id: uuid.UUID, reason: str) -> bool:
-    return await _with_session(lambda session: ingest.mark_failed(session, document_id, reason))
+async def run_mark_failed(
+    document_id: uuid.UUID, reason: str, job_token: uuid.UUID | None = None
+) -> bool:
+    return await _with_session(
+        lambda session: ingest.mark_failed(session, document_id, reason, token=job_token)
+    )
 
 
 MAX_DELIVERIES = 2  # starts of the same attempt (the first + one re-queue after a crash)
@@ -91,26 +100,31 @@ def too_many_deliveries(task_id: str, attempt: int) -> bool:
 )
 def ingest_document_task(self, document_id: str) -> str:
     doc_id = uuid.UUID(document_id)
+    # 9C2 DO9: this job's token; every failure below fails the document only if no newer
+    # (re)process has taken it over meanwhile.
+    token = asyncio.run(run_read_token(doc_id))
     if too_many_deliveries(self.request.id or document_id, self.request.retries):
         # 9C Q7: acks_late re-queues a job whose worker died; a file that kills the worker
         # (out of memory) would loop forever. The third start of the same attempt gives up.
         log.error("ingest_crashed_the_worker_twice", document_id=document_id)
-        asyncio.run(run_mark_failed(doc_id, ingest.CRASHED_REASON))
+        asyncio.run(run_mark_failed(doc_id, ingest.CRASHED_REASON, token))
         return "failed"
     try:
-        return asyncio.run(run_ingest(doc_id))
+        return asyncio.run(run_ingest(doc_id, token))
     except SoftTimeLimitExceeded:
-        asyncio.run(run_mark_failed(doc_id, ingest.TIMEOUT_REASON))
+        asyncio.run(run_mark_failed(doc_id, ingest.TIMEOUT_REASON, token))
         return "failed"
     except ingest.TransientIngestError as exc:
         if self.request.retries >= self.max_retries:
-            asyncio.run(run_mark_failed(doc_id, ingest.unavailable_reason(self.max_retries + 1)))
+            asyncio.run(
+                run_mark_failed(doc_id, ingest.unavailable_reason(self.max_retries + 1), token)
+            )
             return "failed"
         log.warning("ingest_retry", document_id=document_id, attempt=self.request.retries + 1)
         raise self.retry(exc=exc, countdown=backoff_seconds(self.request.retries)) from exc
     except Exception:
         log.exception("ingest_crashed", document_id=document_id)
-        asyncio.run(run_mark_failed(doc_id, ingest.INTERNAL_REASON))
+        asyncio.run(run_mark_failed(doc_id, ingest.INTERNAL_REASON, token))
         return "failed"
 
 

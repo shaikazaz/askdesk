@@ -31,7 +31,11 @@ services:
 
   redis:
     image: redis:7-alpine
-    command: ["redis-server", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction", "--save", ""]
+    # 9C2 QA8: append-only file (fsync every second) so queued jobs, lockouts and daily caps
+    # survive a Redis restart; no RDB snapshots. Still 64 MB, never evicting keys.
+    command: ["redis-server", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction", "--save", "", "--appendonly", "yes", "--appendfsync", "everysec"]
+    volumes:
+      - redisdata:/data
     ports:
       - "127.0.0.1:6379:6379"
     healthcheck:
@@ -203,6 +207,7 @@ services:
       EMAIL_PER_ADDRESS_MINUTES: "0"
       EMAIL_DAILY_CAP: "100000"
       LOGIN_IP_LIMIT_PER_MINUTE: "1000"
+      TWOFA_LIMIT_PER_MINUTE: "100"  # 9C2 QA5: many staff logins a minute from one IP
       # Throwaway password for the seeded e2e accounts (test data only, not a secret).
       E2E_PASSWORD: playwright-only-pass-7341
       # Throwaway 2FA secret of the seeded e2e staff and admin (test data only, not a
@@ -299,5 +304,6 @@ services:
 
 volumes:
   pgdata:
+  redisdata:
   uploads:
   e2e-uploads:

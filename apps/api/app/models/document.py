@@ -54,6 +54,9 @@ class Document(UUIDPk, WorkspaceScoped, Timestamps, Base):
     visibility: Mapped[str] = mapped_column(String(10), server_default=text("'everyone'"))
     doc_date: Mapped[dt.date | None]
     failure_reason: Mapped[str | None] = mapped_column(Text)
+    # 9C2 DO9: renewed every time the document is (re)processed; a job only writes the
+    # document if the token it read when it started is still the current one.
+    processing_token: Mapped[uuid.UUID | None] = mapped_column(default=uuid.uuid4)
     pii_findings: Mapped[dict[str, Any] | None]  # SPEC B7
     pii_confirmed_at: Mapped[dt.datetime | None]
     pii_confirmed_by: Mapped[uuid.UUID | None] = mapped_column(

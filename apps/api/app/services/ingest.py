@@ -28,7 +28,7 @@ from app.ingest.pii import compile_roll_pattern, find_personal_data
 from app.models import Chunk, Document, Workspace
 from app.providers.base import Embedder, EmbeddingError, EmbeddingUnavailable
 from app.services import audit
-from app.services.document_states import change_status
+from app.services.document_states import change_status, new_job_token
 from app.services.storage import Storage, StorageError
 from app.services.vocabulary import refresh_vocabulary
 
@@ -99,8 +99,27 @@ def prepare(
     )
 
 
+class _Any:
+    """No token check (the sweep, the queue-down path, tests that call mark_failed directly)."""
+
+
+ANY_JOB = _Any()
+
+
+async def read_job_token(session: AsyncSession, document_id: uuid.UUID) -> uuid.UUID | None:
+    """9C2 DO9: the token of the newest (re)process, read when a job starts."""
+    token = await session.scalar(
+        select(Document.processing_token).where(Document.id == document_id)
+    )
+    await session.commit()
+    return token
+
+
 async def _lock_processing(
-    session: AsyncSession, document_id: uuid.UUID, storage_key: str | None = None
+    session: AsyncSession,
+    document_id: uuid.UUID,
+    storage_key: str | None = None,
+    token: uuid.UUID | _Any | None = ANY_JOB,
 ) -> Document | None:
     doc = (
         await session.execute(
@@ -114,12 +133,21 @@ async def _lock_processing(
         return None
     if storage_key is not None and doc.storage_key != storage_key:
         return None
+    if not isinstance(token, _Any) and doc.processing_token != token:
+        return None  # a newer (re)process owns the document now (9C2 DO9)
     return doc
 
 
-async def mark_failed(session: AsyncSession, document_id: uuid.UUID, reason: str) -> bool:
-    """processing -> failed with a reason staff can read. False if there was nothing to do."""
-    doc = await _lock_processing(session, document_id)
+async def mark_failed(
+    session: AsyncSession,
+    document_id: uuid.UUID,
+    reason: str,
+    *,
+    token: uuid.UUID | _Any | None = ANY_JOB,
+) -> bool:
+    """processing -> failed with a reason staff can read. False if there was nothing to do,
+    or if a newer job owns the document (`token` is the failing job's token)."""
+    doc = await _lock_processing(session, document_id, token=token)
     if doc is None:
         await session.commit()
         return False
@@ -139,12 +167,20 @@ async def ingest_document(
     embedder: Embedder,
     settings: Settings,
     ocr: OcrEngine | object | None = DEFAULT_OCR,
+    token: uuid.UUID | _Any | None = ANY_JOB,
 ) -> str:
     """Returns "draft", "failed" or "skipped". Raises TransientIngestError to ask for a retry.
-    ocr: the OCR engine (default: Tesseract from settings; None turns OCR off)."""
+    ocr: the OCR engine (default: Tesseract from settings; None turns OCR off).
+    token: the job token the task read when it started (default: read it now)."""
     doc = await session.get(Document, document_id, populate_existing=True)
     if doc is None or doc.status != "processing":
         log.info("ingest_skipped", document_id=str(document_id))
+        return "skipped"
+    if isinstance(token, _Any):
+        token = doc.processing_token
+    if doc.processing_token != token:
+        await session.commit()
+        log.info("ingest_skipped_newer_job", document_id=str(document_id))
         return "skipped"
     workspace = await session.get(Workspace, doc.workspace_id)
     key, mime, title, doc_date = doc.storage_key, doc.mime_type, doc.title, doc.doc_date
@@ -154,7 +190,7 @@ async def ingest_document(
     try:
         data = storage.read(key)
     except StorageError:
-        await mark_failed(session, document_id, FILE_MISSING_REASON)
+        await mark_failed(session, document_id, FILE_MISSING_REASON, token=token)
         return "failed"
     try:
         prepared = prepare(
@@ -167,7 +203,7 @@ async def ingest_document(
             ocr=make_ocr(settings) if ocr is DEFAULT_OCR else ocr,  # type: ignore[arg-type]
         )
     except ParseError as exc:
-        await mark_failed(session, document_id, str(exc))
+        await mark_failed(session, document_id, str(exc), token=token)
         return "failed"
     del data
 
@@ -176,10 +212,10 @@ async def ingest_document(
     except EmbeddingUnavailable as exc:
         raise TransientIngestError(str(exc)) from exc
     except EmbeddingError as exc:
-        await mark_failed(session, document_id, f"Embedding failed: {exc}")
+        await mark_failed(session, document_id, f"Embedding failed: {exc}", token=token)
         return "failed"
 
-    doc = await _lock_processing(session, document_id, key)
+    doc = await _lock_processing(session, document_id, key, token)
     if doc is None:  # deleted, or handled by another run while we worked
         await session.commit()
         return "skipped"
@@ -259,6 +295,7 @@ async def sweep_stuck(session: AsyncSession, queue, redis, now: dt.datetime) -> 
     for doc in stuck:
         if await redis.set(f"ingest:swept:{doc.id}", "1", ex=86400, nx=True):
             doc.updated_at = now  # the next sweep waits another 30 minutes
+            new_job_token(doc)  # DO9: a lost job that is still alive can't write it any more
             await session.commit()
             await queue.enqueue(doc.id)
             counts["requeued"] += 1
@@ -322,6 +359,7 @@ async def reingest_published(
         return "skipped"
     workspace = await session.get(Workspace, doc.workspace_id)
     key, mime, title, doc_date = doc.storage_key, doc.mime_type, doc.title, doc.doc_date
+    token = doc.processing_token  # DO9: only the newest reprocess request may swap
     confirmed_pii = doc.pii_findings if doc.pii_confirmed_at is not None else None
     roll_pattern = (workspace.settings if workspace else {}).get("roll_number_pattern")
     await session.commit()  # no transaction is open during the slow work
@@ -362,8 +400,13 @@ async def reingest_published(
             .execution_options(populate_existing=True)
         )
     ).scalar_one_or_none()
-    if doc is None or doc.status != "published" or doc.storage_key != key:
-        await session.commit()  # unpublished, replaced or deleted while we worked
+    if (
+        doc is None
+        or doc.status != "published"
+        or doc.storage_key != key
+        or doc.processing_token != token
+    ):
+        await session.commit()  # unpublished, replaced, deleted or asked again meanwhile
         return "skipped"
     old = await session.scalar(
         select(func.count()).select_from(Chunk).where(Chunk.document_id == doc.id)

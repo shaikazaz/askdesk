@@ -59,3 +59,24 @@ def test_the_dev_worker_waits_for_a_migrated_api() -> None:
     services = _services()
     assert services["worker"]["depends_on"]["api"]["condition"] == "service_healthy"
     assert "/health" in " ".join(services["api"]["healthcheck"]["test"])
+
+
+def test_redis_keeps_its_data_across_a_restart() -> None:
+    """9C2 QA8: queued ingest jobs, lockouts and the daily caps live in Redis; without
+    persistence a Redis restart dropped them. AOF (fsync every second) on a named volume,
+    still capped at 64 MB and never evicting keys."""
+    redis = _services()["redis"]
+    command = redis["command"]
+    assert command[command.index("--appendonly") + 1] == "yes"
+    assert command[command.index("--appendfsync") + 1] == "everysec"
+    assert command[command.index("--maxmemory") + 1] == "64mb"
+    assert command[command.index("--maxmemory-policy") + 1] == "noeviction"
+    assert "redisdata:/data" in redis["volumes"]
+    assert "redisdata" in yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["volumes"]
+
+
+def test_e2e_stack_raises_the_2fa_code_limit() -> None:
+    """9C2 QA5: the e2e helpers log staff in many times a minute from one IP; with the
+    production limit (5 codes a minute) a 429 looked like a reused code and tests flaked."""
+    env = _services()["api-e2e"]["environment"]
+    assert int(env["TWOFA_LIMIT_PER_MINUTE"]) >= 100

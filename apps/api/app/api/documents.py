@@ -28,7 +28,7 @@ from app.core.logging import get_logger
 from app.core.security import utcnow
 from app.models import Chunk, Document
 from app.services import audit, publishing
-from app.services.document_states import change_status
+from app.services.document_states import change_status, new_job_token
 from app.services.files import CheckedFile, FileRejected, check_upload
 from app.services.ingest_queue import IngestQueue, get_ingest_queue
 from app.services.storage import Storage, get_storage
@@ -456,6 +456,7 @@ async def reprocess_published_document(
     doc = await _get_doc(session, current, document_id, lock=True)
     if doc.status != "published":
         raise AppError(409, "not_published", "Only published documents are reprocessed in place.")
+    new_job_token(doc)  # 9C2 DO9: an earlier reprocess still running won't swap its chunks
     audit.record(
         session,
         workspace_id=current.workspace_id,

@@ -13,6 +13,7 @@ from app.models import Chunk, Document
 from app.providers.base import EmbeddingError, EmbeddingUnavailable
 from app.providers.fakes import FakeEmbedder
 from app.services import ingest as ingest_service
+from app.services.document_states import change_status
 from app.services.ingest import TransientIngestError, mark_failed
 from app.tasks import ingest as ingest_task
 from tests.auth_helpers import log_in, make_active_user
@@ -268,25 +269,30 @@ async def test_hnsw_and_gin_indexes_exist(db_session):
 # --- the Celery task -----------------------------------------------------------------------
 
 
+async def _no_token(document_id):
+    return None
+
+
 @pytest.fixture
 def task_calls(monkeypatch):
     """Replace the task's database work with recorders (the wrapper logic is what's tested)."""
     calls = {"ingest": 0, "failed": []}
     outcomes: list = []
 
-    async def fake_run(document_id):
+    async def fake_run(document_id, job_token=None):
         calls["ingest"] += 1
         result = outcomes.pop(0) if outcomes else "draft"
         if isinstance(result, BaseException):
             raise result
         return result
 
-    async def fake_fail(document_id, reason):
+    async def fake_fail(document_id, reason, job_token=None):
         calls["failed"].append(reason)
         return True
 
     monkeypatch.setattr(ingest_task, "run_ingest", fake_run)
     monkeypatch.setattr(ingest_task, "run_mark_failed", fake_fail)
+    monkeypatch.setattr(ingest_task, "run_read_token", _no_token)
     monkeypatch.setattr(ingest_task, "backoff_seconds", lambda retries: 0)
     calls["outcomes"] = outcomes
     return calls
@@ -489,3 +495,92 @@ def test_the_sweep_runs_every_15_minutes():
     from app.worker import celery_app
 
     assert celery_app.conf.beat_schedule["stuck-documents"]["task"] == "documents.sweep_stuck"
+
+
+# --- 9C2 DO9: a job only writes if it is still the newest job for the document -------------
+
+
+async def test_an_older_job_does_not_overwrite_a_newer_run(
+    staff_client, db_session, storage, settings
+):
+    """A staff member changes the title and re-runs while an older job is still embedding.
+    The older job (same file, same storage key) must not write its chunks with the old title
+    or mark the document ready: only the newest job may finish it."""
+    doc_id = await uploaded(staff_client, title="Old title", doc_date="2025-07-01")
+
+    class RerunDuringEmbedding(FakeEmbedder):
+        async def embed(self, texts):
+            doc = await db_session.get(Document, uuid.UUID(doc_id), populate_existing=True)
+            doc.status = "draft"  # the run before finished ...
+            await db_session.commit()
+            doc.title = "New title"  # ... then staff renamed it and pressed "Reprocess"
+            change_status(doc, "processing")
+            await db_session.commit()
+            return await super().embed(texts)
+
+    assert await ingest(db_session, storage, settings, doc_id, RerunDuringEmbedding()) == "skipped"
+    doc = await get_doc(db_session, doc_id)
+    assert doc.status == "processing"  # left for the newer job
+    assert await chunks_of(db_session, doc_id) == []
+    # the newer job then finishes it with the new title
+    assert await ingest(db_session, storage, settings, doc_id) == "draft"
+    assert all(c.embed_text.startswith("New title") for c in await chunks_of(db_session, doc_id))
+
+
+async def test_an_older_job_cannot_fail_a_newer_run(db_session, ws):
+    doc = await make_document(db_session, ws)
+    old_token = doc.processing_token
+    doc.status = "draft"
+    change_status(doc, "processing")  # a re-run: new token
+    await db_session.commit()
+    assert doc.processing_token != old_token
+    assert await mark_failed(db_session, doc.id, "old job crashed", token=old_token) is False
+    assert (await get_doc(db_session, doc.id)).status == "processing"
+    assert await mark_failed(db_session, doc.id, "boom", token=doc.processing_token) is True
+
+
+def test_the_task_reads_the_job_token_before_it_starts(monkeypatch):
+    """The Celery task's crash/timeout paths fail the document only for the job that
+    crashed: the token is read when the job starts and handed to every step."""
+    token = uuid.uuid4()
+    seen = {}
+
+    async def read_token(doc_id):
+        return token
+
+    async def boom(doc_id, job_token):
+        seen["ingest"] = job_token
+        raise SoftTimeLimitExceeded()
+
+    async def fake_mark_failed(doc_id, reason, job_token=None):
+        seen["failed"] = job_token
+        return True
+
+    monkeypatch.setattr(ingest_task, "run_read_token", read_token)
+    monkeypatch.setattr(ingest_task, "run_ingest", boom)
+    monkeypatch.setattr(ingest_task, "run_mark_failed", fake_mark_failed)
+    monkeypatch.setattr(ingest_task, "too_many_deliveries", lambda *a: False)
+    assert ingest_task.ingest_document_task.apply(args=(DOC_ID,)).get() == "failed"
+    assert seen == {"ingest": token, "failed": token}
+
+
+async def test_read_job_token(db_session, ws):
+    doc = await make_document(db_session, ws)
+    assert await ingest_service.read_job_token(db_session, doc.id) == doc.processing_token
+    assert await ingest_service.read_job_token(db_session, uuid.uuid4()) is None
+
+
+async def test_a_sweep_requeue_takes_the_job_away_from_the_lost_job(db_session, ws, redis):
+    """QA8 + DO9: when the sweep queues a stuck document again, a slow old job that is
+    still alive somewhere can no longer write it."""
+    from app.core.security import utcnow
+    from app.services.ingest_queue import RecordingIngestQueue
+
+    doc = await make_document(db_session, ws)
+    old = doc.processing_token
+    doc.updated_at = utcnow() - dt.timedelta(hours=1)
+    await db_session.flush()
+    counts = await ingest_service.sweep_stuck(db_session, RecordingIngestQueue(), redis, utcnow())
+    assert counts["requeued"] == 1
+    assert (await get_doc(db_session, doc.id)).processing_token not in (None, old)
+    assert await mark_failed(db_session, doc.id, "old job", token=old) is False

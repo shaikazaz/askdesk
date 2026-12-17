@@ -402,3 +402,40 @@ async def test_a_row_chunk_is_answered_with_the_chunk_around_it(db_session, ws):
         candidates=[hit(parent, doc)],
     )  # fmt: skip
     assert await rows_to_parents(db_session, viewer, plain, depth=10, top_n=8) is plain
+
+
+async def test_only_the_newest_reprocess_request_swaps(
+    admin_client, db_session, storage, settings, ws
+):
+    """9C2 DO9: two reprocess requests for one published document; the older job, still
+    embedding when the second request came, must not swap its chunks in."""
+    from app.services.document_states import new_job_token
+
+    doc = await published_doc(admin_client, db_session, storage, settings, ws)
+    before = [c.id for c in await chunks_of(db_session, doc.id)]
+
+    class SecondRequestMeanwhile(FakeEmbedder):
+        async def embed(self, texts):
+            fresh = await get_doc(db_session, doc.id)
+            new_job_token(fresh)  # what POST /documents/{id}/reprocess does
+            await db_session.commit()
+            return await super().embed(texts)
+
+    assert await run(db_session, storage, settings, doc.id, SecondRequestMeanwhile()) == "skipped"
+    assert [c.id for c in await chunks_of(db_session, doc.id)] == before
+    assert await run(db_session, storage, settings, doc.id) == "swapped"  # the newer job
+
+
+async def test_the_reprocess_endpoint_takes_a_new_job_token(
+    admin_client, db_session, storage, settings, ws
+):
+    doc = await published_doc(admin_client, db_session, storage, settings, ws)
+    old = doc.processing_token
+    from tests.auth_helpers import csrf
+
+    await db_session.commit()
+    r = await admin_client.post(
+        f"/documents/{doc.id}/reprocess-published", headers=csrf(admin_client)
+    )
+    assert r.status_code == 202, r.text
+    assert (await get_doc(db_session, doc.id)).processing_token != old

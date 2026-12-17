@@ -71,6 +71,11 @@ export async function enterTwoFactorCode(page: Page, email: string, done: RegExp
       await page.waitForURL(done)
       return
     }
+    if (response.status() === 429) {
+      // 9C2 QA5: too many attempts is not a reused code; wait as told and try a fresh step
+      const wait = Number(response.headers()['retry-after'] ?? '5')
+      await page.waitForTimeout(Math.min(wait, 60) * 1000)
+    }
     lastStep.set(email, Math.floor(Date.now() / STEP_MS) + 1)
   }
   throw new Error(`2FA code refused twice for ${email}`)

@@ -60,6 +60,22 @@ describe('insights page', () => {
     expect(screen.getByText(/Notification 51 · page 1/)).toBeInTheDocument()
   })
 
+  it('still renders when the first load is slow (a busy CI runner or laptop)', async () => {
+    // 9C known issue: this page's first test once timed out under load. Testing Library waits
+    // 1 s by default; a cold first render on a loaded machine can take longer. setup.ts now
+    // waits up to 5 s, so only a page that never appears fails.
+    mockApi({
+      'GET /me': json(makeMe({ role: 'staff' })),
+      'GET /insights': async () => {
+        await new Promise((r) => setTimeout(r, 1500))
+        return json(INSIGHTS)()
+      },
+      'GET /reviews': json([]),
+    })
+    renderAt('/insights')
+    expect(await screen.findByRole('region', { name: 'Numbers' })).toBeInTheDocument()
+  })
+
   it('switches to 30 days', async () => {
     const { calls } = mockApi({ 'GET /me': json(makeMe({ role: 'staff' })), 'GET /insights': json(INSIGHTS), 'GET /reviews': json([]) })
     renderAt('/insights')

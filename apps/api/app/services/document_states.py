@@ -9,6 +9,8 @@
 Anything else is refused; the API turns that into 409.
 """
 
+import uuid
+
 from app.core.errors import AppError
 from app.models import Document
 
@@ -37,3 +39,11 @@ def change_status(doc: Document, new: str) -> None:
     if not can_change(doc.status, new):
         raise InvalidStatusChange(doc.status, new)
     doc.status = new
+    if new == "processing":
+        new_job_token(doc)
+
+
+def new_job_token(doc: Document) -> None:
+    """9C2 DO9: a new (re)process owns the document; any older job still running for it
+    will find a different token when it tries to write, and step aside."""
+    doc.processing_token = uuid.uuid4()

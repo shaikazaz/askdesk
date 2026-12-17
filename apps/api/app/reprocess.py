@@ -25,7 +25,7 @@ from app.core.config import get_settings
 from app.db.session import make_engine, make_sessionmaker
 from app.models import Document, Workspace
 from app.services import audit
-from app.services.document_states import change_status
+from app.services.document_states import change_status, new_job_token
 
 REPROCESSABLE = ("failed", "draft")
 Enqueue = Callable[[uuid.UUID], Awaitable[None]]
@@ -48,6 +48,7 @@ async def reprocess_published(
         ).scalars()
     )
     for doc in docs:
+        new_job_token(doc)  # 9C2 DO9: only this newest request may swap the chunks
         audit.record(
             session,
             workspace_id=workspace.id,
