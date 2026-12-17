@@ -4,7 +4,7 @@
 Prompt 9C (fixes from the whole-project review): in progress (2026-12-17). Decisions D37+ pending owner approval.
 - [x] 9C.0 Beat running in the dev worker; stale STATUS lines; empty folder/probe file deleted
 - [x] Part P privacy: P1 questions masked before LLM/DB; P2 verified-answer questions masked; P3 audit keeps question length only (migration 0012); P4 draft preview skips unconfirmed personal data; P5 tracebacks/SQL errors masked; P6 Insights screen masked; P7 stale open escalations deleted; P8 privacy page matches the code; P9 email only to the taker; P10 orphan files deleted daily
-- [ ] Part Q quota and abuse
+- [x] Part Q quota and abuse: Q1-Q3 caps 35/15/80/10 + every LLM call counted atomically + Gemini first for the demo; Q4 email limits; Q5 per-IP login limit + Argon2 off the loop; Q6 password chosen on the verify page (+ ST12 domain hint, Spam/24 h, Resend); Q7 DOCX 30 MB + crash-loop guard; Q8 lockout per email+IP; Q9 password change ends reset links and pending 2FA; Q10 production refusals; Q11 IPv6 /64
 - [ ] Part C student correctness
 
 ## Prompt 9B
