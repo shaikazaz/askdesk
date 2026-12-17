@@ -78,7 +78,9 @@ class EscalationOut(BaseModel):
 
 
 class StaffEscalationOut(EscalationOut):
-    asked_by_email: str
+    asked_by_email: str | None = Field(
+        description="Only for the staff member who took it (DECISIONS: 9C P9); else null."
+    )
     message_id: uuid.UUID | None
     sources_tried: list[TriedSource]
     taken_by_email: str | None
@@ -101,14 +103,16 @@ def _student_out(e: Escalation) -> EscalationOut:
 
 
 def _staff_out(
-    e: Escalation, asker: str, taker: str | None, answerer: str | None
+    e: Escalation, asker: str, taker: str | None, answerer: str | None, *, viewer: uuid.UUID
 ) -> StaffEscalationOut:
     seconds = (
         int((e.answered_at - e.created_at).total_seconds()) if e.answered_at is not None else None
     )
     return StaffEscalationOut(
         **_student_out(e).model_dump(),
-        asked_by_email=asker,
+        # 9C P9 (pending owner approval): only the staff member who took the escalation sees
+        # who asked (to reply); the queue and everyone else see the question only.
+        asked_by_email=asker if e.taken_by == viewer else None,
         message_id=e.message_id,
         sources_tried=[TriedSource(**s) for s in e.sources_tried],
         taken_by_email=taker,
@@ -252,7 +256,7 @@ async def escalation_queue(
     rows = await session.execute(
         query.order_by(Escalation.created_at, Escalation.id).limit(limit).offset(offset)
     )
-    return [_staff_out(*row) for row in rows.all()]
+    return [_staff_out(*row, viewer=current.user.id) for row in rows.all()]
 
 
 async def _get(
@@ -273,9 +277,11 @@ async def _get(
     return found
 
 
-async def _staff_view(session: AsyncSession, escalation: Escalation) -> StaffEscalationOut:
+async def _staff_view(
+    session: AsyncSession, escalation: Escalation, current: CurrentUser
+) -> StaffEscalationOut:
     row = (await session.execute(_staff_query().where(Escalation.id == escalation.id))).one()
-    return _staff_out(*row)
+    return _staff_out(*row, viewer=current.user.id)
 
 
 @router.get("/escalations/{escalation_id}", response_model=EscalationOut | StaffEscalationOut)
@@ -285,7 +291,7 @@ async def get_escalation(
     """Staff: any escalation of the workspace. Students: only their own (else 404)."""
     escalation = await _get(session, current, escalation_id)
     if current.role in ("staff", "admin"):
-        return await _staff_view(session, escalation)
+        return await _staff_view(session, escalation, current)
     return _student_out(escalation)
 
 
@@ -305,7 +311,7 @@ async def take_escalation(
     escalation.taken_by = current.user.id
     escalation.taken_at = utcnow()
     await session.commit()
-    return await _staff_view(session, escalation)
+    return await _staff_view(session, escalation, current)
 
 
 @router.post("/escalations/{escalation_id}/answer", response_model=StaffEscalationOut)
@@ -342,4 +348,4 @@ async def answer_escalation(
             await session.commit()
     seconds = int((escalation.answered_at - escalation.created_at).total_seconds())
     log.info("escalation_answered", escalation_id=str(escalation.id), response_seconds=seconds)
-    return await _staff_view(session, escalation)
+    return await _staff_view(session, escalation, current)

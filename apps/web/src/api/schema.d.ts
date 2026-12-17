@@ -1976,8 +1976,11 @@ export interface components {
             created_at: string;
             /** Answered At */
             answered_at: string | null;
-            /** Asked By Email */
-            asked_by_email: string;
+            /**
+             * Asked By Email
+             * @description Only for the staff member who took it (DECISIONS: 9C P9); else null.
+             */
+            asked_by_email: string | null;
             /** Message Id */
             message_id: string | null;
             /** Sources Tried */

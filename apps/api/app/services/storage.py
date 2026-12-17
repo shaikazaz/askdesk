@@ -15,6 +15,7 @@ from typing import Protocol
 from fastapi import Request
 
 _KEY = re.compile(r"^[0-9a-f]{32}$")
+_FOLDER = re.compile(r"^[0-9a-f]{2}$")
 
 
 class StorageError(Exception):
@@ -78,6 +79,31 @@ class DiskStorage:
 
     def exists(self, key: str) -> bool:
         return self._path(key).is_file()
+
+    def stored_files(self) -> list[tuple[str, str, float]]:
+        """(folder, file name, modified time) of every file under root, including temp
+        files of interrupted uploads (".upload-..."). Used by the orphan cleanup (9C P10)."""
+        if not self.root.is_dir():
+            return []
+        out = []
+        for folder in self.root.iterdir():
+            if folder.is_dir() and _FOLDER.fullmatch(folder.name):
+                out += [
+                    (folder.name, p.name, p.stat().st_mtime)
+                    for p in folder.iterdir()
+                    if p.is_file()
+                ]
+        return out
+
+    def delete_stored(self, folder: str, name: str) -> None:
+        """Delete one file listed by stored_files()."""
+        if not _FOLDER.fullmatch(folder) or not (
+            _KEY.fullmatch(name) or name.startswith(".upload-")
+        ):
+            raise StorageError("invalid stored file")
+        if "/" in name or "\\" in name or ".." in name.removeprefix(".upload-"):
+            raise StorageError("invalid stored file")
+        (self.root / folder / name).unlink(missing_ok=True)
 
 
 def get_storage(request: Request) -> Storage:

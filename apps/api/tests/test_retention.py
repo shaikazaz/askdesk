@@ -159,6 +159,32 @@ async def test_escalations_go_180_days_after_they_were_answered(db_session, sett
     assert await count(db_session, Escalation, Escalation.id == open_old.id) == 1  # in the queue
 
 
+async def test_open_escalations_untouched_for_twice_the_period_go(db_session, settings, world):
+    # 9C P7: the privacy page says 180 days; an open question nobody touched for 360 days goes.
+    ws, member = world["ws"], world["member"]
+    stale = NOW - dt.timedelta(days=2 * settings.RETENTION_DAYS)
+    never_taken = Escalation(
+        workspace_id=ws.id, user_id=member.id, question="Forgotten?", created_at=stale - MIN
+    )
+    taken_late = Escalation(
+        workspace_id=ws.id,
+        user_id=member.id,
+        question="Taken recently?",
+        status="in_progress",
+        created_at=stale - DAY,
+        taken_at=stale + MIN,
+    )
+    just_inside = Escalation(
+        workspace_id=ws.id, user_id=member.id, question="Still fresh?", created_at=stale + MIN
+    )
+    db_session.add_all([never_taken, taken_late, just_inside])
+    await db_session.flush()
+    await retention.daily(db_session, settings, NOW)
+    assert await count(db_session, Escalation, Escalation.id == never_taken.id) == 0
+    assert await count(db_session, Escalation, Escalation.id == taken_late.id) == 1
+    assert await count(db_session, Escalation, Escalation.id == just_inside.id) == 1
+
+
 async def test_verified_answers_documents_glossary_and_reviews_survive(db_session, settings, world):
     ws, member, limit = world["ws"], world["member"], world["limit"]
     staff = await make_active_user(db_session, ws, role="staff")
@@ -339,3 +365,41 @@ def test_cli_prints_counts_only():
         "Would delete:",
         "  cse: messages 4, feedback 1",
     ]
+
+
+async def test_orphan_files_are_deleted_by_the_daily_job(db_session, tmp_path, world):
+    # 9C P10: a failed file delete was only logged; the daily job now retries it.
+    import os
+
+    from app.services.storage import DiskStorage
+    from tests.factories import make_document
+
+    storage = DiskStorage(tmp_path)
+    doc = await make_document(db_session, world["ws"], status="draft")
+    kept, orphan, fresh = doc.storage_key, "a" * 32, "b" * 32
+    for key in (kept, orphan, fresh):
+        storage.save(key, b"%PDF-1.4")
+    temp = tmp_path / "aa" / ".upload-x1"
+    temp.write_bytes(b"half")
+    old = (NOW - 2 * dt.timedelta(hours=1)).timestamp()
+    for key in (kept, orphan):
+        os.utime(tmp_path / key[:2] / key, (old, old))
+    os.utime(temp, (old, old))
+    assert await retention.orphan_files(db_session, storage, NOW, dry_run=True) == 2
+    assert storage.exists(orphan)  # a dry run deletes nothing
+    assert await retention.orphan_files(db_session, storage, NOW) == 2
+    assert storage.exists(kept)  # its document exists
+    assert not storage.exists(orphan) and not temp.exists()
+    assert storage.exists(fresh)  # younger than an hour: maybe an upload in progress
+    assert await retention.orphan_files(db_session, storage, NOW) == 0
+
+
+def test_stored_file_names_are_checked(tmp_path):
+    import pytest
+
+    from app.services.storage import DiskStorage, StorageError
+
+    storage = DiskStorage(tmp_path)
+    for folder, name in (("..", "a" * 32), ("aa", "../../etc"), ("aa", ".upload-/../x")):
+        with pytest.raises(StorageError):
+            storage.delete_stored(folder, name)

@@ -52,7 +52,8 @@ export function EscalationDetailPage() {
           <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
             <Badge tone={ESCALATION_TONE[e.status]}>{ESCALATION_LABEL[e.status]}</Badge>
             <span>
-              Asked by {e.asked_by_email} · {formatWhen(e.created_at)}
+              Asked by {e.asked_by_email ?? 'a student (only the staff member who takes it sees who)'} ·{' '}
+              {formatWhen(e.created_at)}
             </span>
             {e.taken_by_email && e.status === 'in_progress' && <span>· taken by {e.taken_by_email}</span>}
           </div>

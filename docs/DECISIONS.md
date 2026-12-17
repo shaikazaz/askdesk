@@ -28,6 +28,8 @@ Approve or change each row (details in the sections below). Rows taken while the
 | D34 | 9B | Celery Beat inside the single worker (no extra container) | ☐ approve ☐ change |
 | D35 | 9B | Delete my data deletes the user row; staff content stays as "Deleted user"; audit keeps the action only | ☐ approve ☐ change |
 | D36 | 9B | Accepted scan findings: dev images run as root until Prompt 10; e2e DROP DATABASE lines | ☐ approve ☐ change |
+| D37 | 9C | Privacy: questions masked before storage/LLM; open escalations deleted after 2 x 180 days untouched; Sentry (Prompt 11) must use send_default_pii=False + masking before_send | ☐ approve ☐ change |
+| D38 | 9C | Only the staff member who TOOK an escalation sees the student's email (queue and others: "A student") | ☐ approve ☐ change |
 | F3 check | 8B | (Open question) add a with/without negation guard to verified matching? | ☐ yes ☐ no |
 | H2 judge | 8B | (Open question) try a bigger local judge model (needs more RAM) | ☐ yes ☐ no |
 
@@ -111,3 +113,11 @@ Taken while the owner was away: the safest option each time. Rows marked **pendi
 | D34 | **Pending owner approval.** Celery Beat runs inside the single dev worker (`celery worker --beat`, schedule file in /tmp), not as its own container: the laptop has 8 GB RAM. Production (Prompt 10) does the same unless there are 2+ workers (then Beat must run exactly once). | Two Beat processes would run every job twice. |
 | D35 | **Pending owner approval.** Delete my data (SPEC I4): the user row is deleted (not anonymised): every foreign key to users already cascades personal data and sets staff content to NULL, shown as "Deleted user". Audit rows keep the action, lose the actor (NULL) and any "email" in their details. Guests can't use it (no password to re-auth; their data goes after 24 h anyway). Admins may delete another user's data (`DELETE /admin/users/{id}/data`, re-auth, audited with the admin as actor), but not the last admin, and the web app doesn't offer it for yourself (use Security → Delete my data). The confirmation email is queued before the row is deleted. Typed confirmation word: DELETE. | Simplest complete deletion; nothing personal survives, staff work stays usable. |
 | D36 | **Pending owner approval.** Scan findings: Trivy DS-0002 (dev images run as root) accepted for the three dev/test Dockerfiles until Prompt 10 (production images must use a non-root user; expiry 2027-01-31); Semgrep `avoid-sqlalchemy-text` accepted only on the two e2e DROP/CREATE DATABASE lines (name checked against `[a-z0-9_]+_e2e`); the search.py one was fixed with a bound parameter. | Changing the dev images to non-root breaks the bind mounts and the existing root-owned uploads volume on the laptop. |
+
+## Prompt 9C: fixes from the whole-project review
+Taken while the owner was away: the safest option each time. Rows marked **pending owner approval** wait for the owner.
+
+| # | Decision | Why |
+|---|----------|-----|
+| D37 | **Pending owner approval.** (a) Phone numbers, emails and the workspace's roll numbers are masked in every question before it is stored or sent to an LLM; search drops the masked tokens. Verified-answer questions are masked on propose/edit; audit rows keep `question_len` only (migration 0012 masks old rows; it can't be undone). (b) Open / in-progress escalations nobody touched (created or taken) for 2 x `RETENTION_DAYS` (360 days) are deleted by the daily job; the privacy page says so. (c) Files whose document row no longer exists and that are older than 1 hour are deleted by the daily job. (d) There is no Sentry code yet: when Prompt 11 adds it, it must use `send_default_pii=False` and a `before_send` hook that runs `mask_personal_data` on the event. The privacy page no longer mentions Sentry. | Nothing personal leaves the server or stays longer than the page promises. |
+| D38 | **Pending owner approval.** Staff see a student's email on an escalation only after THEY took it (it is needed to reply); the queue and other staff see "A student". The privacy page says so. | Least access: most staff only need the question. |

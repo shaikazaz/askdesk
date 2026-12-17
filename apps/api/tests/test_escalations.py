@@ -238,7 +238,7 @@ async def test_queue_is_oldest_first_and_filtered_by_status(as_user, db_session,
     client = await as_user("staff")
     everything = (await client.get("/escalations")).json()
     assert [e["question"] for e in everything] == ["old", "taken", "new"]
-    assert everything[0]["asked_by_email"] == "sita@college.edu"
+    assert all(e["asked_by_email"] is None for e in everything)  # 9C P9: nobody took them
     open_only = (await client.get("/escalations", params={"status": "open"})).json()
     assert [e["id"] for e in open_only] == [str(old.id), str(new.id)]
     in_progress = (await client.get("/escalations", params={"status": "in_progress"})).json()
@@ -383,8 +383,24 @@ async def test_a_student_reads_their_own_escalation_without_staff_details(
 async def test_staff_read_any_escalation_with_details(as_user, db_session, ws, people):
     e = await make_escalation(db_session, ws, people["student"], sources_tried=TRIED)
     body = (await (await as_user("staff")).get(f"/escalations/{e.id}")).json()
-    assert body["asked_by_email"] == "ravi@college.edu"
+    assert body["asked_by_email"] is None  # 9C P9: not taken yet
     assert body["sources_tried"][0]["title"] == "Exam timetable"
+
+
+async def test_only_the_staff_member_who_took_it_sees_the_students_email(
+    as_user, db_session, ws, people
+):
+    # 9C P9: staff saw every student's email on every escalation.
+    e = await make_escalation(db_session, ws, people["student"])
+    taker = await as_user("staff")
+    took = await taker.post(f"/escalations/{e.id}/take", headers=csrf(taker))
+    assert took.json()["asked_by_email"] == "ravi@college.edu"
+    assert (await taker.get(f"/escalations/{e.id}")).json()["asked_by_email"] == "ravi@college.edu"
+    queue = (await taker.get("/escalations")).json()
+    assert [x["asked_by_email"] for x in queue if x["id"] == str(e.id)] == ["ravi@college.edu"]
+    other = await as_user("admin")
+    assert (await other.get(f"/escalations/{e.id}")).json()["asked_by_email"] is None
+    assert "ravi@college.edu" not in (await other.get("/escalations")).text
 
 
 async def test_members_cant_take_or_answer(as_user, db_session, ws, people):

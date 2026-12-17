@@ -37,7 +37,7 @@ export function EscalationQueuePage() {
               </span>
               <span className="font-semibold text-slate-900">{e.question}</span>
               <span className="text-sm text-slate-500">
-                {e.asked_by_email}
+                {e.asked_by_email ?? 'A student'}
                 {e.taken_by_email && e.status === 'in_progress' && ` · taken by ${e.taken_by_email}`}
               </span>
             </Link>

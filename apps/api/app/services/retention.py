@@ -21,7 +21,7 @@ import datetime as dt
 import uuid
 from dataclasses import dataclass, field
 
-from sqlalchemy import ColumnElement, delete, exists, func, or_, select
+from sqlalchemy import ColumnElement, and_, delete, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -29,6 +29,7 @@ from app.core.logging import get_logger
 from app.models import (
     AuditLog,
     Conversation,
+    Document,
     EmailToken,
     Escalation,
     Feedback,
@@ -92,6 +93,7 @@ async def daily(
     """The daily job for every workspace. Writes one "retention_run" audit row per workspace
     (not in a dry run)."""
     data_cutoff = now - dt.timedelta(days=settings.RETENTION_DAYS)
+    stale_cutoff = now - dt.timedelta(days=2 * settings.RETENTION_DAYS)
     session_cutoff = now - dt.timedelta(days=settings.SESSION_RETENTION_DAYS)
     token_cutoff = now - dt.timedelta(days=settings.TOKEN_RETENTION_DAYS)
     audit_cutoff = now - dt.timedelta(days=settings.AUDIT_RETENTION_DAYS)
@@ -134,8 +136,15 @@ async def daily(
                 Escalation,
                 [
                     Escalation.workspace_id == wid,
-                    Escalation.status == "answered",
-                    Escalation.answered_at < data_cutoff,
+                    or_(
+                        and_(Escalation.status == "answered", Escalation.answered_at < data_cutoff),
+                        # 9C P7: open / in-progress ones nobody touched for 2 x RETENTION_DAYS
+                        and_(
+                            Escalation.status != "answered",
+                            func.coalesce(Escalation.taken_at, Escalation.created_at)
+                            < stale_cutoff,
+                        ),
+                    ),
                 ],
             ),
             (
@@ -183,6 +192,33 @@ async def daily(
             await session.commit()
         log.info("retention_daily", workspace=ws.slug, dry_run=dry_run, **counts.rows)
     return out
+
+
+ORPHAN_MIN_AGE = dt.timedelta(hours=1)  # an upload in progress saves the file first
+
+
+async def orphan_files(
+    session: AsyncSession, storage, now: dt.datetime, *, dry_run: bool = False
+) -> int:
+    """9C P10: files on disk whose document row no longer exists (a delete whose file
+    removal failed, or an interrupted upload) are deleted by the daily job. Files younger than
+    an hour are left alone: an upload writes the file before its row is committed."""
+    keys = set((await session.scalars(select(Document.storage_key))).all())
+    oldest = (now - ORPHAN_MIN_AGE).timestamp()
+    removed = 0
+    for folder, name, mtime in storage.stored_files():
+        if name in keys or mtime >= oldest:
+            continue
+        removed += 1
+        if not dry_run:
+            try:
+                storage.delete_stored(folder, name)
+            except OSError:
+                log.warning("orphan_file_delete_failed")  # tried again tomorrow
+                removed -= 1
+    if removed:
+        log.info("retention_orphan_files", count=removed, dry_run=dry_run)
+    return removed
 
 
 def guest_cutoff(settings: Settings, now: dt.datetime) -> dt.datetime:

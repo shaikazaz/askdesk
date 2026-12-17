@@ -4872,8 +4872,16 @@
             "title": "Answered At"
           },
           "asked_by_email": {
-            "type": "string",
-            "title": "Asked By Email"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asked By Email",
+            "description": "Only for the staff member who took it (DECISIONS: 9C P9); else null."
           },
           "message_id": {
             "anyOf": [

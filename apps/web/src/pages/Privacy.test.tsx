@@ -24,6 +24,13 @@ describe('privacy page', () => {
     expect(within(table).getByText('24 hours after the session ends')).toBeInTheDocument()
     expect(screen.getByText(/Groq/)).toHaveTextContent('question')
     expect(screen.getByText(/Gemini/)).toHaveTextContent('public demo')
+    // 9C P8: what the code really does
+    expect(screen.getByText(/Gemini/)).toHaveTextContent('Google may use them')
+    expect(screen.getByText(/Groq/)).toHaveTextContent('last few questions')
+    expect(screen.queryByText(/Sentry/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/to be filled in/)).not.toBeInTheDocument()
+    expect(screen.getByText(/show no names or emails/)).toBeInTheDocument()
+    expect(within(table).getByText(/unanswered ones 360 days/)).toBeInTheDocument()
   })
 
   it('is linked from the login and signup pages', async () => {
