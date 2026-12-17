@@ -128,6 +128,9 @@ class Settings(BaseSettings):
     QUERY_REWRITE_ONLY_IF_UNSURE: bool = True  # rewrite only after an unsure first search
     QUERY_REWRITE_UNSURE_BELOW: float = Field(default=0.60, ge=0, le=1)  # best similarity
     SEARCH_REWRITE_PROVIDERS: Annotated[list[str], NoDecode] = ["groq", "ollama"]
+    # SPEC J1: the reverse proxy in front of the API (Caddy). X-Forwarded-For is trusted only
+    # from these addresses or networks; empty = no proxy (dev). Required in production.
+    TRUSTED_PROXY_IPS: Annotated[list[str], NoDecode] = []
     SEARCH_REWRITE_GROQ_MODEL: str = "qwen/qwen3.8-27b"  # its own Groq daily quota
     SEARCH_REWRITE_TIMEOUT_SECONDS: float = 20
     # SPEC D12: closest documents shown after "not found" need at least this similarity
@@ -291,6 +294,22 @@ class Settings(BaseSettings):
             return [self.GROQ_MODEL]
         return list(DEFAULT_GROQ_MODELS)
 
+    @field_validator("TRUSTED_PROXY_IPS", mode="before")
+    @classmethod
+    def _proxy_networks(cls, value: object) -> object:
+        import ipaddress
+
+        items = value.split(",") if isinstance(value, str) else value
+        out = [str(v).strip() for v in items or [] if str(v).strip()]
+        for item in out:
+            try:
+                ipaddress.ip_network(item, strict=False)
+            except ValueError as exc:
+                raise ValueError(
+                    f"TRUSTED_PROXY_IPS: {item!r} is not an IP address or network"
+                ) from exc
+        return out
+
     @field_validator("LLM_PROVIDERS", "SEARCH_REWRITE_PROVIDERS", mode="before")
     @classmethod
     def _split_providers(cls, value: object) -> object:
@@ -369,8 +388,14 @@ class Settings(BaseSettings):
                 problems.append("SMTP_HOST is a local mail catcher")
             if not self.SMTP_USER or not self.SMTP_PASSWORD:
                 problems.append("SMTP_USER and SMTP_PASSWORD are needed")
+            # Prompt 10 prep: the placeholders of the example files
+            password = self.SMTP_PASSWORD.get_secret_value() if self.SMTP_PASSWORD else ""
+            if self.SMTP_USER.startswith("your-") or password.startswith("your-"):
+                problems.append("SMTP_USER or SMTP_PASSWORD is an example placeholder")
             if ".local" in self.EMAIL_FROM.lower():
                 problems.append("EMAIL_FROM is the dev sender address")
+        if "your-name" in self.APP_BASE_URL.lower():
+            problems.append("APP_BASE_URL is the example placeholder (your-name...)")
         if any(h in self.APP_BASE_URL.lower() for h in ("localhost", "127.0.0.1")):
             problems.append("APP_BASE_URL points to this computer (email links would break)")
         # 9C2 QA9
@@ -384,6 +409,11 @@ class Settings(BaseSettings):
             value = secret.get_secret_value() if secret is not None else ""
             if provider in self.LLM_PROVIDERS and (not value or value.startswith("your-")):
                 problems.append(f"{name} is empty or the .env.example placeholder")
+        if not self.TRUSTED_PROXY_IPS:
+            problems.append(
+                "TRUSTED_PROXY_IPS is empty (behind Caddy every visitor would share one IP for"
+                " the per-IP limits)"
+            )
         # 9C Q10
         if not self.COOKIE_SECURE:
             problems.append("COOKIE_SECURE=false (session cookies would travel without HTTPS)")

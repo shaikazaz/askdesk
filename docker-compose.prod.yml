@@ -1,0 +1,155 @@
+# Production stack for one small Linux server (SPEC J1-J3, Prompt 10 prep). Only the public
+# DEMO workspace goes online (9E E5: the app refuses private workspaces in production).
+#
+#   cp .env.example .env    then fill in the real values yourself (docs/RUNBOOK.md, step 3)
+#   scripts/deploy.sh v1.0.0
+#
+# What runs: Caddy (HTTPS, the web app, /api -> api), the API, one Celery worker with Beat,
+# PostgreSQL + pgvector, Redis (append-only file), Ollama for the bge-m3 embeddings only
+# (answers come from Groq). Only Caddy is reachable from outside (ports 80 and 443).
+# Every image is pinned (tests/test_ci_files.py); the app images are built on the server.
+name: askdesk-prod
+
+x-api-env: &api_env
+  ENV: production
+  DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-askdesk}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-askdesk}
+  REDIS_URL: redis://redis:6379/0
+  OLLAMA_BASE_URL: http://ollama:11434
+  EMBED_PROVIDER: ollama
+  # SPEC J1: the visitor's IP through Caddy (its fixed address on the "edge" network)
+  TRUSTED_PROXY_IPS: 172.30.0.10
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-askdesk}
+      POSTGRES_DB: ${POSTGRES_DB:-askdesk}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    networks: [edge]
+    mem_limit: 1g
+
+  redis:
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    restart: unless-stopped
+    # 9C2 QA8: queued jobs, lockouts and daily caps survive a restart; never evicts keys
+    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction", "--save", "", "--appendonly", "yes", "--appendfsync", "everysec"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    networks: [edge]
+    mem_limit: 192m
+
+  ollama:
+    image: ollama/ollama@sha256:fd07cd63f1f4bd2243d7d85d1b1b0ab89404ce29f21ad87128bf5e75426c93d8
+    restart: unless-stopped
+    environment:
+      OLLAMA_KEEP_ALIVE: 24h  # keep bge-m3 loaded: a cold start slows the first question
+      OLLAMA_MAX_LOADED_MODELS: "1"
+    volumes:
+      - ollama:/root/.ollama
+    networks: [edge]
+    mem_limit: 3g
+
+  api:
+    build: &api_build
+      context: ./apps/api
+      dockerfile: Dockerfile.prod
+      additional_contexts:
+        certs: ./infra/certs
+        demo: ./demo_docs
+    image: askdesk-api:${ASKDESK_VERSION:-local}
+    restart: unless-stopped
+    env_file: .env
+    environment: *api_env
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    networks: [edge]
+    mem_limit: 768m
+
+  worker:
+    build: *api_build
+    image: askdesk-api:${ASKDESK_VERSION:-local}
+    restart: unless-stopped
+    env_file: .env
+    environment: *api_env
+    # Celery Beat runs inside this one worker (retention schedule, SPEC I4; DECISIONS D34)
+    command: ["celery", "-A", "app.worker.celery_app", "worker", "--beat", "--schedule", "/tmp/celerybeat-schedule", "--loglevel=INFO", "--concurrency=2"]
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      api:
+        condition: service_healthy  # the deploy script ran the migrations before
+      redis:
+        condition: service_healthy
+    networks: [edge]
+    mem_limit: 1g
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile.prod
+      additional_contexts:
+        certs: ./infra/certs
+        deploy: ./docs/deploy
+    image: askdesk-web:${ASKDESK_VERSION:-local}
+    restart: unless-stopped
+    environment:
+      ASKDESK_DOMAIN: ${ASKDESK_DOMAIN:?set ASKDESK_DOMAIN in .env, e.g. askdesk.duckdns.org}
+      CSP_MODE: ${CSP_MODE:-report-only}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks:
+      edge:
+        ipv4_address: 172.30.0.10
+    mem_limit: 256m
+
+networks:
+  edge:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+
+volumes:
+  pgdata:
+  redisdata:
+  uploads:
+  ollama:
+  caddy_data:
+  caddy_config:

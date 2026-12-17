@@ -4,7 +4,15 @@
 Only deploy (Prompt 10), reliability (Prompt 11), fixes and docs from here.
 
 ## Current
-Release candidate: Prompts 9C-9F done (2026-12-17). Next: the owner's checks (the 🔔 list), then Prompt 10 (deploy).
+Release candidate: Prompts 9C-9F done (2026-12-17). Prompt 10 preparation done (2026-12-18): the production stack is built and smoke-tested locally (docs/RUNBOOK.md). Next: the owner's checks (the 🔔 list), choose the host, then the deploy itself.
+
+## Prompt 10 preparation (2026-12-18, host-independent)
+- [x] Visitor IP through the trusted proxy (TRUSTED_PROXY_IPS, required in production): AC-142
+- [x] Production images: non-root, Debian/Alpine security updates, API without pip or dev packages; web = static build + Caddy
+- [x] docker-compose.prod.yml (only Caddy open; Redis AOF; Ollama for embeddings only), Caddyfile (headers, CSP report-only, body limits, caching)
+- [x] infra/deploy: deploy.sh (tag, build, migrate, health, automatic rollback), rollback.sh, first-run.sh, env.production.example; docs/RUNBOOK.md
+- [x] Found and fixed: `packaging` missing in production (worker crashed), Gmail placeholders not refused
+- [ ] Owner: host, DuckDNS, secrets in the server .env, first deploy, Turnstile (needs a Cloudflare account)
 
 ## Release candidate (2026-12-17, after Prompt 9F)
 - Tests: API 2417 passed before the last fixes, 2437 in CI (local, Docker; the 21 local skips need the repo root and run in CI, where skips are refused); web 212 passed + 2 skipped (CI-only); Playwright in CI on phone 375x812 and desktop 1280x800, Chromium and WebKit, including 7 human-like journeys (`e2e/journeys.spec.ts`).

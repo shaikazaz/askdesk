@@ -119,7 +119,9 @@ IMAGE = re.compile(r"^\s*(?:image:|FROM)\s+(\S+)", re.M)
 def test_every_image_is_pinned():
     files = [
         ROOT / "docker-compose.yml",
+        ROOT / "docker-compose.prod.yml",  # Prompt 10 prep
         *ROOT.glob("apps/*/Dockerfile"),
+        *ROOT.glob("apps/*/Dockerfile.prod"),
         *ROOT.glob("apps/*/*.Dockerfile"),
     ]
     images = [m for f in files for m in IMAGE.findall(f.read_text(encoding="utf-8"))]
@@ -129,6 +131,8 @@ def test_every_image_is_pinned():
         "askdesk-playwright",
         "askdesk-api-e2e",
         "askdesk-web-e2e",
+        "askdesk-api",  # production images, built on the server and tagged per version
+        "askdesk-web",
     }
     for image in images:
         if image.split(":")[0] in ours:

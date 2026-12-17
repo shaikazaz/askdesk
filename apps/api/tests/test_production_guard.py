@@ -33,6 +33,7 @@ REAL = {
     # 9C Q10: a developer's .env (environment variables win over _env_file=None) may hold
     # bigger caps or COOKIE_SECURE=false; production needs these.
     "COOKIE_SECURE": "true",
+    "TRUSTED_PROXY_IPS": "172.30.0.10",  # Caddy (SPEC J1)
     # 9C2 QA9: a login needs STARTTLS; a provider in the list needs its key (test data)
     "SMTP_STARTTLS": "true",
     "GROQ_API_KEY": "test-only-groq-key-not-real",
@@ -128,6 +129,7 @@ def test_production_starts_with_real_settings():
         ({"APP_BASE_URL": "http://localhost:5173"}, "APP_BASE_URL"),
         # 9C Q10
         ({"COOKIE_SECURE": "false"}, "COOKIE_SECURE"),
+        ({"TRUSTED_PROXY_IPS": ""}, "TRUSTED_PROXY_IPS"),
         ({"APP_BASE_URL": "http://askdesk.example.org"}, "APP_BASE_URL"),
         ({"DAILY_REQUEST_CAP": "500"}, "DAILY_REQUEST_CAP"),
         ({"LLM_GLOBAL_DAILY_CAP": "1000"}, "LLM_GLOBAL_DAILY_CAP"),
@@ -136,6 +138,10 @@ def test_production_starts_with_real_settings():
         ({"SMTP_STARTTLS": "false"}, "SMTP_STARTTLS"),
         ({"DATABASE_URL": "postgresql+asyncpg://askdesk:changeme@db:5432/askdesk"}, "DATABASE_URL"),
         ({"GROQ_API_KEY": "your-groq-api-key"}, "GROQ_API_KEY"),
+        # Prompt 10 prep: the placeholders of infra/deploy/env.production.example
+        ({"SMTP_PASSWORD": "your-smtp-app-password"}, "SMTP_PASSWORD"),
+        ({"SMTP_USER": "your-gmail-address@gmail.com"}, "SMTP_USER"),
+        ({"APP_BASE_URL": "https://your-name.duckdns.org"}, "APP_BASE_URL"),
         ({"GROQ_API_KEY": ""}, "GROQ_API_KEY"),
     ],
 )

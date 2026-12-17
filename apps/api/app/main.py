@@ -29,6 +29,7 @@ from app.core.errors import register_error_handlers
 from app.core.headers import SecurityHeadersMiddleware
 from app.core.logging import configure_logging, get_logger
 from app.core.nul_chars import RejectNulMiddleware
+from app.core.proxy import TrustedProxyMiddleware
 from app.core.request_context import RequestContextMiddleware
 from app.db.session import make_engine, make_sessionmaker
 from app.providers.factory import (
@@ -100,6 +101,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # purpose: the web app and the API share one origin (/api), so no other site may read
     # our responses (tests/test_security_headers.py checks that no CORS header appears).
     app.add_middleware(SecurityHeadersMiddleware, production=is_prod)
+    # SPEC J1: outermost, so the rate limits and logs already see the visitor's real IP
+    if settings.TRUSTED_PROXY_IPS:
+        app.add_middleware(TrustedProxyMiddleware, trusted=settings.TRUSTED_PROXY_IPS)
 
     app.include_router(health.router)
     app.include_router(auth.router)

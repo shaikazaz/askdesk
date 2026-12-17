@@ -76,6 +76,7 @@ PROD = {
     # 9C Q10: a developer's .env may hold bigger caps (environment variables win over
     # _env_file=None); production needs the free-budget caps.
     "COOKIE_SECURE": "true",
+    "TRUSTED_PROXY_IPS": "172.30.0.10",  # Caddy (SPEC J1)
     # 9C2 QA9: a login needs STARTTLS; a provider in the list needs its key (test data)
     "SMTP_STARTTLS": "true",
     "GROQ_API_KEY": "test-only-groq-key-not-real",

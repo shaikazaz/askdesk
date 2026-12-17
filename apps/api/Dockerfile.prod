@@ -1,0 +1,48 @@
+# Production image for the API and the Celery worker (Prompt 10 prep, SPEC J1).
+# Built on the server: docker compose -f docker-compose.prod.yml build
+# - the code is copied in (no bind mounts), only runtime packages (no dev group)
+# - runs as a normal user (Trivy DS-0002), pip removed (the app runs from /opt/venv by uv)
+# - the fictional demo documents are inside, for `python -m app.seed_demo`
+
+FROM python:3.13-slim AS build
+COPY --from=ghcr.io/astral-sh/uv:0.13.6 /uv /bin/
+# Optional extra CA certificates (infra/certs, see its README); empty folder = no change.
+COPY --from=certs . /usr/local/share/ca-certificates/extra/
+RUN update-ca-certificates
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_COMPILE_BYTECODE=1 \
+    UV_SYSTEM_CERTS=true \
+    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+WORKDIR /app
+COPY pyproject.toml uv.lock .python-version ./
+RUN uv sync --frozen --no-dev --no-install-project
+
+FROM python:3.13-slim
+# Debian security updates, Tesseract OCR (SPEC C6); pip removed (not used at runtime)
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng \
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m pip uninstall -y pip \
+    && useradd --system --uid 10001 --user-group --home-dir /app --no-create-home askdesk \
+    && mkdir -p /data/uploads \
+    && chown askdesk:askdesk /data/uploads
+COPY --from=build /opt/venv /opt/venv
+WORKDIR /app
+COPY alembic.ini ./
+COPY migrations ./migrations
+COPY app ./app
+COPY scripts ./scripts
+COPY --from=demo . /demo_docs/
+ENV PATH="/opt/venv/bin:$PATH" \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    STORAGE_DIR=/data/uploads \
+    DEMO_DOCS_DIR=/demo_docs
+USER askdesk
+EXPOSE 8000
+# The visitor's IP comes from TRUSTED_PROXY_IPS in the app (app/core/proxy.py), so uvicorn's
+# own proxy-header handling is off.
+CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", "--no-proxy-headers"]
