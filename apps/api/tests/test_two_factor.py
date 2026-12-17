@@ -636,7 +636,9 @@ async def test_one_pending_token_cannot_start_two_sessions_even_in_a_race(
     assert (second.status_code, second.json()["error"]["code"]) == (401, "two_factor_expired")
 
 
-async def test_new_backup_codes_lock_the_user_row(db_client, db_session, settings, staff, monkeypatch):
+async def test_new_backup_codes_lock_the_user_row(
+    db_client, db_session, settings, staff, monkeypatch
+):
     # 9C2 AC3: two "new backup codes" at once left 20 valid codes
     from app.services import twofactor as tf
 

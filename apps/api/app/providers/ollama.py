@@ -80,6 +80,8 @@ class OllamaEmbedder:
 
 def _error_text(response: httpx.Response) -> str:
     try:
-        return str(response.json().get("error", ""))[:200]
+        body = response.json()
     except ValueError:
         return response.text[:200]
+    # 9C2 AN3: a list or null body is not an error object
+    return str(body.get("error", "") if isinstance(body, dict) else body)[:200]

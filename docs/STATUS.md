@@ -1,13 +1,24 @@
 # AskDesk Status
 
 ## Current
-Prompt 9C (fixes from the whole-project review): done (2026-12-17). Decisions D37-D42 pending owner approval; human checks in the 9C REPORT.
+Prompt 9C2 (deep-review fixes, round 2): built and tested (2026-12-17). Decisions D43-D46 pending owner approval.
+- [x] Security/deploy: AC1 2FA enable needs (and no longer grants) re-auth; AC2 login re-checks the password after its lock; QA2 ENV required; QA1 CI never cancels main + more E2E paths; QA9 production refusals; QA10 worker waits for a healthy api
+- [x] Answers: AN1-AN11, ST1 (question counts + code-checked arithmetic), ST2 (one "Not in the documents" line), ST3; grounding eval on local Ollama: correct 50.0 → 54.5 with answer-v4; answer-v6 not adopted (D46)
+- [x] Documents: DO1-DO8, DO10, DO11 (+ QA8 stuck-document sweep); dry run of what reprocessing would change: in the REPORT
+- [x] Search: SE1-SE8, ST13 glossary terms, kal/25th/bare weekday, QA7 real concurrency test
+- [x] Trust loop: TR1-TR8, TR10 (TR9 in 9C)
+- [x] Accounts: AC3-AC8
+- [x] Web: WE1-WE3, WE6-WE11; student: ST4, ST5, ST7, ST10; 12 student questions as eval rows (demo dev; pilot rows private)
+- [x] Tests/CI: QA3, QA4, QA6 (QA5 not needed: no flaky E2E left)
+
+## Prompt 9C
+Prompt 9C (fixes from the whole-project review): done (2026-12-17), CI green. Decisions D37-D42 pending owner approval; human checks in the 9C REPORT.
 - [x] 9C.0 Beat running in the dev worker; stale STATUS lines; empty folder/probe file deleted
 - [x] Part P privacy: P1 questions masked before LLM/DB; P2 verified-answer questions masked; P3 audit keeps question length only (migration 0012); P4 draft preview skips unconfirmed personal data; P5 tracebacks/SQL errors masked; P6 Insights screen masked; P7 stale open escalations deleted; P8 privacy page matches the code; P9 email only to the taker; P10 orphan files deleted daily
 - [x] Part Q quota and abuse: Q1-Q3 caps 35/15/80/10 + every LLM call counted atomically + Gemini first for the demo; Q4 email limits; Q5 per-IP login limit + Argon2 off the loop; Q6 password chosen on the verify page (+ ST12 domain hint, Spam/24 h, Resend); Q7 DOCX 30 MB + crash-loop guard; Q8 lockout per email+IP; Q9 password change ends reset links and pending 2FA; Q10 production refusals; Q11 IPv6 /64
 - [x] Part C student correctness: C1 relative-date questions never get/become verified answers (+4 bge-m3 pairs, 0 wrong); C2 publishing a close document flags verified answers (0.55, measured) + "Verified on"; C3/C4 whole-date grounding (Ollama before/after: correct 50.0 = 50.0, 3 unsupported claims removed, D42); C5 rewrite-v2 keeps "tomorrow" + "Answering: ..."; C6 NOT_FOUND only as the token; C7 backup-AI hint; C8 "Not my question" history; C9 reply emails retried hourly + unread badge (+ TR9)
 - [x] Tests (local, 2026-12-17): API 2155 passed + 11 skipped (Docker; the 11 need the repo root and run in CI), ruff clean; web 158 unit passed + 2 skipped, typecheck clean
-- [ ] CI for the final 9C push (see the REPORT)
+- [x] CI green (run 50043207229, commit c73f508: API, web, E2E Playwright on Chromium + WebKit at phone + desktop); security workflow green. The first 9C push failed 2 e2e specs (a race in the new sign-up test, and the menu link name with the new unread badge): fixed in 773cf2f
 
 ## Prompt 9B
 Prompt 9B (security and privacy, SPEC I1-I4): built and tested (2026-12-17); human checks pending (see the REPORT). Decisions D29-D36 pending owner approval (one table at the top of DECISIONS.md).

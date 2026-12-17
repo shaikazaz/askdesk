@@ -253,7 +253,7 @@ def test_numbers_in_markers_are_not_checked():
 
 def test_paragraphs_keep_their_line_breaks():
     text = "First fact [S2].\n\nSecond line of 2026 facts [S2]."
-    assert ground_answer(text, SOURCES).text == "First fact [S2].\nSecond line of 2026 facts [S2]."
+    assert ground_answer(text, SOURCES).text == text  # 9C2 AN6: the blank line stays
 
 
 # --- wording check: the citation follows the words (owner's Q2) ----------------------------
@@ -408,3 +408,67 @@ def test_day_months_reads_the_usual_forms():
     assert day_months("3-5 November") == {(3, 11), (5, 11)}
     assert day_months("Deepavali 29-Oct-2027, Holi 14/Mar") == {(29, 10), (14, 3)}
     assert day_months("May I know the fee? 2026 batch") == set()
+
+
+def test_paragraphs_and_lists_keep_their_markdown_shape():
+    # 9C2 AN6: every answer used to come back as one run-together block
+    sources = {
+        1: src(1, "Hall tickets are issued 3 days before. Bring the ID card and the receipt.")
+    }
+    answer = (
+        "Hall tickets are issued 3 days before the exam [S1].\n\n"
+        "Bring:\n- the ID card\n- the receipt [S1]\n\n"
+        "Ask the office if it is late [S1]."
+    )
+    out = ground_answer(answer, sources).text
+    assert out == answer
+
+
+# --- 9C2 AN11/ST3, ST1, ST2 -------------------------------------------------------------------
+
+
+def test_a_two_digit_number_is_a_year_only_after_a_full_year():
+    sources = {1: src(1, "The academic year 2027-2028 starts in July.")}
+    assert ground_answer("AY 2027-28 starts in July [S1].", sources).kept == 1
+    assert ground_answer("27 students can apply [S1].", sources).kept == 0  # not a year
+
+
+def test_shown_arithmetic_is_checked_by_code():
+    # ST1: "40 classes held, how many can I miss?" (the question's 40 is trusted)
+    sources = {1: src(1, "Students need a minimum of 75% attendance in every course.")}
+    answer = "75% of 40 = 30, so you can miss 40 - 30 = 10 classes [S1]."
+    assert ground_answer(answer, sources, trusted_numbers={40}).kept == 1
+    wrong = "75% of 40 = 32, so you can miss 40 - 32 = 8 classes [S1]."
+    assert ground_answer(wrong, sources, trusted_numbers={40}).kept == 0
+    rounded = "75% of 45 = 33.75, so attend at least 34 classes [S1]."
+    assert ground_answer(rounded, sources, trusted_numbers={45}).kept == 1
+    assert ground_answer(answer, sources).kept == 0  # 40 from nowhere: not grounded
+
+
+def test_one_not_in_the_documents_line_is_allowed():
+    # ST2: say what is missing instead of silently dropping it
+    sources = {1: src(1, "The late fee is Rs 500.")}
+    answer = "The late fee is Rs 500 [S1].\nNot in the documents: whether cash is accepted."
+    out = ground_answer(answer, sources)
+    assert out.kept == 1 and out.dropped_uncited == 0
+    assert "Not in the documents: whether cash is accepted." in out.text
+    two = answer + "\nNot in the documents: the bank name."
+    assert ground_answer(two, sources).dropped_uncited == 1  # only one such line
+    alone = ground_answer("Not in the documents: the fee.", sources)
+    assert alone.kept == 0  # an answer still needs one grounded sentence
+
+
+def test_only_counts_and_percentages_of_the_question_are_trusted():
+    # 9C2 ST1 without breaking the near-miss rule: "5th convocation" is not a count
+    from app.services.grounding import question_counts
+
+    assert question_counts("40 classes hui, kitni miss kar sakta?") == {40}
+    assert question_counts("attendance 72% hai, exam de sakta?") == {72}
+    assert question_counts("When is the 5th convocation ceremony?") == set()
+    assert question_counts("holidays in 2027") == set()
+
+
+def test_an_empty_not_in_the_documents_line_is_dropped():
+    sources = {1: src(1, "Minimum attendance is 75%.")}
+    junk = ground_answer("Not in the documents: [S1] [S2]", sources)
+    assert junk.kept == 0 and junk.dropped_uncited == 1

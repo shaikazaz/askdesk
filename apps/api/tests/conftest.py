@@ -22,6 +22,9 @@ os.environ.update(
         "LOG_LEVEL": "INFO",
         # 9C2 AC5 pads sign-up/reset answers to 400 ms: not in tests (one test sets it)
         "EMAIL_RESPONSE_FLOOR_MS": "0",
+        # 9C2 SE4: a full test run leaves tens of thousands of rolled-back chunks in the HNSW
+        # index (VACUUM never runs mid-run); production keeps the default bound
+        "HNSW_MAX_SCAN_TUPLES": "2000000",
     }
 )
 # Docker passes the real .env to the container (and Settings reads the repo .env on a host):
@@ -43,8 +46,6 @@ os.environ["REDIS_URL"] = urlunsplit(
 # The test client calls the API without the "/api" prefix that Vite and Caddy strip.
 os.environ["API_PATH_PREFIX"] = ""
 
-pytest_plugins = ["pytester"]  # 9C2 QA4 tests the CI-only skip rule
-
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -60,6 +61,8 @@ from app.db.session import get_session
 from app.main import create_app
 from app.services.ingest_queue import RecordingIngestQueue
 from app.services.storage import DiskStorage
+
+pytest_plugins = ["pytester"]  # 9C2 QA4 tests the CI-only skip rule
 
 API_DIR = Path(__file__).resolve().parents[1]
 _FALLBACK_URL = "postgresql+asyncpg://askdesk:askdesk@localhost:5432/askdesk"

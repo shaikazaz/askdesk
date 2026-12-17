@@ -224,3 +224,49 @@ def test_llm_error_is_the_base_of_chain_errors():
     assert issubclass(AllProvidersFailed, LLMError)
     assert issubclass(StreamBroken, LLMError)
     assert not issubclass(PrivacyRuleViolation, LLMError)  # never caught as a fallback
+
+
+# --- 9C2 AN4, AN7 -----------------------------------------------------------------------------
+
+
+async def test_a_daily_limit_is_not_retried_on_the_same_provider():
+    from app.providers.base import LLMNoRetry
+
+    class DailyLimit(FakeLLM):
+        async def complete(self, messages, **options):
+            self.calls.append(list(messages))
+            raise LLMNoRetry("groq: daily limit reached (HTTP 429)")
+
+    groq = DailyLimit(provider="groq")
+    ollama = FakeLLM(["local answer"], provider="ollama")
+    result = await LLMChain([groq, ollama], retries=2, backoff_seconds=0).complete(
+        MESSAGES, scope=PRIVATE
+    )
+    assert result.text == "local answer"
+    assert len(groq.calls) == 1  # not 3
+
+
+async def test_a_failure_while_nothing_was_shown_falls_back():
+    # AN7: the NOT_FOUND gate held "NOT_FO": the reader saw nothing, so this is not a broken
+    # answer: the next provider answers instead.
+    first = FakeLLM(
+        ["NOT_FOUND and more"], provider="groq", stream_chunk_size=6, fail_after_pieces=1
+    )
+    second = FakeLLM(["real answer [S1]"], provider="ollama")
+    chain = LLMChain([first, second], retries=0, backoff_seconds=0)
+    items = await collect(chain.stream(MESSAGES, scope=PRIVATE, still_hidden=lambda: True))
+    assert [i.provider for i in items if isinstance(i, StreamStarted)] == ["groq", "ollama"]
+    assert "".join(i for i in items if isinstance(i, str)).endswith("real answer [S1]")
+    with pytest.raises(StreamBroken):  # text already shown: still a broken stream
+        await collect(
+            LLMChain(
+                [
+                    FakeLLM(
+                        ["abcdefgh"], provider="groq", stream_chunk_size=2, fail_after_pieces=1
+                    ),
+                    second,
+                ],
+                retries=0,
+                backoff_seconds=0,
+            ).stream(MESSAGES, scope=PRIVATE, still_hidden=lambda: False)
+        )

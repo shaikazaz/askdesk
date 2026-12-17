@@ -240,8 +240,7 @@ def personal_data_covered(old: dict[str, Any] | None, new: dict[str, Any] | None
 
 STUCK_AFTER = dt.timedelta(minutes=30)
 STUCK_REASON = (
-    "Processing stopped and did not come back (the worker restarted). Press Reprocess to try "
-    "again."
+    "Processing stopped and did not come back (the worker restarted). Press Reprocess to try again."
 )
 
 

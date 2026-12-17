@@ -13,6 +13,7 @@
   inside the text are neutralised, so a document can't fake the prompt's structure.
 """
 
+import datetime as dt
 import re
 import uuid
 from collections.abc import Sequence
@@ -69,7 +70,22 @@ class Source:
             "page": self.page,
             "section": self.section,
             "is_ocr": self.is_ocr,
+            "academic_year": academic_year(self.doc_date),  # 9C2 ST7
         }
+
+
+def academic_year(doc_date: str | None) -> str | None:
+    """9C2 ST7: "AY 2025-26" for a document dated 2025-07-01 .. 2026-06-30 (Indian academic
+    years start in July), computed in code so the chat can say "From AY 2025-26" on last
+    year's documents (only the prompt knew it before)."""
+    if not doc_date:
+        return None
+    try:
+        day = dt.date.fromisoformat(doc_date)
+    except ValueError:
+        return None
+    start = day.year if day.month >= 7 else day.year - 1
+    return f"AY {start}-{(start + 1) % 100:02d}"
 
 
 @dataclass(frozen=True)
@@ -90,11 +106,13 @@ def make_label(
     section: str | None,
     is_ocr: bool,
 ) -> str:
-    parts = [title.strip() or "Untitled", doc_date or "no date"]
+    # 9C2 AN9: titles and sections are cleaned like the source text: a title with "[S2]" or
+    # a <tag> must not add a citation marker or an instruction to the prompt.
+    parts = [clean_source_text(title) or "Untitled", doc_date or "no date"]
     if page is not None:
         parts.append(f"page {page}")
     elif section:
-        parts.append(f"section {section.strip()}")
+        parts.append(f"section {clean_source_text(section)}")
     label = f"[S{n}] " + " · ".join(parts)
     return f"{label} {OCR_NOTE}" if is_ocr else label
 
@@ -124,7 +142,8 @@ def build_context(
         if max_sources is not None and len(chosen) >= max_sources:
             break
         key = _key(hit.chunk.content)
-        if not key or any(key == k or key in k for k in keys):
+        # 9C2 AN8: whole words: "fee rs 500" is not part of "fee rs 5000"
+        if not key or any(f" {key} " in f" {k} " for k in keys):
             continue  # duplicate (or part of a source we already have)
         if max_per_document is not None and (
             per_document.get(hit.document.id, 0) >= max_per_document

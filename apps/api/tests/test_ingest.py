@@ -465,9 +465,7 @@ async def test_a_rerun_with_new_personal_data_needs_a_new_confirmation(
     assert doc.pii_confirmed_at is None  # must be confirmed again before publishing
 
 
-async def test_a_document_stuck_in_processing_is_requeued_once_then_failed(
-    db_session, ws, redis
-):
+async def test_a_document_stuck_in_processing_is_requeued_once_then_failed(db_session, ws, redis):
     # 9C2 QA8: a lost job (worker restart, Redis restart) left it "processing" for ever
     from app.core.security import utcnow
     from app.services.ingest_queue import RecordingIngestQueue

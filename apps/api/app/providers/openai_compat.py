@@ -19,6 +19,7 @@ from app.core.logging import get_logger
 from app.providers.base import (
     ChatMessage,
     LLMError,
+    LLMNoRetry,
     LLMResult,
     LLMUsage,
     ProviderNotAvailableError,
@@ -61,11 +62,11 @@ class OpenAICompatibleLLM:
         self.warn_on_truncation = warn_on_truncation
         self._transport = transport
 
-    def _client(self) -> httpx.AsyncClient:
+    def _client(self, timeout: float | None = None) -> httpx.AsyncClient:
         headers = {"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}
         return httpx.AsyncClient(
             base_url=self.base_url,
-            timeout=httpx.Timeout(self.timeout, connect=10),
+            timeout=httpx.Timeout(timeout or self.timeout, connect=10),
             headers=headers,
             transport=self._transport,
         )
@@ -116,7 +117,7 @@ class OpenAICompatibleLLM:
             )
 
     async def complete(self, messages: Sequence[ChatMessage], **options) -> LLMResult:
-        async with self._client() as client:
+        async with self._client(options.get("timeout")) as client:
             try:
                 response = await client.post(
                     "/chat/completions", json=self._body(messages, False, options)
@@ -130,6 +131,9 @@ class OpenAICompatibleLLM:
             except (ValueError, KeyError, IndexError, TypeError) as exc:
                 raise LLMError(f"{self.provider}: reply without an answer") from exc
             self._check_finish(data["choices"][0])
+            if not text.strip() and data["choices"][0].get("finish_reason") == "length":
+                # 9C2 AN5: reasoning used the whole budget: not an answer, try the next one
+                raise LLMError(f"{self.provider}: the reply was cut before any text")
         usage = _usage(data.get("usage"))
         self._check_usage(messages, usage)
         return LLMResult(
@@ -143,7 +147,8 @@ class OpenAICompatibleLLM:
     async def stream(self, messages: Sequence[ChatMessage], **options) -> AsyncIterator[str]:
         on_usage: Callable[[LLMUsage], None] | None = options.pop("on_usage", None)
         body = self._body(messages, True, options)
-        async with self._client() as client:
+        got_text = cut = False
+        async with self._client(options.get("timeout")) as client:
             try:
                 async with client.stream("POST", "/chat/completions", json=body) as response:
                     if response.status_code >= 400:
@@ -162,11 +167,15 @@ class OpenAICompatibleLLM:
                                 on_usage(usage)
                         for choice in event.get("choices") or []:
                             self._check_finish(choice)
+                            cut = cut or choice.get("finish_reason") == "length"
                             piece = (choice.get("delta") or {}).get("content")
                             if piece:
+                                got_text = True
                                 yield piece
             except httpx.TransportError as exc:  # also a timeout in the middle of the stream
                 raise LLMError(f"{self.provider}: connection failed ({_name(exc)})") from exc
+        if cut and not got_text:  # 9C2 AN5: an empty, cut reply: let the chain fall back
+            raise LLMError(f"{self.provider}: the reply was cut before any text")
 
 
 def _name(exc: Exception) -> str:
@@ -180,16 +189,19 @@ def _raise_for_status(provider: str, response: httpx.Response) -> None:
         # Groq's free tier has per-minute AND per-day limits; only the per-minute one is worth
         # waiting for. Its message says which ("tokens per day (TPD)", "requests per day").
         if "per day" in response.text.lower():
-            raise LLMError(f"{provider}: daily limit reached (HTTP 429)")
+            raise LLMNoRetry(f"{provider}: daily limit reached (HTTP 429)")  # 9C2 AN4
         raise LLMError(f"{provider}: rate limited (HTTP 429)")
-    if response.status_code >= 500:
+    if response.status_code >= 500 or response.status_code == 408:
         raise LLMError(f"{provider}: server error (HTTP {response.status_code})")
     # 4xx: wrong model name, bad key, ... The provider's message never holds our key.
+    # 9C2 AN3: the body may be any JSON (a list, null), not only an error object.
     try:
-        detail = str(response.json().get("error", ""))[:200]
+        body = response.json()
+        detail = str(body.get("error", "") if isinstance(body, dict) else body)[:200]
     except ValueError:
         detail = response.text[:200]
-    raise LLMError(f"{provider}: request refused (HTTP {response.status_code}) {detail}")
+    # 9C2 AN4: the same request would be refused again: no retry on this provider
+    raise LLMNoRetry(f"{provider}: request refused (HTTP {response.status_code}) {detail}")
 
 
 def _parse_sse_line(provider: str, line: str) -> dict | str | None:
@@ -217,9 +229,11 @@ def _usage(raw: Any) -> LLMUsage:
 # --- builders (registered in providers.factory) --------------------------------------------
 
 
-def _common(s: Settings) -> dict:
+def _common(s: Settings, *, cloud: bool = False) -> dict:
     return {
-        "timeout": s.LLM_TIMEOUT_SECONDS,
+        # 9C2 AN4: a cold local model may need minutes; a cloud API that is silent for
+        # 30 s is down or overloaded, so the next provider gets the turn sooner.
+        "timeout": s.CLOUD_LLM_TIMEOUT_SECONDS if cloud else s.LLM_TIMEOUT_SECONDS,
         "max_tokens": s.LLM_MAX_TOKENS,
         "temperature": s.LLM_TEMPERATURE,
     }
@@ -249,7 +263,7 @@ def build_groq(s: Settings) -> OpenAICompatibleLLM:
         base_url=s.GROQ_BASE_URL,
         model=s.GROQ_MODEL,
         api_key=_key(s, "GROQ_API_KEY"),
-        **_common(s),
+        **_common(s, cloud=True),
     )
 
 
@@ -259,7 +273,7 @@ def build_gemini(s: Settings) -> OpenAICompatibleLLM:
         base_url=s.GEMINI_BASE_URL,
         model=s.GEMINI_MODEL,
         api_key=_key(s, "GEMINI_API_KEY"),
-        **_common(s),
+        **_common(s, cloud=True),
     )
 
 

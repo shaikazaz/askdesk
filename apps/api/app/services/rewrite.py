@@ -69,6 +69,7 @@ async def rewrite_question(
     question: str,
     *,
     history_limit: int = 6,
+    timeout_seconds: float | None = None,
 ) -> Rewrite:
     if not history:
         return Rewrite(question, rewritten=False, used_llm=False)
@@ -77,7 +78,12 @@ async def rewrite_question(
         # 9C Q3: "low" reasoning, or gpt-oss may spend all 120 tokens thinking and return
         # nothing (an empty reply falls back to the original question below).
         result = await chain.complete(
-            messages, scope=scope, temperature=0.0, max_tokens=120, reasoning_effort="low"
+            messages,
+            scope=scope,
+            temperature=0.0,
+            max_tokens=120,
+            reasoning_effort="low",
+            timeout=timeout_seconds,  # 9C2 AN4: short; on timeout the original question is used
         )
     except PrivacyRuleViolation:
         raise

@@ -155,14 +155,86 @@ def _claimed_numbers(unit: str) -> set[int]:
     return numbers_in("\n".join(lines))
 
 
-def _supported(n: int, allowed: set[int]) -> bool:
+_SHORT_YEAR = re.compile(r"\b(?:19|20)\d{2}\s*[-\u2013/]\s*(\d{2})\b")
+
+
+def _supported(n: int, allowed: set[int], short_years: set[int] = frozenset()) -> bool:
     """A full year must appear as written: "AY 2025-26" does not ground "2026" (owner's Q4
-    mistake came from exactly that calendar)."""
+    mistake came from exactly that calendar). A two-digit number counts as a short year
+    only where the unit writes it after a full year ("2027-28"), 9C2 AN11/ST3: before, any
+    "26" (26 students) passed when a source said 2026."""
     if n == 0 or n in allowed:  # "11:00" -> 0 says nothing
         return True
-    if n < 100:  # "2027-28" when the source writes "2027-2028"
+    if n < 100 and n in short_years:  # "2027-28" when the source writes "2027-2028"
         return any(a >= 1900 and a % 100 == n for a in allowed)
     return False
+
+
+# 9C2 ST1: arithmetic the answer shows ("75% of 40 = 30", "40 - 30 = 10") is checked by code;
+# its result is then grounded when its inputs are.
+_NUM = r"(\d+(?:\.\d+)?)"
+_PERCENT_OF = re.compile(rf"{_NUM}\s*%\s*of\s*{_NUM}\s*(?:=|is|are)\s*{_NUM}", re.I)
+_OPERATION = re.compile(rf"{_NUM}\s*([+\-\u2212x\u00d7*/\u00f7])\s*{_NUM}\s*=\s*{_NUM}")
+
+
+def _close(a: float, b: float) -> bool:
+    return abs(a - b) <= 0.01 * max(1.0, abs(b))
+
+
+def checked_results(unit: str, allowed: set[int]) -> set[int]:
+    """Results of the calculations in the unit whose inputs are allowed and whose result
+    is right (also rounded up or down: "at least 34" after "75% of 45 = 33.75")."""
+    import math
+
+    found: set[int] = set()
+
+    def grounded(*values: str) -> bool:
+        return all(float(v) == int(float(v)) and int(float(v)) in allowed for v in values)
+
+    for match in _PERCENT_OF.finditer(unit):
+        pct, base, result = match.groups()
+        if grounded(pct, base) and _close(float(pct) * float(base) / 100, float(result)):
+            value = float(result)
+            found |= {math.floor(value), math.ceil(value)}
+    for match in _OPERATION.finditer(unit):
+        a, op, b, result = match.groups()
+        x, y, r = float(a), float(b), float(result)
+        ops = {"+": x + y, "-": x - y, "\u2212": x - y, "x": x * y, "\u00d7": x * y, "*": x * y}
+        if op in "/\u00f7":
+            ops[op] = x / y if y else float("nan")
+        if grounded(a, b) and _close(ops[op], r):
+            found |= {math.floor(r), math.ceil(r)}
+    return found
+
+
+NOT_IN_DOCUMENTS = re.compile(r"^\s*\**not in the documents\**\s*:", re.I)
+
+# 9C2 ST1: the question's own counts and percentages ("40 classes held", "72% hai") need no
+# source. Ordinals, years and dates do: "the 5th convocation" must not ground "5th" (a
+# near-miss question about a convocation the documents don't list).
+_QUESTION_COUNT = re.compile(
+    r"(?<![\d.])(\d+(?:\.\d+)?)(?!\s*(?:st|nd|rd|th)\b)\s*(?:%|percent\b|per cent\b|"
+    r"(?:classes|class|lectures|lecture|periods|days|hours|credits|marks|subjects|courses|"
+    r"times|leaves|attempts|students)\b|(?:hui|hue|held|attended)\b)",
+    re.I,
+)
+
+
+def question_counts(question: str) -> set[int]:
+    """Whole numbers the student gave as counts or percentages (see _QUESTION_COUNT)."""
+    out = set()
+    for match in _QUESTION_COUNT.finditer(question):
+        value = float(match.group(1))
+        if value == int(value) and value < 1900:
+            out.add(int(value))
+    return out
+
+
+def _says_what_is_missing(unit: str) -> bool:
+    """A real "Not in the documents: <part>." line names the part in words (qwen once wrote
+    "Not in the documents: [S1] [S2] ..." instead of answering)."""
+    rest = NOT_IN_DOCUMENTS.sub("", _MARKER.sub(" ", unit), count=1)
+    return len(_WORD.findall(rest)) >= 2
 
 
 def day_months(text: str) -> set[tuple[int, int]]:
@@ -230,7 +302,13 @@ def _missing_numbers(
             allowed |= _source_numbers(sources[n], unit)
         else:  # before 9C: label and content numbers, no date check
             allowed |= numbers_in(sources[n].label) | numbers_in(sources[n].content)
-    missing = {n for n in _claimed_numbers(unit) if not _supported(n, allowed)}
+    for _ in range(3):  # 9C2 ST1: "75% of 40 = 30" then "40 - 30 = 10" (chained steps)
+        more = checked_results(unit, allowed) - allowed
+        if not more:
+            break
+        allowed |= more
+    short_years = {int(m.group(1)) for m in _SHORT_YEAR.finditer(unit)}
+    missing = {n for n in _claimed_numbers(unit) if not _supported(n, allowed, short_years)}
     if not whole_dates:
         return sorted(missing)
     chosen = [sources[n] for n in cited]
@@ -300,8 +378,9 @@ def ground_answer(
     model (the dates it resolved from "tomorrow" or "next week", SPEC D10). They need no
     source."""
     text = move_markers_before_stop(text)
-    kept_paragraphs: list[tuple[str, list[str]]] = []
+    kept_paragraphs: list[tuple[str, list[str], int]] = []
     kept = uncited = ungrounded = moved = 0
+    said_missing = False
     unsupported: list[int] = []
     lines = []
     for kind, units, paragraph in _paragraphs(text):
@@ -321,6 +400,14 @@ def ground_answer(
         kept_units = []
         for unit in units:
             cited = _cited(unit, sources) or cover
+            if NOT_IN_DOCUMENTS.match(unit) and not _says_what_is_missing(unit):
+                uncited += 1  # an empty "Not in the documents:" line
+                continue
+            if not cited and NOT_IN_DOCUMENTS.match(unit) and not said_missing:
+                # 9C2 ST2: one honest "Not in the documents: <part>." needs no source
+                said_missing = True
+                kept_units.append(unit)
+                continue
             if not cited:
                 uncited += 1
                 continue
@@ -334,10 +421,17 @@ def ground_answer(
             kept_units.append(unit)
             kept += 1
         if kept_units:
-            kept_paragraphs.append((kind, kept_units))
-    final = "\n".join(
-        units[0] if kind == "list" else " ".join(units) for kind, units in kept_paragraphs
-    )
+            kept_paragraphs.append((kind, kept_units, paragraph))
+    # 9C2 AN6: keep the Markdown shape: lines of one paragraph stay on their own lines,
+    # paragraphs and lists stay apart by a blank line (they were all run together before).
+    pieces: list[str] = []
+    last_paragraph = None
+    for kind, units, paragraph in kept_paragraphs:
+        if pieces:
+            pieces.append("\n" if paragraph == last_paragraph else "\n\n")
+        pieces.append(units[0] if kind == "list" else " ".join(units))
+        last_paragraph = paragraph
+    final = "".join(pieces)
     return Grounded(
         text=final,
         kept=kept,

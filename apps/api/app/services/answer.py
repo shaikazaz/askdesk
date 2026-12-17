@@ -16,6 +16,7 @@ Every outcome is saved as an assistant message: answer_type, citations, tokens, 
 provider, model and prompt_version.
 """
 
+import asyncio
 import datetime as dt
 import time
 import uuid
@@ -23,6 +24,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
 
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -31,7 +33,7 @@ from app.core.ratelimit import KOLKATA
 from app.core.security import utcnow
 from app.ingest.chunking import count_tokens
 from app.ingest.pii import without_masked
-from app.models import Conversation, Message, Workspace
+from app.models import Conversation, Document, Message, Workspace
 from app.providers.base import Embedder, EmbeddingError, LLMUsage
 from app.providers.chain import (
     AllProvidersFailed,
@@ -47,9 +49,9 @@ from app.services.clarify import clarify_message, closest_documents, is_vague
 from app.services.context import add_catalog, build_context
 from app.services.datecheck import date_warnings
 from app.services.freshness import annotate_citations
-from app.services.grounding import day_months, ground_answer, numbers_in
+from app.services.grounding import day_months, ground_answer, numbers_in, question_counts
 from app.services.language import language_note
-from app.services.permissions import Viewer
+from app.services.permissions import Viewer, document_filter
 from app.services.prompts import answer_messages, format_today, today_in_kolkata
 from app.services.query_rewrite import rewrite_for_search
 from app.services.retrieve import Retrieval, retrieve
@@ -110,6 +112,15 @@ class AskContext:
     search_rewriter: Any = None  # a ready rewriter (the eval runner's cached one) wins
     # Questions this user has left today (None: guests / not counted), sent in meta (ST10).
     remaining_today: int | None = None
+    # 9C2 AN1: plain copies of the ids, made at the start. After a rollback the ORM objects
+    # are expired and reading `workspace.id` again needs the database (MissingGreenlet), so
+    # an unexpected error could not be saved.
+    workspace_id: Any = None
+    conversation_id: Any = None
+
+    def __post_init__(self) -> None:
+        self.workspace_id = self.workspace.id
+        self.conversation_id = self.conversation.id
 
 
 @dataclass
@@ -178,15 +189,41 @@ def question_notes(found: Retrieval, question: str = "") -> list[str]:
     return notes
 
 
-def _nothing_found(ctx: AskContext, question: str, found: Retrieval, **kw) -> Outcome:
+async def searched_note(ctx: AskContext) -> str:
+    """9C2 ST4: say what was searched, so "not found" doesn't read as "the bot doesn't know":
+    "Searched 27 published documents; the newest is Circular 16 (11 Dec 2026)." Counted
+    through the one permission filter (what this asker may see)."""
+    viewer_docs = document_filter(ctx.viewer, preview_drafts=ctx.preview_drafts)
+    count = await ctx.session.scalar(select(func.count()).select_from(Document).where(viewer_docs))
+    newest = (
+        await ctx.session.execute(
+            select(Document.title, Document.doc_date)
+            .where(viewer_docs, Document.doc_date.is_not(None))
+            .order_by(Document.doc_date.desc(), Document.id)
+            .limit(1)
+        )
+    ).first()
+    if not count:
+        return "There are no published documents to search yet."
+    noun = "document" if count == 1 else "documents"
+    text = f"Searched {count} published {noun}"
+    if newest is not None:
+        title, day = newest
+        text += f"; the newest is {title} ({day.day} {day.strftime('%b %Y')})"
+    return text + "."
+
+
+async def _nothing_found(ctx: AskContext, question: str, found: Retrieval, **kw) -> Outcome:
     """SPEC D12: not a dead end. A too-vague question gets a clarifying question listing the
-    closest documents; any other question gets "not found" plus those documents."""
+    closest documents; any other question gets "not found" plus those documents, and what
+    was searched (9C2 ST4)."""
     suggestions = closest_documents(
         found.result.candidates, min_similarity=ctx.settings.SUGGEST_MIN_SIMILARITY
     )
     if suggestions and is_vague(question):
         return Outcome("clarify", clarify_message(suggestions), suggestions=suggestions, **kw)
-    return Outcome("not_found", NOT_FOUND_MESSAGE, suggestions=suggestions, **kw)
+    message = f"{NOT_FOUND_MESSAGE} {await searched_note(ctx)}"
+    return Outcome("not_found", message, suggestions=suggestions, **kw)
 
 
 def _ms(ctx: AskContext) -> int:
@@ -195,8 +232,8 @@ def _ms(ctx: AskContext) -> int:
 
 async def _save(ctx: AskContext, outcome: Outcome) -> Message:
     message = Message(
-        workspace_id=ctx.workspace.id,
-        conversation_id=ctx.conversation.id,
+        workspace_id=ctx.workspace_id,
+        conversation_id=ctx.conversation_id,
         role="assistant",
         content=outcome.content,
         answer_type=outcome.answer_type,
@@ -228,7 +265,7 @@ async def _finish(ctx: AskContext, outcome: Outcome) -> Event:
     )
     data = {
         "message_id": str(message.id),
-        "conversation_id": str(ctx.conversation.id),
+        "conversation_id": str(ctx.conversation_id),
         "answer_type": outcome.answer_type,
         "content": outcome.content,
         "citations": outcome.citations,
@@ -300,10 +337,33 @@ async def _use_llm(ctx: AskContext) -> bool:
     return allowed is not False
 
 
+DISCONNECTED_MESSAGE = "The answer stopped because the page was closed. Please ask again."
+
+
+async def _save_disconnected(ctx: AskContext) -> None:
+    """9C2 AN2: the phone locked or the tab closed mid-answer. The quota was used, so the
+    question is saved with an error row (shielded: the request task is being cancelled)."""
+    try:
+        await ctx.session.rollback()
+        await asyncio.shield(
+            _save(ctx, Outcome("error", DISCONNECTED_MESSAGE, error_code="client_gone"))
+        )
+    except Exception:  # the connection may already be gone: nothing more to do
+        log.warning("answer_disconnect_not_saved")
+
+
 async def answer_events(ctx: AskContext) -> AsyncIterator[Event]:
+    finished = False
     try:
         async for event in _answer(ctx):
+            if event.name in ("done", "error"):
+                finished = True
             yield event
+    except (asyncio.CancelledError, GeneratorExit):
+        if not finished:
+            log.info("answer_client_gone")
+            await _save_disconnected(ctx)
+        raise
     except Exception:
         log.exception("answer_failed")
         await ctx.session.rollback()
@@ -324,19 +384,26 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     if history and not await _use_llm(ctx):
         ctx.verified_only, history = True, []  # the cap was reached just now
     rewrite = await rewrite_question(
-        ctx.chain, scope, history, question, history_limit=s.REWRITE_HISTORY_MESSAGES
+        ctx.chain,
+        scope,
+        history,
+        question,
+        history_limit=s.REWRITE_HISTORY_MESSAGES,
+        timeout_seconds=s.REWRITE_TIMEOUT_SECONDS,
     )
     standalone = rewrite.question
     ctx.user_message.standalone_question = standalone
     yield Event(
         "meta",
         {
-            "conversation_id": str(ctx.conversation.id),
+            "conversation_id": str(ctx.conversation_id),
             "user_message_id": str(ctx.user_message.id),
             "standalone_question": standalone,
             "prompt_version": s.ANSWER_PROMPT_VERSION,
             "mode": "verified_only" if ctx.verified_only else "normal",
             "remaining_today": ctx.remaining_today,
+            # 9C2 ST10: "12 of 15 left today"
+            "daily_limit": s.MEMBER_ASK_PER_DAY if ctx.remaining_today is not None else None,
         },
     )
     # Search never sees masked personal data (9C P1): "AP*****03" only adds noise.
@@ -355,7 +422,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     if ctx.verified_only:
         events = (
             None
-            if ctx.skip_verified
+            if ctx.skip_verified or not ctx.verified_matching  # 9C2 TR2: the flag rules all
             else await _verified(ctx, standalone, vector, reason="daily_cap")
         )
         if events is None:
@@ -400,7 +467,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             best_similarity=result.best_similarity,
             keyword_hits=result.keyword_count,
         )
-        yield await _finish(ctx, _nothing_found(ctx, standalone, found))  # E3: no LLM call
+        yield await _finish(ctx, await _nothing_found(ctx, standalone, found))  # E3: no LLM call
         return
 
     # E2 + E1: prompt and streamed answer
@@ -428,7 +495,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     if not await _use_llm(ctx):  # E5: the cap was reached while this question was searched
         events = (
             None
-            if ctx.skip_verified
+            if ctx.skip_verified or not ctx.verified_matching  # 9C2 TR2: the flag rules all
             else await _verified(ctx, standalone, vector, reason="daily_cap")
         )
         if events is None:
@@ -438,10 +505,18 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         for event in events:
             yield event
         return
+
+    def still_hidden() -> bool:  # 9C2 AN7: nothing of this reply was shown yet
+        return not gate.decided or gate.not_found
+
     try:
-        async for item in ctx.chain.stream(messages, scope=scope, on_usage=usage.append):
+        async for item in ctx.chain.stream(
+            messages, scope=scope, on_usage=usage.append, still_hidden=still_hidden
+        ):
             if isinstance(item, StreamStarted):
+                # a new attempt (the first, or the next provider after a hidden failure)
                 provider, model = item.provider, item.model
+                full, gate, cited = "", NotFoundGate(), set()
                 continue
             full += item
             shown = gate.feed(item)
@@ -460,7 +535,9 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         # friendly message.
         log.warning("all_llm_providers_failed", error=str(exc)[:300])
         events = (
-            None if ctx.skip_verified else await _verified(ctx, standalone, vector, reason="outage")
+            None
+            if ctx.skip_verified or not ctx.verified_matching  # 9C2 TR2
+            else await _verified(ctx, standalone, vector, reason="outage")
         )
         if events is None:
             outcome = Outcome("error", LLM_DOWN_MESSAGE, error_code="llm_unavailable")
@@ -469,6 +546,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             yield event
         return
     except StreamBroken:
+        # 9C2 AN10: the tokens were spent anyway; save estimates (the provider sent no usage)
         yield await _finish(
             ctx,
             Outcome(
@@ -478,6 +556,8 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
                 model=model,
                 prompt_version=s.ANSWER_PROMPT_VERSION,
                 error_code="stream_broken",
+                prompt_tokens=estimate_tokens(messages),
+                completion_tokens=count_tokens(full),
             ),
         )
         return
@@ -494,7 +574,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     if gate.not_found or not check.has_citations:
         if not gate.not_found:
             log.info("answer_without_valid_citations", invalid=check.invalid)
-        yield await _finish(ctx, _nothing_found(ctx, standalone, found, **common))
+        yield await _finish(ctx, await _nothing_found(ctx, standalone, found, **common))
         return
     # Grounding check: move a citation to the source the sentence's wording comes from, drop
     # uncited sentences and sentences with numbers their cited sources don't contain;
@@ -505,10 +585,11 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     resolved = format_today(today) + " " + " ".join(found.date_notes)
     if s.GROUNDING_WHOLE_DATES and not found.date_notes:
         resolved = ""
+    # 9C2 ST1: counts and percentages the student wrote ("40 classes held") need no source
     grounded = ground_answer(
         check.text,
         sources,
-        trusted_numbers=numbers_in(resolved),
+        trusted_numbers=numbers_in(resolved) | question_counts(standalone),
         trusted_dates=day_months(resolved),
         whole_dates=s.GROUNDING_WHOLE_DATES,
     )
@@ -521,7 +602,9 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         # Counts only: the dropped text and numbers may hold personal data (SPEC I4).
         log.info("answer_checked", kept=grounded.kept, **checks)
     if grounded.kept == 0:
-        yield await _finish(ctx, _nothing_found(ctx, standalone, found, checks=checks, **common))
+        yield await _finish(
+            ctx, await _nothing_found(ctx, standalone, found, checks=checks, **common)
+        )
         return
     final = check_citations(grounded.text, allowed)
     citations = [sources[n].citation() for n in final.valid]

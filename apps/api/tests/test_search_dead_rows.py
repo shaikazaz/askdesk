@@ -40,3 +40,17 @@ async def test_hybrid_search_finds_the_live_chunk_among_many_dead_ones(db_sessio
     )
     assert result.vector_count == 1
     assert result.hits[0].chunk.content == TARGET
+
+
+async def test_large_workspaces_use_the_index_small_ones_an_exact_scan(db_session, settings):
+    # 9C2 SE4: the switch between the two (the EXPLAIN test in test_search shows the index
+    # can be used at all)
+    ws = await make_workspace(db_session)
+    await make_doc_with_chunks(db_session, ws, [TARGET], title="Library guide")
+    viewer = Viewer(workspace_id=ws.id, role="member")
+    for exact_below in (0, 10):  # 0: always the index path; 10: this workspace is small
+        s = settings.model_copy(update={"VECTOR_EXACT_BELOW": exact_below})
+        result = await hybrid_search(
+            db_session, viewer, QUESTION, EMBEDDER.vector(QUESTION), settings=s
+        )
+        assert result.hits[0].chunk.content == TARGET

@@ -81,6 +81,9 @@ async def _vector_search(
     limit: int,
     ef_search: int,
     preview_drafts: bool,
+    max_scan_tuples: int = 50_000,
+    scan_mem_multiplier: int = 4,
+    exact_below: int = 20_000,
 ) -> list[tuple[Chunk, Document, float]]:
     # Like SET LOCAL (is_local = true): lasts until the end of the current transaction only.
     # set_config takes a bound parameter, so no value is ever formatted into SQL (Semgrep).
@@ -88,7 +91,33 @@ async def _vector_search(
         text("SELECT set_config('hnsw.ef_search', :value, true)"), {"value": str(int(ef_search))}
     )
     await session.execute(text("SET LOCAL hnsw.iterative_scan = strict_order"))
-    rows = await session.execute(vector_query(viewer, vector, limit, preview_drafts))
+    # 9C2 SE4: now that the index is really used, the iterative scan stops after this many
+    # index entries (pgvector's default is 20000). Deleted and rolled-back chunks stay in the
+    # index until VACUUM, so after a big reprocess (or a full test run) the default could stop
+    # before the live rows. Bound it, but well above the default.
+    await session.execute(
+        text("SELECT set_config('hnsw.max_scan_tuples', :value, true)"),
+        {"value": str(int(max_scan_tuples))},
+    )
+    # ... and it also stops when its memory (work_mem x this) is full
+    await session.execute(
+        text("SELECT set_config('hnsw.scan_mem_multiplier', :value, true)"),
+        {"value": str(int(scan_mem_multiplier))},
+    )
+    # 9C2 SE4: a workspace with few chunks gets an exact scan (always the true nearest rows;
+    # an approximate index walk over many dead or other-workspace entries can come back
+    # short). Large workspaces use the HNSW index, which the query no longer blocks.
+    size = await session.scalar(
+        select(func.count()).select_from(Chunk).where(Chunk.workspace_id == viewer.workspace_id)
+    )
+    exact = (size or 0) < exact_below
+    if exact:
+        await session.execute(text("SET LOCAL enable_indexscan = off"))
+    try:
+        rows = await session.execute(vector_query(viewer, vector, limit, preview_drafts))
+    finally:
+        if exact:
+            await session.execute(text("SET LOCAL enable_indexscan = on"))
     found = [(c, d, float(s)) for c, d, s in rows.all()]
     found.sort(key=lambda r: (-r[2], str(r[0].id)))  # stable order for equal distances
     return found
@@ -215,6 +244,9 @@ async def hybrid_search(
             question_vector,
             limit=settings.SEARCH_VECTOR_TOP_K,
             ef_search=settings.HNSW_EF_SEARCH,
+            max_scan_tuples=settings.HNSW_MAX_SCAN_TUPLES,
+            scan_mem_multiplier=settings.HNSW_SCAN_MEM_MULTIPLIER,
+            exact_below=settings.VECTOR_EXACT_BELOW,
             preview_drafts=preview_drafts,
         )
         if question_vector is not None

@@ -20,7 +20,7 @@ from urllib.parse import urlsplit
 
 from app.core.config import Settings
 from app.core.logging import get_logger
-from app.providers.base import ChatMessage, LLMClient, LLMError, LLMResult
+from app.providers.base import ChatMessage, LLMClient, LLMError, LLMNoRetry, LLMResult
 
 log = get_logger("app.providers.chain")
 
@@ -119,7 +119,10 @@ class LLMChain:
         self, messages: Sequence[ChatMessage], *, scope: DataScope, **options
     ) -> LLMResult:
         errors: list[str] = []
+        skip: set[int] = set()  # clients that said "don't try me again" (9C2 AN4)
         for client, attempt in self._attempts(scope):
+            if id(client) in skip:
+                continue
             if attempt:
                 await self._wait(attempt - 1)
             _guard(client, scope)
@@ -128,14 +131,29 @@ class LLMChain:
             except LLMError as exc:
                 errors.append(str(exc))
                 log.warning("llm_call_failed", provider=client.provider, attempt=attempt + 1)
+                if isinstance(exc, LLMNoRetry):
+                    skip.add(id(client))
         raise AllProvidersFailed("; ".join(errors) or "no provider is allowed for this workspace")
 
     async def stream(
-        self, messages: Sequence[ChatMessage], *, scope: DataScope, **options
+        self,
+        messages: Sequence[ChatMessage],
+        *,
+        scope: DataScope,
+        still_hidden: Callable[[], bool] | None = None,
+        **options,
     ) -> AsyncIterator[StreamStarted | str]:
-        """Yields StreamStarted(provider, model) once, then text pieces."""
+        """Yields StreamStarted(provider, model) at the start of each attempt that sends
+        text, then text pieces. A consumer starts its text again at every StreamStarted.
+
+        still_hidden (9C2 AN7): True while the consumer has shown nothing to the reader (its
+        NOT_FOUND gate is still holding the start of the reply). A failure then is not a
+        broken answer: the next provider is tried, as if no text had arrived."""
         errors: list[str] = []
+        skip: set[int] = set()
         for client, attempt in self._attempts(scope):
+            if id(client) in skip:
+                continue
             if attempt:
                 await self._wait(attempt - 1)
             _guard(client, scope)
@@ -153,9 +171,11 @@ class LLMChain:
                     attempt=attempt + 1,
                     after_text=sent_text,
                 )
-                if sent_text:
+                if sent_text and not (still_hidden is not None and still_hidden()):
                     raise StreamBroken(str(exc)) from exc
                 errors.append(str(exc))
+                if isinstance(exc, LLMNoRetry):
+                    skip.add(id(client))
                 continue
             if not sent_text:  # an empty reply still counts as an answer from this provider
                 yield StreamStarted(client.provider, client.model)

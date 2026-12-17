@@ -71,6 +71,8 @@ class Settings(BaseSettings):
     GEMINI_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta/openai"
     # Answer generation (SPEC E1, E6)
     LLM_TIMEOUT_SECONDS: float = 180  # a cold local model can take a while to load
+    CLOUD_LLM_TIMEOUT_SECONDS: float = 30  # Groq, Gemini (9C2 AN4)
+    REWRITE_TIMEOUT_SECONDS: float = 15  # the follow-up rewrite is optional (9C2 AN4)
     # Answer tokens per reply. Reasoning models (Groq gpt-oss) spend hidden reasoning tokens
     # from this budget: 700 once left no room for the answer (Q4, 2026-12-16). qwen2.5:3b
     # stops after ~50 tokens, so a higher cap costs it nothing.
@@ -124,6 +126,12 @@ class Settings(BaseSettings):
     RELATIVE_DATES: bool = True  # SPEC D10: resolve today/tomorrow/next week before search
     GLOSSARY_EXPANSION: bool = True  # SPEC D8: also search with the meanings of abbreviations
     HNSW_EF_SEARCH: int = 100
+    # 9C2 SE4: index entries the iterative HNSW scan may visit (dead rows count too)
+    HNSW_MAX_SCAN_TUPLES: int = Field(default=50_000, ge=1_000)
+    HNSW_SCAN_MEM_MULTIPLIER: int = Field(default=4, ge=1, le=64)  # x work_mem (4 MB)
+    # Below this many chunks in a workspace the vector search is exact (a scan); above it the
+    # HNSW index is used (9C2 SE4). The pilot has ~900 chunks.
+    VECTOR_EXACT_BELOW: int = Field(default=20_000, ge=0)
     CONTEXT_TOKEN_BUDGET: int = 6000
     # At most this many chunks of one document in the answer context (owner, 2026-12-16):
     # one long document (the AY 2025-26 calendar had 5 of 8 sources in Q4) must not crowd
@@ -132,6 +140,8 @@ class Settings(BaseSettings):
     # The ranking itself follows that rule (extra chunks move down, SPEC D9 row chunks).
     SEARCH_DIVERSIFY: bool = True
     # Which app/prompts/answer_v<N>.txt answers use (SPEC E2); saved with every answer.
+    # answer-v6 (9C2 ST1/ST2: v4 + "show the working" + "Not in the documents: ..." line) is
+    # measured against v4 on local Ollama before it can become the default (DECISIONS D46).
     ANSWER_PROMPT_VERSION: str = Field(default="answer-v4", pattern=r"^answer-v\d+$")
     REWRITE_HISTORY_MESSAGES: int = 6  # earlier messages shown to the follow-up rewrite
 
@@ -209,6 +219,9 @@ class Settings(BaseSettings):
     # and EMAIL_DAILY_CAP a day in total (Gmail allows ~500). Over: still 202, no email.
     EMAIL_PER_ADDRESS_MINUTES: int = Field(default=10, ge=0)
     EMAIL_DAILY_CAP: int = Field(default=300, ge=1)
+    # 9C2 AC5: sign-up and reset answer after at least this long, so the time does not tell
+    # whether the email has an account (a real one does more work: token, email queue).
+    EMAIL_RESPONSE_FLOOR_MS: int = Field(default=400, ge=0, le=5000)
     GUEST_SESSIONS_PER_IP_PER_HOUR: int = 5
     CSP_REPORTS_PER_MINUTE: int = 20  # per IP (SPEC I2: POST /csp-report has no login)
 

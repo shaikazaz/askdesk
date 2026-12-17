@@ -180,3 +180,11 @@ def test_the_rewrite_keeps_relative_date_words():
     system = rewrite_messages(history="User: Is today a holiday?", question="and tomorrow?")[0]
     assert "tomorrow" in system["content"] and "Never replace them with a date" in system["content"]
     assert "document, date or person" not in system["content"]
+
+
+def test_answer_v6_asks_for_the_working_and_names_missing_parts():
+    # 9C2 ST1, ST2
+    from app.services.prompts import prompt_path
+
+    text = prompt_path("answer-v6").read_text(encoding="utf-8")
+    assert "show the working" in text and "Not in the documents: <that part>." in text

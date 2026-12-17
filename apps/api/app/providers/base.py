@@ -33,6 +33,11 @@ class LLMError(Exception):
     """A provider call failed (timeout, HTTP error, bad reply). Callers may fall back."""
 
 
+class LLMNoRetry(LLMError):
+    """9C2 AN4: trying the SAME provider again can't help (its daily limit is used up, or it
+    refused the request with a 4xx): go straight to the next provider."""
+
+
 class LLMClient(Protocol):
     """An OpenAI-compatible chat model.
 

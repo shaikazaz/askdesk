@@ -260,9 +260,12 @@ async def test_an_answer_cut_by_max_tokens_is_logged():
             headers={"content-type": "text/event-stream"},
         )
 
-    with structlog.testing.capture_logs() as logs:
-        pieces = [p async for p in client_for(handler, max_tokens=700).stream(MESSAGES)]
-    assert pieces == []
+    # 9C2 AN5: an EMPTY cut reply is an error (the chain falls back), not "not found"
+    with (
+        structlog.testing.capture_logs() as logs,
+        pytest.raises(LLMError, match="cut before any text"),
+    ):
+        [p async for p in client_for(handler, max_tokens=700).stream(MESSAGES)]
     (warning,) = [x for x in logs if x["event"] == "llm_answer_cut"]
     assert (warning["provider"], warning["max_tokens"]) == ("groq", 700)
 
@@ -291,3 +294,53 @@ async def test_complete_logs_a_cut_answer_too():
 
 def test_answers_have_room_for_reasoning_by_default():
     assert make_settings().LLM_MAX_TOKENS >= 2000
+
+
+# --- 9C2 AN3, AN4, AN5 --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("body", [b"[1, 2]", b"null", b'"text"'])
+async def test_an_error_body_that_is_not_an_object_is_still_an_llm_error(body):
+    # AN3: .get() on a list raised AttributeError: no fallback to the next provider
+    def handler(request):
+        return httpx.Response(400, content=body, headers={"content-type": "application/json"})
+
+    with pytest.raises(LLMError):
+        await client_for(handler).complete(MESSAGES)
+
+
+@pytest.mark.parametrize(
+    ("status", "text", "retry"),
+    [
+        (429, "tokens per day (TPD) limit", False),
+        (400, "bad model", False),
+        (429, "per minute", True),
+        (503, "down", True),
+    ],
+)
+async def test_only_errors_worth_waiting_for_are_retried(status, text, retry):
+    from app.providers.base import LLMNoRetry
+
+    def handler(request):
+        return httpx.Response(status, json={"error": {"message": text}})
+
+    with pytest.raises(LLMError) as info:
+        await client_for(handler).complete(MESSAGES)
+    assert isinstance(info.value, LLMNoRetry) is (not retry)
+
+
+async def test_an_empty_cut_reply_from_complete_is_an_error():
+    def handler(request):
+        return httpx.Response(
+            200, json={"choices": [{"message": {"content": ""}, "finish_reason": "length"}]}
+        )
+
+    with pytest.raises(LLMError, match="cut before any text"):
+        await client_for(handler).complete(MESSAGES)
+
+
+def test_cloud_providers_get_a_short_timeout(settings):
+    from app.providers.openai_compat import build_groq, build_ollama
+
+    s = settings.model_copy(update={"GROQ_API_KEY": __import__("pydantic").SecretStr("k")})
+    assert build_groq(s).timeout == 30 and build_ollama(s).timeout == 180

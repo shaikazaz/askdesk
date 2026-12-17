@@ -128,7 +128,7 @@ async def test_weak_search_gives_not_found_without_an_llm_call(app, db_client, m
     _, events = await ask(db_client, "Who won the cricket world cup?")
     assert names(events) == ["meta", "done"]
     assert last(events)["answer_type"] == "not_found"
-    assert last(events)["content"] == NOT_FOUND_MESSAGE
+    assert last(events)["content"].startswith(NOT_FOUND_MESSAGE)
     assert llm.calls == []
 
 
@@ -137,7 +137,7 @@ async def test_not_found_split_across_pieces_never_shows(app, db_client, db_sess
     _, events = await ask(db_client, "When is the DBMS exam?")
     assert shown_text(events) == ""
     done = last(events)
-    assert done["answer_type"] == "not_found" and done["content"] == NOT_FOUND_MESSAGE
+    assert done["answer_type"] == "not_found" and done["content"].startswith(NOT_FOUND_MESSAGE)
     (_, saved) = await messages_of(db_session, done["conversation_id"])
     assert saved.answer_type == "not_found"
     assert saved.provider == "ollama"  # the LLM was called, so it is recorded
@@ -149,7 +149,7 @@ async def test_answer_with_zero_valid_citations_is_not_found(app, db_client, mem
     assert [d for n, d in events if n == "citation"] == []
     done = last(events)
     assert done["answer_type"] == "not_found"
-    assert done["content"] == NOT_FOUND_MESSAGE  # the browser replaces the streamed text
+    assert done["content"].startswith(NOT_FOUND_MESSAGE)  # the browser replaces the streamed text
 
 
 async def test_invalid_markers_are_removed_from_the_saved_answer(app, db_client, member):
@@ -262,9 +262,12 @@ async def test_fallback_provider_answers_when_the_first_fails(app, db_client, me
     assert (last(events)["provider"], last(events)["model"]) == ("groq", "llama-3.1-8b-instant")
 
 
-async def test_stream_breaking_halfway_ends_with_an_error(app, db_client, member):
+async def test_stream_breaking_halfway_ends_with_an_error(app, db_client, db_session, member):
     use_llm(app, ANSWER, stream_chunk_size=4, fail_after_pieces=3)
     _, events = await ask(db_client, "When is the DBMS exam?")
+    # 9C2 AN10: the tokens were spent: estimates are saved
+    (_, saved) = await messages_of(db_session, last(events)["conversation_id"])
+    assert saved.prompt_tokens and saved.prompt_tokens > 10 and saved.completion_tokens
     assert shown_text(events) == ANSWER[:12]
     assert names(events)[-1] == "error"
     assert (last(events)["code"], last(events)["message"]) == (
@@ -273,7 +276,9 @@ async def test_stream_breaking_halfway_ends_with_an_error(app, db_client, member
     )
 
 
-async def test_unexpected_failure_ends_with_an_error_event(app, db_client, member, monkeypatch):
+async def test_unexpected_failure_ends_with_an_error_event(
+    app, db_client, db_session, member, monkeypatch
+):
     import app.services.answer as answer_module
 
     async def broken_search(*a, **kw):
@@ -285,6 +290,10 @@ async def test_unexpected_failure_ends_with_an_error_event(app, db_client, membe
     assert response.status_code == 200
     assert names(events)[-1] == "error" and last(events)["code"] == "internal"
     assert "boom" not in response.text  # no internal details to the client
+    # 9C2 AN1: the error is SAVED (this test passed before even when it wasn't)
+    assert last(events)["message_id"]
+    saved = await messages_of(db_session, last(events)["conversation_id"])
+    assert [m.answer_type for m in saved if m.role == "assistant"] == ["error"]
 
 
 async def test_embedding_failure_falls_back_to_keyword_search(app, db_client, member):
@@ -420,7 +429,7 @@ async def test_nothing_grounded_left_is_not_found(app, db_client, member, caplog
         _, events = await ask(db_client, "When is the DBMS exam?")
     logs = [r.msg for r in caplog.records if isinstance(r.msg, dict)]  # structlog event dicts
     done = last(events)
-    assert done["answer_type"] == "not_found" and done["content"] == NOT_FOUND_MESSAGE
+    assert done["answer_type"] == "not_found" and done["content"].startswith(NOT_FOUND_MESSAGE)
     assert done["checks"] == {
         "dropped_uncited": 0,
         "dropped_ungrounded": 1,
@@ -562,3 +571,79 @@ async def test_an_answer_from_the_backup_provider_says_so(app, db_client, member
     use_llm(app, ANSWER)  # a chain with one provider: never "backup"
     _, events = await ask(db_client, "When is the DBMS exam?")
     assert last(events)["backup_provider"] is False
+
+
+async def test_a_client_that_disconnects_mid_answer_still_gets_its_question_saved(
+    db_session, settings, ws, member
+):
+    # 9C2 AN2: a phone that locks mid-answer used the quota; nothing was saved.
+    import asyncio
+
+    from app.models import Conversation, Message
+    from app.providers.chain import LLMChain
+    from app.services.answer import DISCONNECTED_MESSAGE, AskContext, answer_events
+    from app.services.permissions import Viewer
+    from tests.search_helpers import EMBEDDER
+
+    class SlowLLM(FakeLLM):
+        async def stream(self, messages, **options):
+            yield "The DBMS exam "
+            await asyncio.sleep(30)
+            yield "is on 12 November [S1]."
+
+    conversation = Conversation(workspace_id=ws.id, user_id=member.id, title="q")
+    db_session.add(conversation)
+    await db_session.flush()
+    question = Message(
+        workspace_id=ws.id,
+        conversation_id=conversation.id,
+        role="user",
+        content="When is the DBMS exam?",
+    )
+    db_session.add(question)
+    await db_session.commit()  # as /ask does before it streams
+    conversation_id = str(conversation.id)
+    ctx = AskContext(
+        session=db_session,
+        settings=settings,
+        chain=LLMChain([SlowLLM(provider="ollama")], retries=0, backoff_seconds=0),
+        embedder=EMBEDDER,
+        viewer=Viewer(workspace_id=ws.id, role="member"),
+        workspace=ws,
+        conversation=conversation,
+        user_message=question,
+        history=[],
+    )
+    seen = []
+
+    async def consume():
+        async for event in answer_events(ctx):
+            seen.append(event.name)
+
+    task = asyncio.create_task(consume())
+    for _ in range(200):
+        await asyncio.sleep(0.01)
+        if "token" in seen:
+            break
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    (_, saved) = await messages_of(db_session, conversation_id)
+    assert saved.answer_type == "error" and saved.content == DISCONNECTED_MESSAGE
+
+
+async def test_tell_me_an_off_topic_question_makes_no_llm_call(app, db_client, member):
+    # 9C2 SE1: "Tell me ..." skipped the weak-search gate (it looked like a list question)
+    llm = use_llm(app, ANSWER)
+    _, events = await ask(db_client, "Tell me who won the cricket world cup")
+    assert last(events)["answer_type"] in ("not_found", "clarify")
+    assert llm.calls == []
+
+
+async def test_not_found_says_what_was_searched(app, db_client, member):
+    # 9C2 ST4: "exam postponed?" -> not "the bot doesn't know" but what it looked through
+    use_llm(app, ANSWER)
+    _, events = await ask(db_client, "Who won the cricket world cup?")
+    content = last(events)["content"]
+    assert content.startswith(NOT_FOUND_MESSAGE)
+    assert "Searched 1 published document; the newest is Exam rules (16 Jul 2025)." in content

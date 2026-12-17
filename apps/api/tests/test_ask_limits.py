@@ -171,7 +171,15 @@ async def test_cap_reached_means_no_llm_call_and_a_clear_message(
 
 
 async def test_cap_reached_still_serves_verified_answers(app, db_client, db_session, settings, ws):
+    from sqlalchemy import update
+
+    from app.models import FeatureFlag
+
     va = await add_verified(db_session, ws)
+    # 9C2 TR2: only when verified matching is on (the fixture turns it off)
+    await db_session.execute(
+        update(FeatureFlag).where(FeatureFlag.workspace_id == ws.id).values(enabled=True)
+    )
     set_limits(app, DAILY_REQUEST_CAP=0)
     await as_member(db_client, db_session, settings, ws)
     llm = use_llm(app, ANSWER)
@@ -285,6 +293,7 @@ async def test_meta_says_how_many_questions_are_left(app, db_client, db_session,
     use_llm(app, ANSWER, ANSWER)
     _, events = await ask(db_client, Q)
     assert events[0][1]["remaining_today"] == 14
+    assert events[0][1]["daily_limit"] == 15  # 9C2 ST10
     _, events = await ask(db_client, Q)
     assert events[0][1]["remaining_today"] == 13
 
