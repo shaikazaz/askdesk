@@ -32,6 +32,7 @@ from app.core.security import (
     utcnow,
     verify_password,
 )
+from app.ingest.pii import compile_roll_pattern
 from app.models import User, Workspace
 from app.services import audit, mail, twofactor
 from app.services.accounts import (
@@ -106,6 +107,11 @@ class WorkspaceOut(BaseModel):
     example_questions: list[str] = Field(
         default_factory=list, description="Shown as tappable examples on the chat page (K1)."
     )
+    roll_number_pattern: str | None = Field(
+        default=None,
+        description="The workspace's roll-number regex (SPEC B7), so the chat can warn before "
+        "a question with personal information is sent (SPEC I4). Only valid patterns.",
+    )
 
 
 MAX_EXAMPLE_QUESTIONS = 6
@@ -145,6 +151,11 @@ class CodeIn(BaseModel):
     code: str = Field(min_length=1, max_length=20, description="6-digit code or a backup code.")
 
 
+def roll_number_pattern(workspace: Workspace) -> str | None:
+    raw = (workspace.settings or {}).get("roll_number_pattern")
+    return raw if compile_roll_pattern(raw) is not None else None
+
+
 def me_out(user: User, workspace: Workspace, guest_expires_at: dt.datetime | None) -> MeOut:
     return MeOut(
         id=user.id,
@@ -156,6 +167,7 @@ def me_out(user: User, workspace: Workspace, guest_expires_at: dt.datetime | Non
             name=workspace.name,
             is_demo=workspace.is_demo,
             example_questions=example_questions(workspace),
+            roll_number_pattern=roll_number_pattern(workspace),
         ),
         guest_expires_at=guest_expires_at,
         two_factor_enabled=twofactor.is_enabled(user),

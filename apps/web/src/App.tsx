@@ -24,6 +24,7 @@ import { KnowledgeGapsPage } from './pages/KnowledgeGaps'
 import { GlossaryPage } from './pages/Glossary'
 import { InsightsPage } from './pages/Insights'
 import { MyEscalationsPage } from './pages/MyEscalations'
+import { PrivacyPage } from './pages/Privacy'
 import { DevicesPage, SecurityPage, SetupTwoFactorPage } from './pages/Security'
 import { VerifiedAnswersPage } from './pages/VerifiedAnswers'
 
@@ -49,6 +50,7 @@ export function AppRoutes() {
       <Route path="/w/:slug/forgot-password" element={<ForgotPasswordPage />} />
       <Route path="/verify-email" element={<VerifyEmailPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
+      <Route path="/privacy" element={<PrivacyPage />} />
       <Route element={<RequireAuth />}>
         <Route path="/chat" element={<ChatPage />} />
       </Route>

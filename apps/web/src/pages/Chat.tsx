@@ -6,13 +6,15 @@
 // and the documents tried) and in the header. SPEC F3: a verified answer says which
 // question it answers; "Not my question" asks again with normal search. SPEC G1: thumbs
 // up / down under every answer; a thumbs-down asks why and offers "Ask a coordinator".
-import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react'
+import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import { ApiError } from '../api/client'
 import { isStaff, useMe } from '../auth/session'
 import { AnswerMarkdown } from '../chat/AnswerMarkdown'
 import { type AnswerType, type Citation, type Suggestion, type VerifiedSource, askStream } from '../chat/ask'
 import { EscalateDialog } from '../chat/EscalateDialog'
 import { FeedbackBar } from '../chat/Feedback'
+import { type PersonalKind, personalDataKinds, rollPattern } from '../chat/personalData'
 import { OCR_NOTE, SourceViewer, formatDate, freshnessNote, placeLabel } from '../chat/SourceViewer'
 import { Alert, Badge, Button, Spinner } from '../components/ui'
 
@@ -154,6 +156,9 @@ export function ChatPage() {
   const [previewDrafts, setPreviewDrafts] = useState(false)
   const [open, setOpen] = useState<Citation | null>(null)
   const [escalating, setEscalating] = useState<{ messageId?: string; question?: string } | null>(null)
+  // SPEC I4: a gentle warning before a question that looks like personal information.
+  const [personal, setPersonal] = useState<PersonalKind[] | null>(null)
+  const roll = useMemo(() => rollPattern(me?.workspace.roll_number_pattern), [me?.workspace.roll_number_pattern])
   const abort = useRef<AbortController | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
   const staff = isStaff(me)
@@ -241,14 +246,24 @@ export function ChatPage() {
     }
   }
 
+  // Typed questions are checked first; "Send anyway" skips the check for this text.
+  const send = (force = false) => {
+    const kinds = force ? [] : personalDataKinds(question, roll)
+    if (kinds.length) {
+      setPersonal(kinds)
+      return
+    }
+    setPersonal(null)
+    void ask(question)
+  }
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    void ask(question)
+    send()
   }
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault()
-      void ask(question)
+      send()
     }
   }
   const newChat = () => {
@@ -381,7 +396,10 @@ export function ChatPage() {
             id="question"
             rows={2}
             value={question}
-            onChange={(e) => setQuestion(e.target.value)}
+            onChange={(e) => {
+              setQuestion(e.target.value)
+              setPersonal(null)
+            }}
             onKeyDown={onKeyDown}
             placeholder="Type your question…"
             aria-describedby="question-help"
@@ -392,11 +410,32 @@ export function ChatPage() {
           </Button>
         </div>
         <div id="question-help" className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-          <span>Please don&apos;t type personal information (phone numbers, roll numbers).</span>
+          <span>
+            Don&apos;t type personal information (phone numbers, roll numbers, addresses).{' '}
+            <Link to="/privacy" className="inline-flex min-h-11 items-center underline">
+              Privacy
+            </Link>
+          </span>
           <span className={tooLong ? 'font-semibold text-red-700' : undefined}>
             {question.trim().length}/{MAX_QUESTION}
           </span>
         </div>
+        {personal && (
+          <div role="alert" className="flex flex-col gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+            <p>
+              Your question seems to contain a {personal.join(' and a ')}. AskDesk doesn&apos;t need it to answer, and
+              questions are stored. Remove it, or send anyway.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="secondary" onClick={() => send(true)}>
+                Send anyway
+              </Button>
+              <Button type="button" variant="ghost" onClick={() => setPersonal(null)}>
+                Edit question
+              </Button>
+            </div>
+          </div>
+        )}
         {staff && (
           <label className="flex min-h-11 items-center gap-2 text-sm text-slate-700">
             <input

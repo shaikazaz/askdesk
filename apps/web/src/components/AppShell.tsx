@@ -19,6 +19,7 @@ export const MENU: Item[] = [
   { label: 'Users', to: '/admin/users', show: isAdmin },
   { label: 'Devices', to: '/devices', show: hasAccount },
   { label: 'Security', to: '/security', show: hasAccount },
+  { label: 'Privacy', to: '/privacy', show: () => true },
 ]
 
 // Pages a staff member or admin may open before 2FA is set up (SPEC A10).

@@ -226,6 +226,7 @@ describe('menu', () => {
       'My escalations',
       'Devices',
       'Security',
+      'Privacy',
     ])
     expect(within(nav).queryByText('Escalations')).toBeNull()
   })
@@ -234,7 +235,7 @@ describe('menu', () => {
     mockApi({ 'GET /me': json(makeMe({ role: 'member', is_guest: true, guest_expires_at: '2026-12-16T12:00:00Z' })) })
     renderAt('/chat')
     const nav = (await screen.findAllByRole('navigation', { name: 'Main' }))[0]
-    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Ask'])
+    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Ask', 'Privacy'])
     expect(screen.queryByRole('button', { name: 'Ask a coordinator' })).toBeNull()
   })
 

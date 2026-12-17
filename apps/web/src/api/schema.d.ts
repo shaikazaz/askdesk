@@ -2220,6 +2220,11 @@ export interface components {
              * @description Shown as tappable examples on the chat page (K1).
              */
             example_questions?: string[];
+            /**
+             * Roll Number Pattern
+             * @description The workspace's roll-number regex (SPEC B7), so the chat can warn before a question with personal information is sent (SPEC I4). Only valid patterns.
+             */
+            roll_number_pattern?: string | null;
         };
         /** CodeIn */
         app__api__auth__CodeIn: {

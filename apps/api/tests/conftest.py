@@ -29,6 +29,10 @@ os.environ.update(
 os.environ.update(
     dict.fromkeys(("GROQ_API_KEY", "GEMINI_API_KEY", "SMTP_PASSWORD", "SENTRY_DSN"), "")
 )
+# The owner's real 2FA encryption key (.env) must never be used by tests: they use the
+# fixed dev key (found 2026-12-17: with the real key in .env, the "production refuses the dev
+# key" test saw the real key instead of the default).
+os.environ.pop("TOTP_ENCRYPTION_KEY", None)
 # Tests always use Redis database 15 and empty it before each test, so they can never
 # touch the dev database 0 (the Celery queue and real rate-limit counters live there).
 os.environ["REDIS_URL"] = urlunsplit(

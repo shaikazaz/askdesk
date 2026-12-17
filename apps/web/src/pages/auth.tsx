@@ -31,6 +31,9 @@ function AuthCard({ title, children }: { title: string; children: ReactNode }) {
         <h1 className="mb-4 text-xl font-semibold text-slate-900">{title}</h1>
         {children}
       </div>
+      <Link to="/privacy" className="inline-flex min-h-11 items-center self-center text-sm text-slate-600 underline">
+        Privacy: how AskDesk uses your data
+      </Link>
     </main>
   )
 }

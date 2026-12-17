@@ -5596,6 +5596,18 @@
             "type": "array",
             "title": "Example Questions",
             "description": "Shown as tappable examples on the chat page (K1)."
+          },
+          "roll_number_pattern": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roll Number Pattern",
+            "description": "The workspace's roll-number regex (SPEC B7), so the chat can warn before a question with personal information is sent (SPEC I4). Only valid patterns."
           }
         },
         "type": "object",

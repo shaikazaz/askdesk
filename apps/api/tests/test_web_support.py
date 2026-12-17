@@ -65,3 +65,21 @@ async def test_answer_stream_keeps_its_own_cache_header(db_client, db_session, s
     await log_in(db_client, db_session, settings, await make_active_user(db_session, ws))
     response, _ = await ask(db_client, "When is the exam?")
     assert response.headers["cache-control"] == "no-cache, no-store"
+
+
+async def test_me_gives_the_roll_number_pattern_for_the_chat_warning(
+    db_client, db_session, settings
+):
+    # SPEC I4: the chat warns before a question with a roll number (the B7 pattern).
+    ws = await make_workspace(db_session, settings={"roll_number_pattern": r"AP\d{11}"})
+    await log_in(db_client, db_session, settings, await make_active_user(db_session, ws))
+    assert (await db_client.get("/me")).json()["workspace"]["roll_number_pattern"] == r"AP\d{11}"
+
+
+def test_a_broken_or_missing_roll_pattern_is_not_sent():
+    from app.api.auth import roll_number_pattern
+
+    assert roll_number_pattern(_Ws({"roll_number_pattern": "AP(\\d"})) is None  # invalid
+    assert roll_number_pattern(_Ws({"roll_number_pattern": "x" * 500})) is None  # too long
+    assert roll_number_pattern(_Ws({"roll_number_pattern": 42})) is None
+    assert roll_number_pattern(_Ws(None)) is None

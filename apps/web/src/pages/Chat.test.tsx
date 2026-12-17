@@ -322,3 +322,45 @@ describe('chat page', () => {
     expect(api.calls.filter((r) => r.url.endsWith('/ask'))).toHaveLength(0)
   })
 })
+
+describe('personal information warning (SPEC I4)', () => {
+  it('warns before sending a phone number; Send anyway sends it', async () => {
+    const api = mockApi({
+      'GET /me': json(makeMe()),
+      'POST /ask': streamResponse(['meta', META], ['done', done('Hall 3 [S1].')]),
+    })
+    renderAt('/chat')
+    const hint = (await screen.findByText(/Don.t type personal information/)).closest('span')!
+    expect(within(hint).getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy')
+    const user = await typeAndAsk('my number is 9876543210, which hall?')
+    expect(await screen.findByRole('alert')).toHaveTextContent('phone number')
+    expect(api.calls.filter((r) => r.url.endsWith('/ask'))).toHaveLength(0) // not sent yet
+    await user.click(screen.getByRole('button', { name: 'Send anyway' }))
+    expect(await screen.findByText(/Hall 3/)).toBeInTheDocument()
+    expect(api.calls.filter((r) => r.url.endsWith('/ask'))).toHaveLength(1)
+  })
+
+  it("warns about the workspace's roll-number pattern; editing clears the warning", async () => {
+    const me = makeMe({ workspace: { ...makeMe().workspace, roll_number_pattern: 'AP\\d{11}' } })
+    const api = mockApi({ 'GET /me': json(me) })
+    renderAt('/chat')
+    const user = await typeAndAsk('result of AP22110010123')
+    expect(await screen.findByRole('alert')).toHaveTextContent('roll number')
+    await user.click(screen.getByRole('button', { name: 'Edit question' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(api.calls.filter((r) => r.url.endsWith('/ask'))).toHaveLength(0)
+  })
+
+  it('a normal question is sent at once (no warning)', async () => {
+    const api = mockApi({
+      'GET /me': json(makeMe()),
+      'POST /ask': streamResponse(['meta', META], ['done', done('On Monday [S1].')]),
+    })
+    renderAt('/chat')
+    await typeAndAsk('When is the DBMS exam?')
+    expect(await screen.findByText(/On Monday/)).toBeInTheDocument()
+    expect(screen.queryByText(/seems to contain/)).toBeNull()
+    expect(api.calls.filter((r) => r.url.endsWith('/ask'))).toHaveLength(1)
+  })
+})
+

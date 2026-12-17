@@ -34,6 +34,20 @@ SENSITIVE_KEYS = frozenset(
 MASK = "[masked]"
 
 
+def mask_personal_data(
+    _logger: Any, _method: str, event_dict: MutableMapping[str, Any]
+) -> MutableMapping[str, Any]:
+    """Phone numbers and email addresses inside any logged text are masked like the B7
+    warning ("98******10", "a***@srmap.edu.in"), SPEC I4. Roll numbers are per workspace
+    and can't be known here; the code never logs questions (only counts and ids)."""
+    from app.ingest import pii  # here, not at the top: pii itself imports this module
+
+    for key, value in event_dict.items():
+        if isinstance(value, str) and ("@" in value or any(c.isdigit() for c in value)):
+            event_dict[key] = pii.mask_personal_data(value)
+    return event_dict
+
+
 def mask_sensitive(
     _logger: Any, _method: str, event_dict: MutableMapping[str, Any]
 ) -> MutableMapping[str, Any]:
@@ -45,6 +59,7 @@ def mask_sensitive(
 _SHARED_PROCESSORS: list[structlog.types.Processor] = [
     structlog.contextvars.merge_contextvars,  # adds request_id bound by the middleware
     mask_sensitive,
+    mask_personal_data,
     structlog.stdlib.add_log_level,
     structlog.stdlib.add_logger_name,
     structlog.processors.TimeStamper(fmt="iso", utc=True),
