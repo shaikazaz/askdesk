@@ -150,9 +150,19 @@ export async function expectNoSideScroll(page: Page) {
   expect(overflow, 'page is wider than the screen').toBeLessThanOrEqual(0)
 }
 
+// The phone's Menu button, after the page has drawn its menu: a phone shows the button, a PC
+// the menu itself. (Asking "is the button visible?" before the page rendered said no on a
+// phone, so the menu stayed shut: flaky in CI, 9F.)
+async function shellMenuButton(page: Page) {
+  const menuButton = page.getByRole('button', { name: 'Menu' })
+  const menu = page.getByRole('navigation', { name: 'Main' })
+  await expect.poll(async () => (await menuButton.isVisible()) || (await menu.isVisible()), { timeout: 15_000 }).toBe(true)
+  return menuButton
+}
+
 // Open a main-menu item on a phone (behind the Menu button) or a PC (sidebar).
 export async function openMenu(page: Page, name: string) {
-  const menuButton = page.getByRole('button', { name: 'Menu' })
+  const menuButton = await shellMenuButton(page)
   if (await menuButton.isVisible()) await menuButton.click()
   // 9C C9: "My escalations" may carry an unread badge ("1 new answer") in its name
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -203,7 +213,7 @@ export async function signUpStudent(page: Page): Promise<string> {
 }
 
 export async function logOut(page: Page) {
-  const menuButton = page.getByRole('button', { name: 'Menu' })
+  const menuButton = await shellMenuButton(page)
   if (await menuButton.isVisible()) await menuButton.click()
   await page.getByRole('button', { name: 'Log out' }).first().click()
   await expect(page).toHaveURL(/\/$/)

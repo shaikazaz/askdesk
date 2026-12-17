@@ -266,3 +266,27 @@ def test_roman_numerals_next_to_semester_or_year_are_numbers():
     assert not key_terms_agree("II year timetable", "III year timetable")
     assert key_terms_agree("sem iv fee", "Semester 4 fee")
     assert numbers_in("Can I apply?") == set()  # the pronoun "I" is not a number
+
+
+async def test_a_verified_question_typed_mid_conversation_is_matched_on_the_students_words(
+    app, member, db_session, ws
+):
+    # 9F journeys: in a conversation the question is first rewritten into a standalone one
+    # (D3). A rewrite may paraphrase a question that is itself a verified one; the student's
+    # own words are tried first, then the rewritten question.
+    await add_verified(db_session, ws)
+    use_llm(app, "The library opens at 8 am [S1].")
+    _, first = await ask(member, "When does the library open?")
+    use_llm(app, "On which date is the DBMS end semester examination held for students?")
+    _, events = await ask(member, Q, conversation_id=last(first)["conversation_id"])
+    assert last(events)["answer_type"] == "verified"
+    assert last(events)["content"] == "Verified: 12 November, hall B."
+
+
+async def test_a_follow_up_still_matches_on_the_rewritten_question(app, member, db_session, ws):
+    await add_verified(db_session, ws)
+    use_llm(app, "The DBMS exam is in hall B [S1].")
+    _, first = await ask(member, "Where is the DBMS exam held?")
+    use_llm(app, Q)  # "and when?" -> the verified question
+    _, events = await ask(member, "and when?", conversation_id=last(first)["conversation_id"])
+    assert last(events)["answer_type"] == "verified"

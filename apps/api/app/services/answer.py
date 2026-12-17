@@ -489,7 +489,15 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
 
     # F3: a near-identical approved verified answer comes before normal search
     if ctx.verified_matching and not ctx.skip_verified:
-        events = await _verified(ctx, standalone, vector, reason="match")
+        events = None
+        if rewrite.rewritten:
+            # 9F: the student's own words first: a rewrite may paraphrase a question that is
+            # itself a verified one (only a near-identical question matches, so a short
+            # follow-up like "and when?" never does; it matches below, rewritten)
+            own = without_masked(question) or question
+            events = await _verified(ctx, question, await _embed(ctx, own), reason="match")
+        if events is None:
+            events = await _verified(ctx, standalone, vector, reason="match")
         if events is not None:
             for event in events:
                 yield event

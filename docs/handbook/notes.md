@@ -1172,3 +1172,14 @@ Beat now runs in the dev worker (recreated; log shows "beat: Starting..."); stal
 **Fix (2 sentences):** "difference between OD and ML" never reached the model: "difference" is in no circular, so only the half-of-the-words fallback matched and its vector match (0.341) was under the 0.35 bar. Frame words (difference, compare, versus, vs, explain, meaning) are now dropped from the keyword query only; demo and pilot retrieval numbers are identical before and after, and the question now reaches the model.
 **Recorded as small-model weakness (not hacked):** "40 classes hui, kitni miss kar sakta?" -> "30 classes miss kar sakta" (the source says attend 30); the guard can only check that 30 is in the source. The 5 new student questions are dev rows 116-120 so the owner's Groq run measures them.
 **Interview Q:** *Why not lower the 0.35 bar?* It was tuned on 164 questions to stop off-topic ones; removing words that can never be in a circular fixes the cause without opening the gate. **Interview Q:** *Your eval got worse - why ship?* Row by row the drops are safe refusals where a guard now catches invented numbers; a wrong date is worse than "not found".
+
+## P9F: what the journeys found in CI
+| journey | bug | root cause | fix | test |
+|---|---|---|---|---|
+| 2 (ECE student) | a Try-these question typed as the 4th message got a model answer, not the verified one | in a chat the question is rewritten first (D3) and the verified match used only the rewrite; a paraphrase misses the 0.965 bar | the student's own words are matched first, then the rewrite | test_verified_matching.py::test_a_verified_question_typed_mid_conversation_is_matched_on_the_students_words |
+| 2 | every later question of a browser-test chat was searched as "This is a fake answer [S1]." | the fake model answered the rewrite prompt with its canned answer | without a scripted reply the fake returns a standalone question unchanged, as the prompt asks | test_fakes.py::test_without_a_scripted_reply_a_rewrite_returns_the_question_unchanged |
+| 2 | the helper read the previous answer | "the last answer" right after the click is still the old one | wait for one more answer, then for that one | journeys.spec.ts `ask()` |
+| 1, security.spec | the phone menu stayed shut | "is the Menu button visible?" was asked before the page drew it | wait until the button or the menu is visible | helpers.ts `shellMenuButton()` |
+| look.spec | axe saw low contrast in the source dialog | measured during the 180 ms fade-in | wait for finite animations | look.spec.ts `expectAccessible()` |
+| concurrency.spec (9E) | 5 test PDFs "failed" | 11 words; pages under 12 words are skipped | 12+ words | concurrency.spec.ts |
+| trust.spec (flaky) | "The student was emailed." missing until a reload | the worker sends the email a moment later; the page read once | re-read every 3 s for 2 minutes while unconfirmed | trust.test.tsx emailPending |

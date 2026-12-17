@@ -69,3 +69,17 @@ async def test_fake_email_sender_keeps_messages():
     await sender.send(EmailMessage(to="a@x.edu", subject="Verify", text="link"))
     assert sender.sent_to("a@x.edu")[0].subject == "Verify"
     assert sender.sent_to("b@x.edu") == []
+
+
+async def test_without_a_scripted_reply_a_rewrite_returns_the_question_unchanged():
+    # 9F: like a real model for a question that is already standalone (rewrite prompt: "If
+    # the follow-up is already standalone, return it unchanged"). Before, every later question
+    # of a browser-test chat became "This is a fake answer [S1]." and was searched as such.
+    from app.services.prompts import rewrite_messages
+
+    llm = FakeLLM()
+    messages = rewrite_messages(history="user: hi", question="tiger koala?")
+    assert (await llm.complete(messages)).text == "tiger koala?"
+    scripted = FakeLLM(["When is the DBMS exam?"])
+    assert (await scripted.complete(messages)).text == "When is the DBMS exam?"
+    assert (await llm.complete([{"role": "user", "content": "Hi"}])).text == DEFAULT_FAKE_ANSWER

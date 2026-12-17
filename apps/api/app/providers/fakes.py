@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator, Sequence
 from app.providers.base import ChatMessage, EmailMessage, LLMError, LLMResult, LLMUsage
 
 DEFAULT_FAKE_ANSWER = "This is a fake answer [S1]."
+_FOLLOW_UP = re.compile(r"^Follow-up question: (.+)$", re.MULTILINE)
 _WORD = re.compile(r"[a-z0-9]+")
 
 
@@ -44,7 +45,12 @@ class FakeLLM:
         if self._fail_times > 0:
             self._fail_times -= 1
             raise LLMError("fake provider failure")
-        return self._responses.pop(0) if self._responses else DEFAULT_FAKE_ANSWER
+        if self._responses:
+            return self._responses.pop(0)
+        # 9F: a rewrite request without a scripted reply gets the question back unchanged,
+        # like a real model for a standalone question (the rewrite prompt asks for that)
+        follow_up = _FOLLOW_UP.search(messages[-1]["content"]) if messages else None
+        return follow_up.group(1).strip() if follow_up else DEFAULT_FAKE_ANSWER
 
     async def complete(self, messages: Sequence[ChatMessage], **options) -> LLMResult:
         text = self._next_reply(messages)

@@ -90,9 +90,11 @@ async def test_the_other_journey_questions(app, db_client, db_session, settings,
         "40 classes held, how many can I miss?": {"verified"},
         "meri attendance?": {"personal"},
     }
+    conversation = {}  # one chat, like the browser journey (follow-ups are rewritten, D3)
     for question, types in cases.items():
-        _, events = await ask(db_client, question)
+        _, events = await ask(db_client, question, **conversation)
         assert last(events)["answer_type"] in types, (question, last(events))
+        conversation = {"conversation_id": last(events)["conversation_id"]}
     # words in hash slots no demo text uses (e2e/journeys.spec.ts NOT_FOUND has the same)
     _, events = await ask(db_client, "tiger koala?")
     assert last(events)["answer_type"] == "not_found"
