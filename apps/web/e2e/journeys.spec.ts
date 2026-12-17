@@ -243,7 +243,7 @@ test('2. an ECE 2nd-year student, from sign-up to deleting their data', async ({
   await test.step('Devices, then delete my data; the login is refused afterwards', async () => {
     await openMenu(page, 'Devices')
     await expect(page.getByRole('heading', { name: 'Devices' })).toBeVisible()
-    await expect(page.getByText('This device')).toBeVisible()
+    await expect(page.getByText('This device', { exact: true })).toBeVisible()
     await expectNoSideScroll(page)
     await page.goto('/security')
     const section = page.getByRole('region', { name: 'Delete my data' })
@@ -255,8 +255,7 @@ test('2. an ECE 2nd-year student, from sign-up to deleting their data', async ({
     await page.getByLabel('Email').fill(email)
     await page.getByLabel('Password').fill(PASSWORD)
     await page.getByRole('button', { name: 'Log in' }).click()
-    await expect(page.getByRole('alert')).toBeVisible()
-    await expect(page).not.toHaveURL(/\/chat$/)
+    await expect(page.getByRole('alert')).toHaveText('Email or password is incorrect.')
   })
   expect(errors).toEqual([])
 })
