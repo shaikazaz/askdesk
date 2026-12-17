@@ -1,10 +1,13 @@
 {
   "about": "Fictional public demo documents for the AskDesk demo workspace (SPEC A8).",
   "example_questions": [
-    "What time should I reach the exam hall?",
-    "When does the library close on weekdays?",
-    "What is the late fee if I pay the semester fee late?",
-    "Is the college closed on 2 October 2026?",
+    "When should I reach the exam hall?",
+    "When do Even Semester classes start?",
+    "Is Ugadi 2027 on 8 April?",
+    "When are the ECE lab exams?",
+    "attendance kitna chahiye exam likhne ke liye?",
+    "40 classes held, how many can I miss?",
+    "What time does the college bus leave Gate 1?",
     "How much is the supplementary exam fee?"
   ],
   "documents": [
@@ -33,6 +36,133 @@
       "file": "fee-payment-faq.pdf",
       "title": "Fee Payment: Questions and Answers",
       "doc_date": "2026-03-01"
+    },
+    {
+      "file": "academic-calendar-2026-27.pdf",
+      "title": "Academic Calendar 2026-27",
+      "doc_date": "2026-07-01"
+    },
+    {
+      "file": "academic-calendar-2026-27-revised.pdf",
+      "title": "Academic Calendar 2026-27 (Revised)",
+      "doc_date": "2026-11-20",
+      "replaces": "academic-calendar-2026-27.pdf"
+    },
+    {
+      "file": "attendance-policy-2026-27.pdf",
+      "title": "Student Attendance Policy 2026-27",
+      "doc_date": "2026-07-15"
+    },
+    {
+      "file": "bus-timings-2026.pdf",
+      "title": "College Bus Timings 2026-27",
+      "doc_date": "2026-08-01"
+    },
+    {
+      "file": "holidays-2027.pdf",
+      "title": "List of Holidays 2027",
+      "doc_date": "2026-12-01"
+    },
+    {
+      "file": "holidays-2027-corrigendum.pdf",
+      "title": "Corrigendum to the List of Holidays 2027",
+      "doc_date": "2026-12-10"
+    },
+    {
+      "file": "ece-lab-exams-2026.pdf",
+      "title": "Laboratory End Examinations - B.Tech ECE",
+      "doc_date": "2026-12-10",
+      "applies_to": {
+        "programmes": [
+          "ECE"
+        ]
+      }
+    },
+    {
+      "file": "me-lab-exams-2026.pdf",
+      "title": "Laboratory End Examinations - B.Tech ME",
+      "doc_date": "2026-12-10",
+      "applies_to": {
+        "programmes": [
+          "ME"
+        ]
+      }
+    }
+  ],
+  "profile_options": {
+    "programmes": [
+      "CSE",
+      "ECE",
+      "EEE",
+      "ME",
+      "Civil"
+    ],
+    "years": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "levels": [
+      "UG"
+    ]
+  },
+  "try_these": [
+    {
+      "question": "When should I reach the exam hall?",
+      "answer": "Reach the examination hall 45 minutes before the exam starts. If you arrive more than 10 minutes after the start, you can't write the exam. (Revised rules of 15 Jun 2026; the earlier rules said 30 minutes.)",
+      "sources": [
+        "exam-rules-2026-revised.pdf"
+      ]
+    },
+    {
+      "question": "When do Even Semester classes start?",
+      "answer": "Even Semester classes start on 11 January 2027 (Monday). The revised Academic Calendar (Circular 18, 20 Nov 2026) moved this from 4 January 2027; the winter break now runs until 10 January 2027.",
+      "sources": [
+        "academic-calendar-2026-27-revised.pdf"
+      ]
+    },
+    {
+      "question": "Is Ugadi 2027 on 8 April?",
+      "answer": "No. The corrigendum (Circular 22, 10 Dec 2026) corrects the List of Holidays 2027: Ugadi is on 7 April 2027 (Wednesday), not 8 April.",
+      "sources": [
+        "holidays-2027-corrigendum.pdf"
+      ]
+    },
+    {
+      "question": "When are the ECE lab exams?",
+      "answer": "The ECE laboratory end examinations run from 21 December 2026 (Monday) to 24 December 2026 (Thursday). Bring your lab record signed by the lab in-charge. This circular is for B.Tech ECE students.",
+      "sources": [
+        "ece-lab-exams-2026.pdf"
+      ]
+    },
+    {
+      "question": "attendance kitna chahiye exam likhne ke liye?",
+      "answer": "You need at least 75% attendance in each course to write its end-semester exam. Between 65% and 75%, you can ask for condonation on medical grounds with a certificate and a fee of Rs. 500 per course. Below 65% you are detained in that course.",
+      "sources": [
+        "attendance-policy-2026-27.pdf"
+      ]
+    },
+    {
+      "question": "40 classes held, how many can I miss?",
+      "answer": "With the 75% rule you must attend 30 of the 40 classes (75% of 40 = 30), so you can miss at most 10 classes (40 - 30 = 10). Condonation between 65% and 75% is possible only on medical grounds.",
+      "sources": [
+        "attendance-policy-2026-27.pdf"
+      ]
+    },
+    {
+      "question": "What time does the college bus leave Gate 1?",
+      "answer": "Route 1 (City Bus Stand) leaves Gate 1 at 7:30 AM and Route 2 (Railway Station) at 7:45 AM. In the evening all buses leave the college at 4:45 PM (1:15 PM on Saturdays). This notice is a scan, so its text was read by OCR.",
+      "sources": [
+        "bus-timings-2026.pdf"
+      ]
+    },
+    {
+      "question": "How much is the supplementary exam fee?",
+      "answer": "Rs. 750 per course, paid before the hall tickets are issued (revised rules of 15 Jun 2026; it was Rs. 500 before).",
+      "sources": [
+        "exam-rules-2026-revised.pdf"
+      ]
     }
   ]
 }

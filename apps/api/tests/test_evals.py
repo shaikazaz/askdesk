@@ -378,3 +378,14 @@ def test_resume_keeps_answered_rows_and_retries_errors(tmp_path):
     assert [r.id for r in todo] == ["b", "c"]
     args.label = "new"  # no earlier report: everything is answered
     assert resume_rows(cfg, args, rows) == ([], rows)
+
+
+def test_a_row_may_say_who_is_asking():
+    # 9E E1: the same question from two profiles has two right answers
+    from app.evals.dataset import DatasetError, parse_row
+
+    base = {"id": "x", "category": "condition", "question": "When are the lab exams?"}
+    assert parse_row({**base, "profile": {"programme": "ECE"}}, "t").profile == {"programme": "ECE"}
+    assert parse_row(base, "t").profile is None
+    with pytest.raises(DatasetError, match="profile"):
+        parse_row({**base, "profile": "ECE"}, "t")

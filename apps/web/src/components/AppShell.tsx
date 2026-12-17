@@ -127,7 +127,8 @@ export function AppShell({ me }: { me: Me }) {
       <div className="flex min-w-0 flex-1 flex-col">
         {me.is_guest && me.guest_expires_at && (
           <p className="bg-warn-50 px-4 py-2 text-sm text-warn-900">
-            Demo session: public sample documents only. It ends at {formatTime(me.guest_expires_at)}.
+            Demo session: public sample documents only. Fictional college. Don&apos;t type real personal
+            information. It ends at {formatTime(me.guest_expires_at)}.
           </p>
         )}
         <main className="flex min-w-0 flex-1 flex-col">

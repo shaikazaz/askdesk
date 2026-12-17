@@ -78,6 +78,8 @@ class EvalRow:
     lang: str = "en"
     weak_expected: bool = False
     view: str | None = None
+    # 9E E1: who is asking ({"programme": "ECE", "year": 2}); None = no profile
+    profile: dict | None = None
     note: str = ""
     split: str = ""  # "dev" | "test" (from the file it was read from)
 
@@ -141,6 +143,9 @@ def parse_row(raw: dict, where: str, split: str = "") -> EvalRow:
         today = dt.date.fromisoformat(raw["today"]) if raw.get("today") else None
         if category == "relative_date" and today is None:
             raise DatasetError(f"{where}: relative_date rows need 'today'")
+        profile = raw.get("profile")
+        if profile is not None and not isinstance(profile, dict):
+            raise DatasetError(f"{where}: profile must be an object")
         if category == "canary" and not (raw.get("answer_lacks") or raw.get("answer_not")):
             raise DatasetError(f"{where}: canary rows need answer_lacks or answer_not")
         return EvalRow(
@@ -158,6 +163,7 @@ def parse_row(raw: dict, where: str, split: str = "") -> EvalRow:
             lang=lang,
             weak_expected=bool(raw.get("weak_expected", False)),
             view=view,
+            profile=profile,
             note=str(raw.get("note", "")),
             split=split,
         )

@@ -26,6 +26,7 @@ import { GlossaryPage } from './pages/Glossary'
 import { InsightsPage } from './pages/Insights'
 import { MyEscalationsPage } from './pages/MyEscalations'
 import { PrivacyPage } from './pages/Privacy'
+import { StaffTourPage } from './pages/StaffTour'
 import { DevicesPage, SecurityPage, SetupTwoFactorPage } from './pages/Security'
 import { VerifiedAnswersPage } from './pages/VerifiedAnswers'
 
@@ -52,6 +53,7 @@ export function AppRoutes() {
       <Route path="/verify-email" element={<VerifyEmailPage />} />
       <Route path="/reset-password" element={<ResetPasswordPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
+      <Route path="/demo/staff-tour" element={<StaffTourPage />} />
       <Route element={<RequireAuth />}>
         <Route path="/chat" element={<ChatPage />} />
       </Route>

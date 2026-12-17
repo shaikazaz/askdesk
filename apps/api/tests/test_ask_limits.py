@@ -273,6 +273,24 @@ async def test_the_demo_has_its_own_smaller_cap(app, make_client, db_session, se
     _, second = await ask(client, Q)
     assert last(first)["answer_type"] == "answer"
     assert last(second)["code"] == "daily_cap"
+    # 9E E4: kindly, and pointing to the Try-these buttons (they still answer at once)
+    from app.services.answer import DEMO_CAP_MESSAGE
+
+    assert last(second)["message"] == DEMO_CAP_MESSAGE
+    assert "Try these" in DEMO_CAP_MESSAGE
+
+
+async def test_a_college_workspace_keeps_its_own_cap_message(
+    app, db_client, db_session, settings, ws
+):
+    from app.services.answer import DAILY_CAP_MESSAGE
+
+    set_limits(app, DAILY_REQUEST_CAP=1)
+    await as_member(db_client, db_session, settings, ws)
+    use_llm(app, *[ANSWER] * 3)
+    await ask(db_client, Q)
+    _, second = await ask(db_client, Q)
+    assert last(second)["message"] == DAILY_CAP_MESSAGE
 
 
 async def test_two_requests_at_once_never_pass_the_cap(redis, ws):

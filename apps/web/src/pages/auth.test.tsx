@@ -261,7 +261,9 @@ describe('start page and route guards', () => {
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: 'Try the demo' }))
     await waitFor(() => expect(window.location.pathname).toBe('/chat'))
-    expect(await screen.findByText(/Demo session: public sample documents only/)).toBeInTheDocument()
+    const banner = await screen.findByText(/Demo session: public sample documents only/)
+    expect(banner).toHaveTextContent("Fictional college. Don't type real personal information.") // 9E E4
+    expect(screen.getByText(/Try these\. Each shows a different feature/)).toBeInTheDocument()
     expect(api.calls.some((r) => r.url.endsWith('/auth/guest') && r.method === 'POST')).toBe(true)
   })
 

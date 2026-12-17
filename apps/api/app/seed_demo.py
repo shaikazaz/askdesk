@@ -20,7 +20,7 @@ import json
 import os
 import sys
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from sqlalchemy import select
@@ -28,7 +28,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.db.session import make_engine, make_sessionmaker
-from app.models import Document, Workspace
+from app.models import Document, User, VerifiedAnswer, VerifiedAnswerSource, Workspace
 from app.providers.base import Embedder
 from app.providers.factory import get_embedder
 from app.services import publishing
@@ -50,12 +50,24 @@ class DemoDoc:
     title: str
     doc_date: dt.date
     replaces: str | None = None
+    applies_to: dict | None = None  # 9E E1: {"programmes": ["ECE"]}
+
+
+@dataclass(frozen=True)
+class TryThis:
+    """9E E4: a "Try these" question with its approved verified answer (0 LLM calls)."""
+
+    question: str
+    answer: str
+    sources: list[str]
 
 
 @dataclass(frozen=True)
 class Manifest:
     documents: list[DemoDoc]
     example_questions: list[str]
+    profile_options: dict | None = None
+    try_these: list[TryThis] = field(default_factory=list)
 
 
 def load_manifest(folder: Path) -> Manifest:
@@ -74,13 +86,27 @@ def load_manifest(folder: Path) -> Manifest:
             if replaces is not None and replaces not in seen:
                 raise SeedDemoError(f"{name}: 'replaces' must name an earlier file.")
             docs.append(
-                DemoDoc(name, str(item["title"]), dt.date.fromisoformat(item["doc_date"]), replaces)
+                DemoDoc(
+                    name,
+                    str(item["title"]),
+                    dt.date.fromisoformat(item["doc_date"]),
+                    replaces,
+                    item.get("applies_to"),
+                )
             )
             seen.add(name)
         questions = [str(q) for q in raw.get("example_questions", [])]
+        try_these = [
+            TryThis(str(t["question"]), str(t["answer"]), [str(s) for s in t["sources"]])
+            for t in raw.get("try_these", [])
+        ]
+        for t in try_these:
+            missing = [s for s in t.sources if s not in seen]
+            if missing:
+                raise SeedDemoError(f"Try these: {missing} is not a document in the manifest.")
     except (KeyError, TypeError, ValueError) as exc:
         raise SeedDemoError(f"{path} is not valid: {exc}") from None
-    return Manifest(docs, questions)
+    return Manifest(docs, questions, raw.get("profile_options"), try_these)
 
 
 async def _demo_workspace(session: AsyncSession, slug: str, require_demo: bool) -> Workspace:
@@ -137,6 +163,8 @@ async def run_seed_demo(
     manifest = load_manifest(folder)
     ws = await _demo_workspace(session, workspace_slug, require_demo)
     ws.settings = {**(ws.settings or {}), "example_questions": manifest.example_questions}
+    if manifest.profile_options is not None:  # 9E E1: the demo's (fictional) branch list
+        ws.settings = {**ws.settings, "profile_options": manifest.profile_options}
     await session.commit()
     report = [f"Example questions set ({len(manifest.example_questions)})."]
     by_file: dict[str, Document] = {}
@@ -197,6 +225,7 @@ async def run_seed_demo(
             status="processing",
             visibility="everyone",
             doc_date=item.doc_date,
+            applies_to=item.applies_to or {},
         )
         storage.save(doc.storage_key, checked.data)
         session.add(doc)
@@ -206,6 +235,79 @@ async def run_seed_demo(
         by_file[item.file] = doc
         note = f" (version {version}, replaces {item.replaces})" if base is not None else ""
         report.append(f"Published {item.file}{note}.")
+    report += await _seed_try_these(session, ws, manifest.try_these, by_file, embedder)
+    return report
+
+
+SEED_STAFF = ("demo-staff-1@demo.invalid", "demo-staff-2@demo.invalid")
+
+
+async def _seed_staff(session: AsyncSession, ws: Workspace) -> list[User]:
+    """Two staff accounts that can't log in (no password, inactive): the proposer and the
+    approver of the Try-these answers, so the two-person rule holds for seeded answers too."""
+    people = []
+    for email in SEED_STAFF:
+        user = await session.scalar(
+            select(User).where(User.workspace_id == ws.id, User.email == email)
+        )
+        if user is None:
+            user = User(workspace_id=ws.id, email=email, role="staff", is_active=False)
+            session.add(user)
+            await session.flush()
+        people.append(user)
+    return people
+
+
+async def _seed_try_these(
+    session: AsyncSession,
+    ws: Workspace,
+    items: list[TryThis],
+    by_file: dict[str, Document],
+    embedder: Embedder,
+) -> list[str]:
+    """9E E4: every Try-these question gets an approved verified answer, so it answers at once
+    and never uses the demo's daily LLM cap. Existing ones are kept as they are."""
+    if not items:
+        return []
+    proposer, approver = await _seed_staff(session, ws)
+    report = []
+    for item in items:
+        exists = await session.scalar(
+            select(VerifiedAnswer.id).where(
+                VerifiedAnswer.workspace_id == ws.id,
+                VerifiedAnswer.question == item.question,
+                VerifiedAnswer.status == "approved",
+            )
+        )
+        if exists is not None:
+            continue
+        [vector] = await embedder.embed([item.question])
+        answer_id = uuid.uuid4()
+        session.add(
+            VerifiedAnswer(
+                id=answer_id,
+                workspace_id=ws.id,
+                group_id=answer_id,
+                question=item.question,
+                question_embedding=vector,
+                answer=item.answer,
+                status="approved",
+                proposed_by=proposer.id,
+                approved_by=approver.id,
+                approved_at=dt.datetime.now(dt.UTC),
+            )
+        )
+        await session.flush()
+        for name in item.sources:
+            # the live version of the document the answer relies on
+            doc = by_file[name]
+            session.add(
+                VerifiedAnswerSource(
+                    workspace_id=ws.id, verified_answer_id=answer_id, document_id=doc.id
+                )
+            )
+        report.append(f"Try these: {item.question}")
+    await session.commit()
     return report
 
 

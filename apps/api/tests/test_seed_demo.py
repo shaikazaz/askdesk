@@ -12,7 +12,7 @@ from app.providers.fakes import FakeEmbedder
 from app.seed_demo import SeedDemoError, load_manifest, main, run_seed_demo
 from app.services.permissions import Viewer
 from app.services.search import hybrid_search
-from scripts import make_demo_docs
+from scripts import demo_circulars, make_demo_docs
 from tests.factories import make_workspace
 from tests.fixture_builder import Para, build_pdf
 from tests.search_helpers import EMBEDDER
@@ -23,7 +23,7 @@ API_DIR = Path(__file__).resolve().parents[1]
 @pytest.fixture
 def demo_folder(tmp_path) -> Path:
     folder = tmp_path / "demo_docs"
-    assert make_demo_docs.main(["--out", str(folder)]) == 0
+    assert make_demo_docs.main(["--out", str(folder), "--placeholders"]) == 0
     return folder
 
 
@@ -61,9 +61,12 @@ async def test_seed_demo_publishes_every_file_and_replaces_v1(
     ws = await make_workspace(db_session, is_demo=True)
     report = await seed(db_session, demo_folder, storage, settings, ws.slug)
     docs = await docs_of(db_session, ws)
-    assert set(docs) == {f for f, *_ in make_demo_docs.DOCUMENTS}
+    assert set(docs) == {f for f, *_ in make_demo_docs.DOCUMENTS} | {
+        d["file"] for d in demo_circulars.NEW_DOCS
+    }
     statuses = {name: d.status for name, d in docs.items()}
     assert statuses.pop("exam-rules-2026.pdf") == "replaced"
+    assert statuses.pop("academic-calendar-2026-27.pdf") == "replaced"  # 9E: the revision
     assert set(statuses.values()) == {"published"}
     v1, v2 = docs["exam-rules-2026.pdf"], docs["exam-rules-2026-revised.pdf"]
     assert (v2.version_group_id, v2.version) == (v1.version_group_id, 2)
@@ -82,7 +85,7 @@ async def test_seed_demo_publishes_every_file_and_replaces_v1(
             select(AuditLog.action, AuditLog.actor_user_id).where(AuditLog.workspace_id == ws.id)
         )
     ).all()
-    assert sorted(a for a, _ in actions) == ["publish"] * 5 + ["replace"]
+    assert sorted(a for a, _ in actions) == ["publish"] * 13 + ["replace"] * 2
     assert {actor for _, actor in actions} == {None}  # the seed command, not a person
 
 
@@ -106,7 +109,7 @@ async def test_running_twice_adds_nothing(db_session, demo_folder, storage, sett
     ws = await make_workspace(db_session, is_demo=True)
     await seed(db_session, demo_folder, storage, settings, ws.slug)
     report = await seed(db_session, demo_folder, storage, settings, ws.slug)
-    assert len(await docs_of(db_session, ws)) == 5
+    assert len(await docs_of(db_session, ws)) == 13  # 5 + the 8 circulars of 9E
     assert "exam-rules-2026.pdf: already there (replaced)." in report
     assert "library-rules.pdf: already there (published)." in report
 
@@ -209,3 +212,73 @@ def test_committed_demo_docs_are_exactly_the_generated_ones():
         assert (folder / name).read_bytes() == build(), (
             f"{name} differs: run scripts/make_demo_docs.py"
         )
+
+
+# --- 9E E4: the Try-these answers, branch tags and the demo's branch list --------------------
+
+
+async def test_try_these_are_approved_verified_answers_by_two_people(
+    db_session, demo_folder, storage, settings
+):
+    from app.models import User, VerifiedAnswer, VerifiedAnswerSource
+
+    ws = await make_workspace(db_session, is_demo=True)
+    await seed(db_session, demo_folder, storage, settings, ws.slug)
+    answers = (
+        await db_session.scalars(select(VerifiedAnswer).where(VerifiedAnswer.workspace_id == ws.id))
+    ).all()
+    assert sorted(a.question for a in answers) == sorted(
+        t["question"] for t in demo_circulars.TRY_THESE
+    )
+    assert all(a.status == "approved" and a.question_embedding is not None for a in answers)
+    assert all(a.proposed_by != a.approved_by for a in answers)  # the two-person rule
+    staff = (await db_session.scalars(select(User).where(User.workspace_id == ws.id))).all()
+    assert {(u.role, u.is_active, u.password_hash) for u in staff} == {("staff", False, None)}
+    docs = await docs_of(db_session, ws)
+    sources = (
+        await db_session.execute(
+            select(VerifiedAnswer.question, VerifiedAnswerSource.document_id).join(
+                VerifiedAnswerSource, VerifiedAnswerSource.verified_answer_id == VerifiedAnswer.id
+            )
+        )
+    ).all()
+    by_id = {d.id: name for name, d in docs.items()}
+    linked = {(q, by_id[doc]) for q, doc in sources}
+    assert ("When are the ECE lab exams?", "ece-lab-exams-2026.pdf") in linked
+    assert all(docs[name].status == "published" for _, name in linked)  # live versions only
+
+
+async def test_branch_tags_and_the_branch_list(db_session, demo_folder, storage, settings):
+    ws = await make_workspace(db_session, is_demo=True)
+    await seed(db_session, demo_folder, storage, settings, ws.slug)
+    docs = await docs_of(db_session, ws)
+    assert docs["ece-lab-exams-2026.pdf"].applies_to == {"programmes": ["ECE"]}
+    assert docs["me-lab-exams-2026.pdf"].applies_to == {"programmes": ["ME"]}
+    assert docs["holidays-2027.pdf"].applies_to == {}
+    await db_session.refresh(ws)
+    assert ws.settings["profile_options"]["programmes"] == ["CSE", "ECE", "EEE", "ME", "Civil"]
+
+
+async def test_a_second_run_adds_no_answers(db_session, demo_folder, storage, settings):
+    from sqlalchemy import func
+
+    from app.models import VerifiedAnswer
+
+    ws = await make_workspace(db_session, is_demo=True)
+    await seed(db_session, demo_folder, storage, settings, ws.slug)
+    report = await seed(db_session, demo_folder, storage, settings, ws.slug)
+    count = await db_session.scalar(
+        select(func.count()).select_from(VerifiedAnswer).where(VerifiedAnswer.workspace_id == ws.id)
+    )
+    assert count == len(demo_circulars.TRY_THESE)
+    assert not any(line.startswith("Try these") for line in report)
+
+
+def test_a_try_these_source_must_be_in_the_manifest(tmp_path):
+    folder = tmp_path / "d"
+    make_demo_docs.main(["--out", str(folder), "--placeholders"])
+    raw = json.loads((folder / "demo_docs.json").read_text(encoding="utf-8"))
+    raw["try_these"][0]["sources"] = ["nowhere.pdf"]
+    (folder / "demo_docs.json").write_text(json.dumps(raw), encoding="utf-8")
+    with pytest.raises(SeedDemoError, match=r"nowhere\.pdf"):
+        load_manifest(folder)

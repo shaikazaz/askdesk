@@ -51,6 +51,7 @@ from app.evals.grading import (
 from app.models import Chunk, Conversation, Message, User, Workspace
 from app.providers.chain import AllProvidersFailed, DataScope
 from app.providers.factory import get_embedder, get_llm_chain, get_search_rewrite_chain
+from app.services import profiles
 from app.services.answer import AskContext, answer_events
 from app.services.permissions import Viewer
 from app.services.prompts import today_in_kolkata
@@ -310,6 +311,7 @@ async def _answer_one(
         verified_matching=False,  # the eval measures search + answers, not verified answers
         today=row.today or today_in_kolkata(),
         search_rewriter=rewriter,
+        profile=profiles.profile_of(row.profile),  # 9E E1
     )
     final: dict = {}
     async for event in answer_events(ctx):

@@ -191,6 +191,9 @@ export function StartPage() {
           <div className="flex max-w-md flex-col gap-2">
             <p className="text-sm text-ink-600">No account? See how it works with public sample documents.</p>
             <DemoButton />
+            <Link to="/demo/staff-tour" className="inline-flex min-h-11 items-center self-start text-sm text-seal-800 underline">
+              What coordinators see: a tour of the staff screens
+            </Link>
           </div>
         </div>
         <ExampleAnswer />

@@ -465,7 +465,11 @@ export function ChatPage() {
             <p className="text-ink-600">
               Ask about rules, dates and notices. Every answer shows the documents it comes from.
             </p>
-            <p className="text-sm font-medium text-ink-700">Try one of these:</p>
+            <p className="text-sm font-medium text-ink-700">
+              {me?.workspace.is_demo
+                ? 'Try these. Each shows a different feature, and they answer at once:' // 9E E4
+                : 'Try one of these:'}
+            </p>
             <ul className="flex flex-col gap-2">
               {examples.map((example) => (
                 <li key={example}>

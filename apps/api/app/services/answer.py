@@ -75,6 +75,15 @@ DAILY_CAP_MESSAGE = (
     "Today's AI answers are used up; verified answers still work. "
     "Please try again tomorrow or ask a coordinator."
 )
+# 9E E4: the public demo's cap, said kindly; the Try-these buttons are verified answers
+DEMO_CAP_MESSAGE = (
+    "Today's demo answers are used up, so new questions can't be answered until tomorrow. "
+    "The Try these questions at the top still answer at once."
+)
+
+
+def cap_message(ctx: "AskContext") -> str:
+    return DEMO_CAP_MESSAGE if ctx.workspace.is_demo else DAILY_CAP_MESSAGE
 
 
 @dataclass(frozen=True)
@@ -489,7 +498,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             else await _verified(ctx, standalone, vector, reason="daily_cap")
         )
         if events is None:
-            outcome = Outcome("error", DAILY_CAP_MESSAGE, error_code="daily_cap")
+            outcome = Outcome("error", cap_message(ctx), error_code="daily_cap")
             events = [await _finish(ctx, outcome)]
         for event in events:
             yield event
@@ -586,7 +595,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         )
         if events is None:
             events = [
-                await _finish(ctx, Outcome("error", DAILY_CAP_MESSAGE, error_code="daily_cap"))
+                await _finish(ctx, Outcome("error", cap_message(ctx), error_code="daily_cap"))
             ]
         for event in events:
             yield event

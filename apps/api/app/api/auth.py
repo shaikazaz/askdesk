@@ -133,7 +133,7 @@ class WorkspaceOut(BaseModel):
     profile_options: ProfileOptionsOut | None = None
 
 
-MAX_EXAMPLE_QUESTIONS = 6
+MAX_EXAMPLE_QUESTIONS = 8  # 9E E4: one Try-these button per feature
 
 
 def example_questions(workspace: Workspace) -> list[str]:

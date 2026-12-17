@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from scripts import demo_circulars
 from tests.fixture_builder import Grid, Para, build_pdf
 
 COLLEGE = "AskDesk Demo College"
@@ -218,13 +219,8 @@ DOCUMENTS = [
     ("fee-payment-faq.pdf", "Fee Payment: Questions and Answers", "2026-03-01", None, fee_faq),
 ]
 
-EXAMPLE_QUESTIONS = [
-    "What time should I reach the exam hall?",
-    "When does the library close on weekdays?",
-    "What is the late fee if I pay the semester fee late?",
-    "Is the college closed on 2 October 2026?",
-    "How much is the supplementary exam fee?",
-]
+# 9E E4: the chat's "Try these" buttons, one per feature (answered by seeded verified answers)
+EXAMPLE_QUESTIONS = [t["question"] for t in demo_circulars.TRY_THESE]
 
 
 def manifest() -> dict:
@@ -234,6 +230,11 @@ def manifest() -> dict:
         "documents": [
             {"file": f, "title": t, "doc_date": d, **({"replaces": r} if r else {})}
             for f, t, d, r, _ in DOCUMENTS
+        ]
+        + demo_circulars.NEW_DOCS,  # 9E E4: made by scripts/make_demo_circulars.py (reportlab)
+        "profile_options": demo_circulars.PROFILE_OPTIONS,
+        "try_these": [
+            {k: t[k] for k in ("question", "answer", "sources")} for t in demo_circulars.TRY_THESE
         ],
     }
 
@@ -241,10 +242,19 @@ def manifest() -> dict:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", default="/demo_docs", help="folder to write into")
-    out = Path(parser.parse_args(argv).out)
+    parser.add_argument(
+        "--placeholders",
+        action="store_true",
+        help="also write simple text versions of the 9E circulars (tests; no reportlab)",
+    )
+    args = parser.parse_args(argv)
+    out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     for name, _title, _date, _replaces, build in DOCUMENTS:
         (out / name).write_bytes(build())
+    if args.placeholders:
+        for item in demo_circulars.NEW_DOCS:
+            (out / item["file"]).write_bytes(demo_circulars.plain_pdf(item["file"]))
     (out / "demo_docs.json").write_text(json.dumps(manifest(), indent=2) + "\n", encoding="utf-8")
     print(f"Wrote {len(DOCUMENTS)} PDFs and demo_docs.json to {out}")
     return 0
