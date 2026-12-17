@@ -2479,6 +2479,11 @@ export interface components {
              */
             roll_number_pattern?: string | null;
             profile_options?: components["schemas"]["ProfileOptionsOut"] | null;
+            /**
+             * Demo Today
+             * @description 9F: the demo's fixed date (shown in its banner); None elsewhere
+             */
+            demo_today?: string | null;
         };
         /** WorkspaceSettingsIn */
         WorkspaceSettingsIn: {

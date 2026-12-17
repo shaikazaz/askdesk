@@ -40,7 +40,7 @@ def test_bad_example_question_settings_never_break_me():
     assert example_questions(_Ws(None)) == []
     assert example_questions(_Ws({"example_questions": [1, None, "  ", " Ok? "]})) == ["Ok?"]
     many = example_questions(_Ws({"example_questions": [f"Q{i}" for i in range(20)]}))
-    assert len(many) == 6
+    assert len(many) == 8  # 9E E4: one Try-these button per feature
     assert len(example_questions(_Ws({"example_questions": ["x" * 999]}))[0]) == 200
 
 

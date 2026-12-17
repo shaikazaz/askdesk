@@ -1,5 +1,6 @@
 // Logged-in layout. Phone: a top bar with a Menu button that opens the menu below it.
 // Desktop (md and up): the menu is a fixed sidebar. An item marked `soon` is shown disabled.
+import { formatDate } from '../chat/SourceViewer'
 import { useState } from 'react'
 import { NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import type { Me } from '../api/client'
@@ -128,7 +129,8 @@ export function AppShell({ me }: { me: Me }) {
         {me.is_guest && me.guest_expires_at && (
           <p className="bg-warn-50 px-4 py-2 text-sm text-warn-900">
             Demo session: public sample documents only. Fictional college. Don&apos;t type real personal
-            information. It ends at {formatTime(me.guest_expires_at)}.
+            information.{me.workspace.demo_today && <> Demo date: {formatDate(me.workspace.demo_today)}.</>} It ends at{' '}
+            {formatTime(me.guest_expires_at)}.
           </p>
         )}
         <main className="flex min-w-0 flex-1 flex-col">

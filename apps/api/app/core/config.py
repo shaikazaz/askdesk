@@ -5,6 +5,7 @@ and the app refuses to start.
 """
 
 import base64
+import datetime as dt
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Literal
@@ -207,6 +208,9 @@ class Settings(BaseSettings):
     # cookie is limited to <prefix>/auth so it is not sent with every request.
     API_PATH_PREFIX: str = "/api"
     DEMO_WORKSPACE_SLUG: str = "demo"
+    # 9F Part 4: the demo's own "today" (its fictional circulars are dated around it), so
+    # "tomorrow" and "upcoming" answers in the demo stay right for years. Empty: the real date.
+    DEMO_TODAY: dt.date | None = dt.date(2026, 12, 17)
     # 9E E5: the public server hosts only the demo; a private (pilot) workspace next to it in
     # production stops the app unless this is turned on on purpose.
     ALLOW_PRIVATE_WORKSPACES: bool = False

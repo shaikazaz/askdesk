@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import CurrentUserDep, RedisDep, SessionDep, SettingsDep
 from app.core import ratelimit
-from app.core.config import Settings
+from app.core.config import Settings, get_settings
 from app.core.errors import AppError, current_request_id, error_response
 from app.core.security import (
     create_pending_token,
@@ -131,6 +131,9 @@ class WorkspaceOut(BaseModel):
         "a question with personal information is sent (SPEC I4). Only valid patterns.",
     )
     profile_options: ProfileOptionsOut | None = None
+    demo_today: dt.date | None = Field(
+        default=None, description="9F: the demo's fixed date (shown in its banner); None elsewhere"
+    )
 
 
 MAX_EXAMPLE_QUESTIONS = 8  # 9E E4: one Try-these button per feature
@@ -206,6 +209,7 @@ def me_out(user: User, workspace: Workspace, guest_expires_at: dt.datetime | Non
             example_questions=example_questions(workspace),
             roll_number_pattern=roll_number_pattern(workspace),
             profile_options=_options_out(workspace),
+            demo_today=get_settings().DEMO_TODAY if workspace.is_demo else None,
         ),
         guest_expires_at=guest_expires_at,
         two_factor_enabled=twofactor.is_enabled(user),

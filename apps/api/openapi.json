@@ -6204,6 +6204,19 @@
                 "type": "null"
               }
             ]
+          },
+          "demo_today": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Demo Today",
+            "description": "9F: the demo's fixed date (shown in its banner); None elsewhere"
           }
         },
         "type": "object",

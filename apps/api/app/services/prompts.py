@@ -65,6 +65,13 @@ def today_in_kolkata(now: dt.datetime | None = None) -> dt.date:
     return now.astimezone(KOLKATA).date()
 
 
+def workspace_today(workspace, settings) -> dt.date:
+    """9F Part 4: the demo answers as on DEMO_TODAY; colleges use the real date (Kolkata)."""
+    if getattr(workspace, "is_demo", False) and settings.DEMO_TODAY is not None:
+        return settings.DEMO_TODAY
+    return today_in_kolkata()
+
+
 def format_today(day: dt.date) -> str:
     return f"{day.isoformat()} ({day.strftime('%A')})"
 

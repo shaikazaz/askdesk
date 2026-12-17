@@ -510,7 +510,9 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         return
 
     # D2, D5-D13: retrieval through the one permission filter
-    today = ctx.today or today_in_kolkata()
+    today = ctx.today or (
+        s.DEMO_TODAY if ctx.workspace.is_demo and s.DEMO_TODAY else today_in_kolkata()
+    )
     found = await retrieve(
         ctx.session,
         ctx.viewer,

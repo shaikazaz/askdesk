@@ -135,8 +135,11 @@ class WhatsNewOut(BaseModel):
 async def whats_new(current: ReaderDep, session: SessionDep) -> list[WhatsNewOut]:
     """9D: the newest documents this user can see (the D13 catalog, through the one
     permission filter), for the chat's "What's new" list."""
+    from app.core.config import get_settings
     from app.services.catalog import build_catalog
-    from app.services.prompts import today_in_kolkata
+    from app.services.prompts import workspace_today
 
-    entries = await build_catalog(session, Viewer.of(current), "", today_in_kolkata())
+    entries = await build_catalog(
+        session, Viewer.of(current), "", workspace_today(current.workspace, get_settings())
+    )
     return [WhatsNewOut(title=e.title, doc_date=e.doc_date, kind=e.kind) for e in entries[:5]]

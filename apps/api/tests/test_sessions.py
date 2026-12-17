@@ -57,6 +57,9 @@ async def test_login_sets_three_cookies_with_safe_flags(db_client, user):
         "is_demo": False,
         "example_questions": [],
         "roll_number_pattern": None,  # SPEC I4: none set in this workspace
+        # 9E E1: the default lists (no branches set in this workspace)
+        "profile_options": {"programmes": [], "years": [1, 2, 3, 4], "levels": ["UG", "PG"]},
+        "demo_today": None,  # 9F: only a demo workspace has a fixed date
     }
     assert body["is_guest"] is False
 

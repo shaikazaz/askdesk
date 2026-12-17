@@ -125,3 +125,60 @@ def test_without_demo_only_the_pilot_details_are_required(capsys):
     with pytest.raises(SystemExit):
         parse_args([])
     assert "--slug" in capsys.readouterr().err
+
+
+# --- 9F Part 4: a fixed "demo today" keeps the demo right for years --------------------------
+
+
+LATER = dt.date(2027, 3, 1)  # "the real date" in these tests: months after the demo's date
+
+
+async def test_the_demo_answers_with_its_own_date(
+    app, db_client, db_session, settings, monkeypatch
+):
+    from tests.ask_helpers import ask, use_llm
+
+    monkeypatch.setattr("app.services.answer.today_in_kolkata", lambda: LATER)
+
+    demo = await make_workspace(db_session, is_demo=True)
+    await make_doc_with_chunks(
+        db_session,
+        demo,
+        ["Classes are held on all working days of the semester."],
+        title="Calendar",
+    )
+    from tests.auth_helpers import make_guest
+
+    await log_in(db_client, db_session, settings, await make_guest(db_session, demo))
+    llm = use_llm(app, "Classes are held on working days [S1].")
+    await ask(db_client, "are classes held tomorrow on working days of the semester?")
+    prompt = " ".join(m["content"] for m in llm.calls[-1])
+    assert "2026-12-17 (Thursday)" in prompt  # DEMO_TODAY, whatever the real date is
+    assert "18 December 2026" in prompt  # "tomorrow" resolved from the demo date
+
+
+async def test_a_college_workspace_uses_the_real_date(
+    app, db_client, db_session, settings, ws, monkeypatch
+):
+    from app.services.prompts import format_today
+    from tests.ask_helpers import ask, use_llm
+
+    monkeypatch.setattr("app.services.answer.today_in_kolkata", lambda: LATER)
+
+    await make_doc_with_chunks(
+        db_session, ws, ["Classes are held on all working days of the semester."], title="Calendar"
+    )
+    user = await make_active_user(db_session, ws)
+    await log_in(db_client, db_session, settings, user)
+    llm = use_llm(app, "Classes are held on working days [S1].")
+    await ask(db_client, "are classes held tomorrow on working days of the semester?")
+    prompt = " ".join(m["content"] for m in llm.calls[-1])
+    assert format_today(LATER) in prompt
+
+
+async def test_me_tells_the_web_app_the_demo_date(db_client, db_session, settings):
+    from tests.auth_helpers import make_guest
+
+    demo = await make_workspace(db_session, is_demo=True)
+    await log_in(db_client, db_session, settings, await make_guest(db_session, demo))
+    assert (await db_client.get("/me")).json()["workspace"]["demo_today"] == "2026-12-17"

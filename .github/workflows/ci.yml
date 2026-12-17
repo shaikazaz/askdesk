@@ -9,6 +9,11 @@ on:
     paths-ignore: ["docs/**", "**/*.md"]
   pull_request:
     paths-ignore: ["docs/**", "**/*.md"]
+  # 9F Part 4: every week, so rot (a dependency, an image, a date) shows even when nobody
+  # pushes; and by hand. Monday 04:00 Asia/Kolkata.
+  schedule:
+    - cron: "30 22 * * 0"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -33,7 +38,7 @@ jobs:
         working-directory: apps/api
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
         env:
           # Throwaway CI-only database: not a real secret.
           POSTGRES_USER: askdesk
@@ -45,7 +50,7 @@ jobs:
           --health-cmd "pg_isready -U askdesk -d askdesk"
           --health-interval 5s --health-timeout 3s --health-retries 20
       redis:
-        image: redis:7-alpine
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
         ports:
           - 6379:6379
         options: >-
@@ -60,6 +65,7 @@ jobs:
       # Does this push need the browser tests? (decided here: no extra billed job)
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: changes
+        if: github.event_name == 'push' || github.event_name == 'pull_request'
         with:
           filters: |
             e2e:
@@ -122,11 +128,12 @@ jobs:
   e2e:
     name: E2E (Playwright, phone + desktop, Chromium + WebKit)
     if: >-
-      github.event_name == 'push' && github.ref == 'refs/heads/main'
-      && needs.api.outputs.e2e == 'true'
+      github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'push' && github.ref == 'refs/heads/main'
+      && needs.api.outputs.e2e == 'true')
     needs: [api, web]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       CI: "true"
     steps:
@@ -159,3 +166,31 @@ jobs:
             apps/web/playwright-report
             apps/web/test-results
           retention-days: 7
+
+  # 9F Part 4: a fresh clone follows the README's "Run it locally" commands (with offline fake
+  # providers instead of Ollama) and the demo must answer a Try-these question. Weekly and by
+  # hand: it builds the whole dev stack, so not on every push.
+  fresh-clone:
+    name: Fresh clone follows the README
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.6"
+      - name: README step 2 (secrets into .env)
+        run: uv run --directory apps/api python scripts/make_env.py
+      - name: Offline providers instead of Ollama (CI has no Ollama)
+        run: |
+          printf '\nENV=development\nLLM_PROVIDERS=fake\nEMBED_PROVIDER=fake\nEMAIL_PROVIDER=fake\n' >> .env
+      - name: README step 4
+        run: docker compose up -d --build --wait postgres redis api
+      - name: README step 5
+        run: docker compose exec -T api sh -c "python -m app.seed --demo-only && python -m app.seed_demo"
+      - name: The demo answers
+        run: docker compose exec -T api python scripts/smoke_demo.py
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs --no-color api | tail -n 200

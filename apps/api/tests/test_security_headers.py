@@ -75,8 +75,8 @@ async def test_hsts_only_in_production(settings, monkeypatch):
     prod = settings.model_copy(update={"ENV": "production"})
     # create_app refuses fakes in production; the headers don't depend on providers.
     monkeypatch.setattr("app.main.ensure_no_fakes_in_production", lambda _s: None)
-    monkeypatch.setattr("app.main.get_llm_chain", lambda _s: None)
-    monkeypatch.setattr("app.main.get_search_rewrite_chain", lambda _s: None)
+    monkeypatch.setattr("app.main.get_llm_chain", lambda *_a: None)
+    monkeypatch.setattr("app.main.get_search_rewrite_chain", lambda *_a: None)
     monkeypatch.setattr("app.main.get_embedder", lambda _s: None)
     app = create_app(prod)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="https://test") as c:

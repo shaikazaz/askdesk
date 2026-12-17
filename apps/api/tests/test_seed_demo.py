@@ -282,3 +282,30 @@ def test_a_try_these_source_must_be_in_the_manifest(tmp_path):
     (folder / "demo_docs.json").write_text(json.dumps(raw), encoding="utf-8")
     with pytest.raises(SeedDemoError, match=r"nowhere\.pdf"):
         load_manifest(folder)
+
+
+async def test_with_every_ai_provider_gone_the_try_these_still_answer(
+    app, db_client, db_session, demo_folder, storage, settings
+):
+    """9F Part 4: Groq retired, Ollama down: the demo's Try-these questions still answer (they
+    are verified answers) and other questions get a friendly message, never an error page."""
+    from app.providers.fakes import FakeLLM
+    from tests.ask_helpers import ask, last, use_llms
+    from tests.auth_helpers import log_in, make_guest
+
+    ws = await make_workspace(db_session, is_demo=True, slug=settings.DEMO_WORKSPACE_SLUG)
+    await seed(db_session, demo_folder, storage, settings, ws.slug)
+    await log_in(db_client, db_session, settings, await make_guest(db_session, ws))
+    app.state.settings = app.state.settings.model_copy(
+        update={"GUEST_ASK_PER_MINUTE": 100, "GUEST_ASK_PER_DAY": 1000}
+    )
+    groq_gone = FakeLLM(provider="groq", fail_times=99)
+    use_llms(app, groq_gone, FakeLLM(provider="ollama", fail_times=99))
+    for item in demo_circulars.TRY_THESE:
+        response, events = await ask(db_client, item["question"])
+        assert response.status_code == 200, response.text
+        done = last(events)
+        assert done["answer_type"] == "verified", item["question"]
+        assert done["content"] == item["answer"]
+    _, events = await ask(db_client, "What is the bus pass fee for the year?")
+    assert last(events)["answer_type"] in ("error", "not_found")

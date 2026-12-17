@@ -1,0 +1,28 @@
+# 9F Part 4: updates arrive as pull requests that CI tests (weekly, minor and patch grouped).
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /apps/api
+    schedule: {interval: weekly, day: monday}
+    groups:
+      minor-and-patch: {update-types: [minor, patch]}
+  - package-ecosystem: npm
+    directory: /apps/web
+    schedule: {interval: weekly, day: monday}
+    groups:
+      minor-and-patch: {update-types: [minor, patch]}
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly, day: monday}
+    groups:
+      minor-and-patch: {update-types: [minor, patch]}
+  - package-ecosystem: docker
+    directories: [/apps/api, /apps/web]
+    schedule: {interval: weekly, day: monday}
+    groups:
+      minor-and-patch: {update-types: [minor, patch]}
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: {interval: weekly, day: monday}
+    groups:
+      minor-and-patch: {update-types: [minor, patch]}

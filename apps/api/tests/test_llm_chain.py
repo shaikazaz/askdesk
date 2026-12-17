@@ -211,12 +211,15 @@ def test_real_chain_from_settings_keeps_the_order_and_the_rule():
         REDIS_URL="redis://r:6379/0",
         JWT_SECRET="p" * 40,
         LLM_PROVIDERS="gemini,ollama,groq",
+        GROQ_MODELS="a/first,b/second",  # explicit: the container env may set GROQ_MODEL
         GROQ_API_KEY=SecretStr("g" * 20),
         GEMINI_API_KEY=SecretStr("x" * 20),
     )
     c = get_llm_chain(settings)
-    assert [x.provider for x in c.clients] == ["gemini", "ollama", "groq"]
-    assert [x.provider for x in c.clients_for(PRIVATE)] == ["ollama", "groq"]
+    # 9E E3: "groq" is one entry per model in GROQ_MODELS (the three defaults here)
+    assert [x.provider for x in c.clients] == ["gemini", "ollama", "groq", "groq"]
+    assert [x.model for x in c.clients[2:]] == ["a/first", "b/second"]
+    assert [x.provider for x in c.clients_for(PRIVATE)] == ["ollama", "groq", "groq"]
     assert c.retries == settings.LLM_RETRIES
 
 

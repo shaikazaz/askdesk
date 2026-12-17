@@ -86,3 +86,61 @@ def test_ignore_files_never_silence_a_whole_rule():
         for entry in trivy.get(kind) or []:
             assert entry.get("paths") or entry.get("purls"), entry  # scoped, not global
             assert entry.get("statement") and entry.get("expired_at"), entry
+
+
+# --- 9F Part 4: it keeps working for years -------------------------------------------------
+
+
+def test_ci_also_runs_every_week_with_the_browser_tests():
+    ci = _load("ci.yml")
+    assert "schedule" in ci["on"] and "workflow_dispatch" in ci["on"]
+    e2e_if = ci["jobs"]["e2e"]["if"]
+    assert "schedule" in e2e_if and "workflow_dispatch" in e2e_if
+
+
+def test_a_fresh_clone_follows_the_readme_weekly():
+    ci = _load("ci.yml")
+    job = ci["jobs"]["fresh-clone"]
+    assert "schedule" in job["if"]
+    steps = " ".join(str(s.get("run", "")) for s in job["steps"])
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    for command in (
+        "uv run --directory apps/api python scripts/make_env.py",
+        "docker compose up -d --build",
+        "python -m app.seed --demo-only && python -m app.seed_demo",
+    ):
+        assert command in readme and command in steps, command
+    assert "scripts/smoke_demo.py" in steps
+
+
+IMAGE = re.compile(r"^\s*(?:image:|FROM)\s+(\S+)", re.M)
+
+
+def test_every_image_is_pinned():
+    files = [
+        ROOT / "docker-compose.yml",
+        *ROOT.glob("apps/*/Dockerfile"),
+        *ROOT.glob("apps/*/*.Dockerfile"),
+    ]
+    images = [m for f in files for m in IMAGE.findall(f.read_text(encoding="utf-8"))]
+    ours = {
+        "askdesk-api-dev",
+        "askdesk-web-dev",
+        "askdesk-playwright",
+        "askdesk-api-e2e",
+        "askdesk-web-e2e",
+    }
+    for image in images:
+        if image.split(":")[0] in ours:
+            continue
+        assert ":latest" not in image and (":" in image or "@sha256:" in image), image
+        assert "@sha256:" in image or re.search(r":v?\d+\.\d+", image), (
+            f"{image}: pin a digest or a full version"
+        )
+
+
+def test_dependabot_watches_every_kind_of_dependency():
+    data = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
+    kinds = {u["package-ecosystem"] for u in data["updates"]}
+    assert {"uv", "npm", "github-actions", "docker"} <= kinds
+    assert all(u["schedule"]["interval"] == "weekly" for u in data["updates"])

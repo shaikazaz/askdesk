@@ -246,7 +246,7 @@ describe('start page and route guards', () => {
       is_guest: true,
       email: 'guest-x@guest.invalid',
       guest_expires_at: new Date(Date.now() + 7_200_000).toISOString(),
-      workspace: { slug: 'demo', name: 'AskDesk Demo', is_demo: true, example_questions: [] },
+      workspace: { slug: 'demo', name: 'AskDesk Demo', is_demo: true, example_questions: [], demo_today: '2026-12-17' },
     })
     let started = false
     const api = mockApi({
@@ -263,6 +263,7 @@ describe('start page and route guards', () => {
     await waitFor(() => expect(window.location.pathname).toBe('/chat'))
     const banner = await screen.findByText(/Demo session: public sample documents only/)
     expect(banner).toHaveTextContent("Fictional college. Don't type real personal information.") // 9E E4
+    expect(banner).toHaveTextContent('Demo date: 17 Dec 2026.') // 9F: the demo's fixed date
     expect(screen.getByText(/Try these\. Each shows a different feature/)).toBeInTheDocument()
     expect(api.calls.some((r) => r.url.endsWith('/auth/guest') && r.method === 'POST')).toBe(true)
   })
