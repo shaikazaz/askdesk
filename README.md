@@ -88,6 +88,9 @@ docker compose exec api sh -c "python -m app.seed --demo-only && python -m app.s
 
 Then open http://localhost:5173 and press **Try the demo**. Groq and Gemini are optional; set
 their keys in `.env` yourself (see `.env.example`).
+Groq models are tried in the order of `GROQ_MODELS` (comma separated). If Groq retires one, the
+app turns it off for the day and uses the next; then remove it from `GROQ_MODELS` (see
+`docs/MAINTENANCE.md`).
 
 ## Built with
 

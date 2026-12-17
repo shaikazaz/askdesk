@@ -389,3 +389,21 @@ def test_a_row_may_say_who_is_asking():
     assert parse_row(base, "t").profile is None
     with pytest.raises(DatasetError, match="profile"):
         parse_row({**base, "profile": "ECE"}, "t")
+
+
+def test_rows_without_a_today_use_the_demo_date_in_the_demo(monkeypatch, settings):
+    """9F Part 4: the demo set's relative-date answers stay the same in any year; a college
+    set uses the real date."""
+    from types import SimpleNamespace
+
+    from app.evals import run as eval_run
+    from app.services import prompts
+
+    monkeypatch.setattr(prompts, "today_in_kolkata", lambda now=None: dt.date(2028, 5, 1))
+    s = settings.model_copy(update={"DEMO_TODAY": dt.date(2026, 12, 17)})
+    row = SimpleNamespace(today=None)
+    demo, college = SimpleNamespace(is_demo=True), SimpleNamespace(is_demo=False)
+    assert eval_run.row_today(row, demo, s) == dt.date(2026, 12, 17)
+    assert eval_run.row_today(row, college, s) == dt.date(2028, 5, 1)
+    own = SimpleNamespace(today=dt.date(2026, 11, 2))
+    assert eval_run.row_today(own, demo, s) == dt.date(2026, 11, 2)

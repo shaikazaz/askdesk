@@ -54,7 +54,7 @@ from app.providers.factory import get_embedder, get_llm_chain, get_search_rewrit
 from app.services import profiles
 from app.services.answer import AskContext, answer_events
 from app.services.permissions import Viewer
-from app.services.prompts import today_in_kolkata
+from app.services.prompts import workspace_today
 from app.services.query_rewrite import SearchRewrite, rewrite_for_search
 from app.services.retrieve import retrieve
 
@@ -118,6 +118,12 @@ def check_frozen(paths: list[Path]) -> None:
         problem = frozen_mismatch(path, checksums)
         if problem:
             raise SystemExit(f"refusing to run: {problem}")
+
+
+def row_today(row: EvalRow, ws: Workspace, settings: Settings) -> dt.date:
+    """The row's own "today", else the workspace's: the demo set is answered as on DEMO_TODAY
+    (9F Part 4), so its relative-date rows give the same answers in any year."""
+    return row.today or workspace_today(ws, settings)
 
 
 def viewer_for(row: EvalRow, cfg: dict) -> tuple[str, bool]:
@@ -255,7 +261,7 @@ async def run_retrieval(
             row.question,
             settings=settings,
             embedder=embedder,
-            today=row.today or today_in_kolkata(),
+            today=row_today(row, ws, settings),
             preview_drafts=preview,
             rewriter=rewriter,
             reranker=reranker,
@@ -309,7 +315,7 @@ async def _answer_one(
         history=[],
         preview_drafts=preview,
         verified_matching=False,  # the eval measures search + answers, not verified answers
-        today=row.today or today_in_kolkata(),
+        today=row_today(row, ws, settings),
         search_rewriter=rewriter,
         profile=profiles.profile_of(row.profile),  # 9E E1
     )
