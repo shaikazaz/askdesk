@@ -147,10 +147,14 @@ export function Dialog({
   title,
   onClose,
   children,
+  onTop = false,
 }: {
   title: string
   onClose: () => void
   children: ReactNode
+  // Above every other dialog: the re-auth dialog opens while the page's own confirm dialog
+  // (e.g. "Delete this document?") is still open, and must be the one you can click.
+  onTop?: boolean
 }) {
   const titleId = useId()
   const panel = useRef<HTMLDivElement>(null)
@@ -173,7 +177,9 @@ export function Dialog({
     }
   }, [])
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-slate-900/50 sm:items-center sm:p-4">
+    <div
+      className={`fixed inset-0 ${onTop ? 'z-[60]' : 'z-50'} flex items-end justify-center bg-slate-900/50 sm:items-center sm:p-4`}
+    >
       <button type="button" aria-label="Close" tabIndex={-1} className="absolute inset-0 cursor-default" onClick={onClose} />
       <div
         ref={panel}

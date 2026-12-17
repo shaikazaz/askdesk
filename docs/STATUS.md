@@ -1,7 +1,19 @@
 # AskDesk Status
 
 ## Current
-Prompt 9A (login security, SPEC A10-A15): in progress.
+Prompt 9A (login security, SPEC A10-A15): built and tested; human checks pending (see the REPORT). Decisions D20-D28 pending owner approval.
+- [x] 9A.0 Prompt 8B finished: answer-v5 vs v4 on the same 22 pilot test rows (Ollama) → answer-v4 stays (DECISIONS row 7); demo v5 report committed
+- [x] 9A.1 A15 weak passwords: 10k SecLists list (MIT, bundled) + added digits/symbols, email name, workspace slug, "askdesk"; signup, reset (the link survives a refusal), change password
+- [x] 9A.2 A11-A13 device sessions (migration 0010, `sid` in the access token, instant logout), new-login email (no IP), Devices API, max 3 devices (`MAX_SESSIONS_PER_USER`), change password (other devices logged out)
+- [x] 9A.3 A10 TOTP 2FA (migration 0011): required for staff/admins (setup gate), optional for members; 5-minute pending cookie; encrypted secret (dev key refused in production); single-use codes (last step) and Argon2id backup codes; rate limit + shared lockout; admin reset; `python -m app.reset_2fa`
+- [x] 9A.4 A14 re-auth (`POST /me/reauth`, per device, 5 minutes) on role change, delete document, 2FA reset, new backup codes, 2FA off; bulk publish and delete-user-data endpoints don't exist yet (D21)
+- [x] 9A.5 Web: login code step, Set up 2FA (local QR + key, backup codes once), Devices, Security (backup codes, 2FA off for members, change password), re-auth dialog with retry, admin "Reset 2FA"; password hints
+- [x] 9A.6 Scripts: docs_client/ask_client ask the code with getpass, keep a device id, log out at the end; e2e seed gives staff/admin a throwaway TOTP secret; Playwright computes codes (otpauth)
+- [x] 9A.7 Logs: a structlog processor masks password/code/secret/device_id/token keys; tests check codes and the device id never reach the logs
+- [x] 9A.8 Fix (found by Playwright): the re-auth dialog opened under the page's own "Delete this document?" dialog (same z-index, earlier in the page), so Confirm couldn't be clicked; it now sits on a higher layer (`Dialog onTop`), unit test added
+- [x] Tests: API 1853 passed + 1 skipped (Docker, ruff clean); web 120 unit (web container); Playwright 72 passed (18 per project: phone + PC, Chromium + WebKit; 20 new for 9A)
+- [ ] HUMAN: the 🔔 list in the 9A REPORT (TOTP key in .env, authenticator app, admin 2FA setup, backup codes on paper, Devices, re-auth, weak password, reset_2fa)
+- [ ] Groq confirmation for 8B (last task of 9A): see below
 
 ## Prompt 8B
 Prompt 8B (quality, feedback and evals, SPEC G1-G3, H1-H3; owner's update: student-first answers, Part 7): done (2026-12-17). Groq confirmation pending: last task of 9A.
@@ -153,6 +165,12 @@ Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Gro
 - Private GitHub repo created: https://github.com/shaikazaz/askdesk
 
 ## Known issues
+- 2FA secrets are encrypted with TOTP_ENCRYPTION_KEY. Set the real key in .env BEFORE anyone sets up 2FA: secrets made with the dev key can't be read with a new key (that user gets an error at login; fix: `python -m app.reset_2fa`, then set up again). Never change the key later without resetting everyone's 2FA.
+- The dev stack uses the fixed dev 2FA key until the owner adds TOTP_ENCRYPTION_KEY (the app refuses the dev key only when ENV=production).
+- After 9A the owner's admin account has no 2FA yet: the next login goes straight to "Set up two-factor authentication" (by design).
+- "Last active" on the Devices page moves with each token refresh (about every 15 minutes), not with every click.
+- Re-auth in the e2e test is triggered by answering the first DELETE with the server's own "reauth_required" reply (the real 5-minute expiry is covered by API tests).
+- Command-line tools save a random device id in ~/.askdesk/device_id inside the container; with `docker compose run --rm` it is lost after each run, so each run sends a new-login email (set ASKDESK_DEVICE_FILE to a mounted path to avoid it).
 - Groq free tier: 100 requests AND 200,000 tokens per day per model (gpt-oss-20b, gpt-oss-120b, qwen3.8-27b are separate). One answer uses ~5,000 tokens, so about 40 answers a day per model. The Prompt 8A experiments used up gpt-oss-20b for 2026-12-16; a production workspace needs a plan for this (several models in LLM_PROVIDERS order, or Ollama fallback).
 - The 2027 holiday list PDF prints Deepavali as 29-09-2027 (Friday); the D14 date check notes it, and Circular 16 (synthetic corrigendum) gives 29-10-2027.
 - D6 query rewrite and the LLM rerank are built but off (measured); see DECISIONS.

@@ -1,10 +1,56 @@
 import { type Page, expect } from '@playwright/test'
+import * as OTPAuth from 'otpauth'
 
 export const PASSWORD = process.env.E2E_PASSWORD ?? 'playwright-only-pass-7341'
 export const STAFF_EMAIL = 'staff@e2e.test'
 export const STAFF_B_EMAIL = 'staff2@e2e.test' // a second staff member (SPEC F2)
+export const ADMIN_EMAIL = 'admin@e2e.test'
 export const STUDENT_EMAIL = 'student@e2e.test'
 const MAILPIT = process.env.MAILPIT_URL ?? 'http://localhost:8025'
+
+// SPEC A10: the seeded staff and admin have 2FA with this throwaway test secret (see
+// docker-compose.yml); the student has none. Codes are computed like an authenticator app.
+export const TOTP_SECRET = process.env.E2E_TOTP_SECRET ?? 'E2ETESTONLYTOTPSECRETAAAAAAAAAAA'
+const TWO_FACTOR = new Map([STAFF_EMAIL, STAFF_B_EMAIL, ADMIN_EMAIL].map((e) => [e, TOTP_SECRET]))
+const STEP_MS = 30_000
+
+// A code can't be used twice (the server remembers the last 30-second step per user). Tests
+// run one at a time, so remember the last step used per account and take the next one: the
+// server accepts one step ahead; further ahead means waiting for the clock.
+const lastStep = new Map<string, number>()
+
+export function rememberTwoFactor(email: string, secret: string) {
+  TWO_FACTOR.set(email, secret)
+}
+
+export async function nextCode(email: string, secret = TWO_FACTOR.get(email)!): Promise<string> {
+  for (;;) {
+    const now = Math.floor(Date.now() / STEP_MS)
+    const step = Math.max(now, (lastStep.get(email) ?? -1) + 1)
+    if (step <= now + 1) {
+      lastStep.set(email, step)
+      const totp = new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(secret), digits: 6, period: 30, algorithm: 'SHA1' })
+      return totp.generate({ timestamp: step * STEP_MS })
+    }
+    await new Promise((r) => setTimeout(r, (now + 1) * STEP_MS - Date.now() + 200))
+  }
+}
+
+// The login's code step: type the next code; if it is refused (e.g. the step was used by a
+// run before a retry), try once more with a later step.
+export async function enterTwoFactorCode(page: Page, email: string, done: RegExp = /\/chat$/) {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await page.getByLabel('Authentication code').fill(await nextCode(email))
+    await page.getByRole('button', { name: 'Verify' }).click()
+    const outcome = await Promise.race([
+      page.waitForURL(done, { timeout: 15_000 }).then(() => 'ok' as const),
+      page.getByRole('alert').waitFor({ timeout: 15_000 }).then(() => 'refused' as const),
+    ])
+    if (outcome === 'ok') return
+    lastStep.set(email, Math.floor(Date.now() / STEP_MS) + 1)
+  }
+  throw new Error(`2FA code refused twice for ${email}`)
+}
 
 // Letters only: a unique word can never look like a phone number (personal-data check).
 export function uniqueWord(): string {
@@ -17,6 +63,10 @@ export async function logIn(page: Page, email: string, password = PASSWORD) {
   await page.getByLabel('Email').fill(email)
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Log in' }).click()
+  if (TWO_FACTOR.has(email)) {
+    await expect(page.getByRole('heading', { name: 'Enter your code' })).toBeVisible()
+    await enterTwoFactorCode(page, email)
+  }
   await expect(page).toHaveURL(/\/chat$/)
 }
 
@@ -101,4 +151,25 @@ export async function emailText(address: string, word: string): Promise<string> 
     )
     .toContain(word)
   return text
+}
+
+// A new student account (sign up + confirm through Mailpit), not logged in yet.
+export async function signUpStudent(page: Page): Promise<string> {
+  const email = `student-${uniqueWord()}@e2e.test`
+  await page.goto('/w/e2e/signup')
+  await page.getByLabel('College email').fill(email)
+  await page.getByLabel('Password').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+  const link = new URL(await verifyLinkFor(email))
+  await page.goto(link.pathname + link.hash)
+  await expect(page.getByText('Your email is confirmed. You can log in now.')).toBeVisible()
+  return email
+}
+
+export async function logOut(page: Page) {
+  const menuButton = page.getByRole('button', { name: 'Menu' })
+  if (await menuButton.isVisible()) await menuButton.click()
+  await page.getByRole('button', { name: 'Log out' }).first().click()
+  await expect(page).toHaveURL(/\/$/)
 }

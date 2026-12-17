@@ -200,6 +200,20 @@ describe('re-auth dialog (SPEC A14)', () => {
     expect(deletes).toBe(2)
   })
 
+  it('is drawn above the page\'s own confirm dialog (it opens while that one is still open)', async () => {
+    mockApi({
+      'GET /me': json(STAFF),
+      'GET /me/2fa': json({ enabled: true, required: true, backup_codes_left: 10 }),
+      'POST /me/2fa/backup-codes': json({ error: { code: 'reauth_required', message: 'x' } }, 403),
+    })
+    renderAt('/security')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Get new backup codes' }))
+    const dialog = await screen.findByRole('dialog', { name: "Confirm it's you" })
+    const layer = dialog.parentElement!
+    expect(layer.className).toContain('z-[60]') // other dialogs use z-50
+  })
+
   it('cancel keeps the 403 message and does not retry', async () => {
     let calls = 0
     mockApi({

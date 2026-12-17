@@ -6,11 +6,45 @@ JSON renderer, so the whole process writes one format.
 
 import logging
 import sys
+from collections.abc import MutableMapping
+from typing import Any
 
 import structlog
 
+# Never logged in clear (SPEC A10-A12, I4): if a log call ever passes one of these keys,
+# its value is replaced. Our code doesn't log them; this is a safety net.
+SENSITIVE_KEYS = frozenset(
+    {
+        "password",
+        "current_password",
+        "new_password",
+        "code",
+        "backup_code",
+        "backup_codes",
+        "secret",
+        "totp_secret",
+        "otpauth_uri",
+        "device_id",
+        "token",
+        "access_token",
+        "refresh_token",
+        "twofa_pending",
+    }
+)
+MASK = "[masked]"
+
+
+def mask_sensitive(
+    _logger: Any, _method: str, event_dict: MutableMapping[str, Any]
+) -> MutableMapping[str, Any]:
+    for key in event_dict.keys() & SENSITIVE_KEYS:
+        event_dict[key] = MASK
+    return event_dict
+
+
 _SHARED_PROCESSORS: list[structlog.types.Processor] = [
     structlog.contextvars.merge_contextvars,  # adds request_id bound by the middleware
+    mask_sensitive,
     structlog.stdlib.add_log_level,
     structlog.stdlib.add_logger_name,
     structlog.processors.TimeStamper(fmt="iso", utc=True),
