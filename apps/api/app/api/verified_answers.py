@@ -26,6 +26,7 @@ from app.api.deps import CurrentUser, SessionDep, require_roles
 from app.core.errors import AppError
 from app.core.logging import get_logger
 from app.core.security import utcnow
+from app.ingest.pii import mask_personal_data, workspace_roll_pattern
 from app.models import Document, Escalation, User, VerifiedAnswer, VerifiedAnswerSource
 from app.models.verified import VERIFIED_STATUSES
 from app.providers.base import Embedder, EmbeddingError
@@ -358,6 +359,12 @@ async def _detail(
     )
 
 
+def _public_question(current: CurrentUser, question: str) -> str:
+    """SPEC I4 (9C P2): other students see a verified answer's question ("Verified answer
+    to: ..."), so phone numbers, emails and roll numbers are masked before it is saved."""
+    return mask_personal_data(question, workspace_roll_pattern(current.workspace))
+
+
 def _audit(
     session: AsyncSession, current: CurrentUser, action: str, answer: VerifiedAnswer, **details
 ) -> None:
@@ -413,7 +420,7 @@ async def propose(
 ) -> VerifiedAnswerDetailOut:
     """Propose a verified answer (needs another staff member's approval), or record a
     knowledge gap."""
-    question = _clean(body.question, QUESTION_MAX, "question")
+    question = _public_question(current, _clean(body.question, QUESTION_MAX, "question"))
     if body.knowledge_gap:
         if body.document_ids:
             raise AppError(422, "validation_error", "A knowledge gap has no source documents.")
@@ -451,7 +458,7 @@ async def propose(
         current,
         "knowledge_gap" if body.knowledge_gap else "propose",
         answer,
-        question=question,
+        question_len=len(question),  # SPEC I4 (9C P3): never the text, it is kept 365 days
         sources=[str(d.id) for d in docs],
     )
     await _commit(session)
@@ -480,7 +487,7 @@ async def edit(
     """Edit = a new revision that needs approval again. Answering a knowledge gap is an
     edit of the gap. A pending proposal of the same answer is replaced by this one."""
     await _get(session, current, answer_id)  # 404 first, before any other check
-    question = _clean(body.question, QUESTION_MAX, "question")
+    question = _public_question(current, _clean(body.question, QUESTION_MAX, "question"))
     answer_text = _clean(body.answer, ANSWER_MAX, "answer")
     docs = await _published_docs(session, current, body.document_ids)
     vector = await _embed(embedder, question)  # before the locks: it is a network call

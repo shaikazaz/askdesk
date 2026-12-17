@@ -13,16 +13,16 @@ from tests.auth_helpers import log_in, make_active_user
 from tests.factories import make_workspace
 from tests.search_helpers import make_doc_with_chunks
 
-ATTENDANCE = "Min attendance: students need 75 percent attendance in every course to write the exam."
+ATTENDANCE = (
+    "Min attendance: students need 75 percent attendance in every course to write the exam."
+)
 ROLL = r"AP\d{7}"
 PHONE = "9876543210"
 
 
 @pytest.fixture
 async def ws(db_session):
-    workspace = await make_workspace(
-        db_session, name="CSE", settings={"roll_number_pattern": ROLL}
-    )
+    workspace = await make_workspace(db_session, name="CSE", settings={"roll_number_pattern": ROLL})
     await make_doc_with_chunks(db_session, workspace, [ATTENDANCE], title="Attendance policy")
     return workspace
 

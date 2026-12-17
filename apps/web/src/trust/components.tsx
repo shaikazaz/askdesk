@@ -212,7 +212,7 @@ export function AnswerFormDialog({
           max={QUESTION_MAX}
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
-          hint="Write it the way students ask it."
+          hint="Write it the way students ask it. Remove names and numbers; other students will see this question."
         />
         <TextArea
           label={gap ? 'Note (optional)' : 'Answer'}

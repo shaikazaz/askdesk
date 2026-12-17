@@ -27,3 +27,23 @@ export function personalDataKinds(text: string, roll: RegExp | null = null): Per
   }
   return found
 }
+
+// Masks like the server (apps/api/app/ingest/pii.py mask): "98******10", "a***@x.in",
+// "AP*****03". Used to pre-fill a verified-answer question that other students will see.
+function maskValue(value: string, email: boolean): string {
+  if (email) {
+    const at = value.indexOf('@')
+    return `${value.slice(0, 1)}***${value.slice(at)}`
+  }
+  const compact = value.replace(/[\s-]/g, '')
+  if (compact.length <= 4) return '*'.repeat(compact.length)
+  return compact.slice(0, 2) + '*'.repeat(compact.length - 4) + compact.slice(-2)
+}
+
+export function maskPersonalData(text: string, roll: RegExp | null = null): string {
+  const global = (re: RegExp) => new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g')
+  let out = text.replace(global(EMAIL), (m) => maskValue(m, true))
+  out = out.replace(global(PHONE), (m) => maskValue(m, false))
+  if (roll) out = out.replace(global(roll), (m) => (m ? maskValue(m, false) : m))
+  return out
+}

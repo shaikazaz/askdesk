@@ -49,7 +49,9 @@ def compile_roll_pattern(pattern: object) -> re.Pattern[str] | None:
 
 def workspace_roll_pattern(workspace: Any) -> re.Pattern[str] | None:
     """The roll-number regex of a workspace (its settings), or None."""
-    return compile_roll_pattern((getattr(workspace, "settings", None) or {}).get("roll_number_pattern"))
+    return compile_roll_pattern(
+        (getattr(workspace, "settings", None) or {}).get("roll_number_pattern")
+    )
 
 
 def find_personal_data(

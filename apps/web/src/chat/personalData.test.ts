@@ -1,6 +1,6 @@
 // SPEC I4 / B7: the chat's personal-data check mirrors the server's patterns.
 import { describe, expect, it } from 'vitest'
-import { personalDataKinds, rollPattern } from './personalData'
+import { maskPersonalData, personalDataKinds, rollPattern } from './personalData'
 
 describe('personal data in a question', () => {
   it.each([
@@ -33,5 +33,17 @@ describe('personal data in a question', () => {
     expect(rollPattern('')).toBeNull()
     expect(rollPattern('AP(\\d')).toBeNull()
     expect(rollPattern('x'.repeat(201))).toBeNull()
+  })
+})
+
+describe('maskPersonalData (9C P2)', () => {
+  it('masks phone, email and roll number like the server', () => {
+    const roll = rollPattern('AP\\d{7}')
+    expect(maskPersonalData('AP2211003 call 9876543210 or ravi@gmail.com', roll)).toBe(
+      'AP*****03 call 98******10 or r***@gmail.com',
+    )
+  })
+  it('leaves ordinary questions alone', () => {
+    expect(maskPersonalData('When is the 2027 exam?')).toBe('When is the 2027 exam?')
   })
 })

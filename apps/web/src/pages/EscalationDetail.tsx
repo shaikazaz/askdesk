@@ -1,9 +1,11 @@
 // One escalation (SPEC F1): the question, the student's note, the documents search tried;
 // take it, answer it (the student gets an email), then optionally turn the answer into a
 // verified answer or record a knowledge gap (SPEC F2).
-import { type FormEvent, useState } from 'react'
+import { type FormEvent, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { errorMessage } from '../api/client'
+import { useMe } from '../auth/session'
+import { maskPersonalData, rollPattern } from '../chat/personalData'
 import { formatDate, placeLabel } from '../chat/SourceViewer'
 import { Alert, Badge, Button, PageHeading } from '../components/ui'
 import {
@@ -27,6 +29,8 @@ export function EscalationDetailPage() {
   const [text, setText] = useState('')
   const [proposing, setProposing] = useState<'answer' | 'gap' | null>(null)
   const e = escalation.data
+  const { data: me } = useMe()
+  const roll = useMemo(() => rollPattern(me?.workspace.roll_number_pattern), [me?.workspace.roll_number_pattern])
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -139,7 +143,7 @@ export function EscalationDetailPage() {
         <AnswerFormDialog
           title={proposing === 'gap' ? 'Mark as a knowledge gap' : 'Propose a verified answer'}
           mode={proposing}
-          initial={{ question: e.question, answer: proposing === 'gap' ? '' : (e.answer ?? '') }}
+          initial={{ question: maskPersonalData(e.question, roll), answer: proposing === 'gap' ? '' : (e.answer ?? '') }}
           submitLabel={proposing === 'gap' ? 'Save the gap' : 'Propose'}
           busy={propose.isPending}
           error={propose.error}
