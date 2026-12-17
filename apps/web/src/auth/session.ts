@@ -22,19 +22,49 @@ export function useMe() {
   return useQuery({ queryKey: ME_KEY, queryFn: fetchMe, staleTime: 60_000, retry: false })
 }
 
+// Everything cached for one user, but not ['me'] itself (exact key, 9C2 WE6) and not public
+// queries (no login needed, e.g. a workspace's sign-up domain: removing one while it loads
+// would leave its page waiting forever).
+const privateQuery = (q: { queryKey: readonly unknown[]; meta?: Record<string, unknown> }) =>
+  !(q.queryKey.length === 1 && q.queryKey[0] === ME_KEY[0]) && q.meta?.public !== true
+
+// 9C2 WE6: a login, logout or account change in one tab clears the other tabs too (a shared
+// lab PC must not keep the previous student's answers on screen).
+const CHANNEL = 'askdesk-session'
+let channel: BroadcastChannel | null = null
+function sessionChannel(): BroadcastChannel | null {
+  if (!channel && typeof BroadcastChannel !== 'undefined') channel = new BroadcastChannel(CHANNEL)
+  return channel
+}
+
+export function announceSessionChange(): void {
+  clearSavedChats()
+  sessionChannel()?.postMessage('changed')
+}
+
 // When a refresh is refused anywhere in the app, forget the user and every cached answer.
 export function useSessionEndedHandler(): void {
   const queryClient = useQueryClient()
   useEffect(
     () =>
       onSessionEnded(() => {
-        // Queries marked meta.public (no login needed, e.g. a workspace's sign-up domain)
-        // stay: removing one while it loads would leave its page waiting forever.
-        queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== ME_KEY[0] && q.meta?.public !== true })
+        clearSavedChats()
+        queryClient.removeQueries({ predicate: privateQuery })
         queryClient.setQueryData(ME_KEY, null)
       }),
     [queryClient],
   )
+  useEffect(() => {
+    const ch = sessionChannel()
+    if (!ch) return
+    const onMessage = () => {
+      clearSavedChats()
+      queryClient.removeQueries({ predicate: privateQuery })
+      void queryClient.invalidateQueries({ queryKey: ME_KEY, exact: true })
+    }
+    ch.addEventListener('message', onMessage)
+    return () => ch.removeEventListener('message', onMessage)
+  }, [queryClient])
 }
 
 export function useLogout() {
@@ -44,6 +74,7 @@ export function useLogout() {
     onSettled: () => {
       queryClient.clear()
       queryClient.setQueryData(ME_KEY, null)
+      announceSessionChange()
     },
   })
 }
@@ -55,6 +86,7 @@ export function useStartDemo() {
     onSuccess: (me) => {
       queryClient.clear()
       queryClient.setQueryData(ME_KEY, me)
+      announceSessionChange()
     },
   })
 }
@@ -88,4 +120,29 @@ export function takeFragmentToken(): string | null {
     window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
   }
   return token && token.length <= 200 ? token : null
+}
+
+// 9C2 WE7: a link from an email (/my-escalations, /escalations/...) opened while logged out
+// comes back after login. Only this tab's same-site paths are kept (sessionStorage).
+const AFTER_LOGIN = 'askdesk.after-login'
+
+export function rememberAfterLogin(path: string): void {
+  if (path.startsWith('/') && !path.startsWith('//') && path !== '/' && path !== '/chat') {
+    sessionStorage.setItem(AFTER_LOGIN, path)
+  }
+}
+
+export function takeAfterLogin(): string | null {
+  const path = sessionStorage.getItem(AFTER_LOGIN)
+  sessionStorage.removeItem(AFTER_LOGIN)
+  return path && path.startsWith('/') && !path.startsWith('//') ? path : null
+}
+
+// 9C2 ST5: the chat page keeps its messages per tab; logging out forgets them.
+export const chatStorageKey = (userId: string) => `askdesk.chat.${userId}`
+
+export function clearSavedChats(): void {
+  for (const key of Object.keys(sessionStorage)) {
+    if (key.startsWith('askdesk.chat.')) sessionStorage.removeItem(key)
+  }
 }

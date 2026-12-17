@@ -638,8 +638,9 @@ export interface paths {
         put?: never;
         /**
          * Upload New Version
-         * @description Upload a revised file as the next version of a document (SPEC B5). The old version
-         *     stays live until the new one is published. Title and visibility default to the old ones.
+         * @description Upload a revised file as the next version of a document (SPEC B5). The published
+         *     version stays live until the new one is published. Title and visibility default to the
+         *     published version's (else the newest version's).
          */
         post: operations["upload_new_version_documents__document_id__versions_post"];
         delete?: never;

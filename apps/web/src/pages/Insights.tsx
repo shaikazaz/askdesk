@@ -22,15 +22,23 @@ export function useInsights(days: number) {
   })
 }
 
+// 9C2 WE10: "since" is a UTC time; its day in India (Asia/Kolkata), not the UTC day.
+export function indiaDay(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' }) // YYYY-MM-DD
+}
+
 const reasonLabel = (reason: string | null | undefined) =>
   REASONS.find((r) => r.value === reason)?.label ?? 'No reason'
 
 // The browser saves a CSV the API sent (the cookie and the no-store rule still apply).
+// 9C2 WE3: read the body as a Blob (bytes as sent): reading it as text dropped the UTF-8 BOM
+// that tells Excel the file is UTF-8 (₹, Hindi and Telugu came out garbled). The object URL
+// is revoked a little later: Safari starts the download after click() returns.
 export async function downloadCsv(path: 'answers.csv' | 'key.csv', review: Review): Promise<void> {
   const url = path === 'answers.csv' ? '/reviews/{review_id}/answers.csv' : '/reviews/{review_id}/key.csv'
-  const text = await unwrap(
-    api.GET(url, { params: { path: { review_id: review.id } }, parseAs: 'text' }) as Promise<{
-      data?: string
+  const blob = await unwrap(
+    api.GET(url, { params: { path: { review_id: review.id } }, parseAs: 'blob' }) as Promise<{
+      data?: Blob
       error?: unknown
       response: Response
     }>,
@@ -38,12 +46,13 @@ export async function downloadCsv(path: 'answers.csv' | 'key.csv', review: Revie
   const day = review.created_at.slice(0, 10)
   const name = path === 'answers.csv' ? `askdesk-review-${day}.csv` : `askdesk-review-${day}-key.csv`
   const link = document.createElement('a')
-  link.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }))
+  link.href = URL.createObjectURL(new Blob([blob], { type: 'text/csv;charset=utf-8' }))
   link.download = name
   document.body.appendChild(link)
   link.click()
   link.remove()
-  URL.revokeObjectURL(link.href)
+  const href = link.href
+  setTimeout(() => URL.revokeObjectURL(href), 60_000)
 }
 
 function Stat({ label, value, detail }: { label: string; value: string; detail?: string }) {
@@ -237,7 +246,7 @@ export function InsightsPage() {
       {insights.isError && <Alert>{errorMessage(insights.error)}</Alert>}
       {insights.data && (
         <>
-          <p className="text-sm text-slate-600">Since {formatDate(insights.data.since.slice(0, 10))}.</p>
+          <p className="text-sm text-slate-600">Since {formatDate(indiaDay(insights.data.since))}.</p>
           <Numbers data={insights.data} />
           <Gaps data={insights.data} />
           <ThumbsDown data={insights.data} />

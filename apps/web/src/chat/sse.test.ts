@@ -49,3 +49,17 @@ describe('readSse', () => {
     expect(await all(streamOf(['data: x\n\n']))).toEqual([{ event: 'message', data: 'x' }])
   })
 })
+
+describe('429 messages (9C2 ST10)', () => {
+  it('says when to ask again', async () => {
+    const { tooMany } = await import('./ask')
+    const { ApiError } = await import('../api/client')
+    const minute = new Response(null, { status: 429, headers: { 'Retry-After': '40' } })
+    expect(tooMany(minute, new ApiError(429, 'rate_limited', 'Too many requests.')).message).toBe(
+      'Too many questions at once. Ask again in 40 s.',
+    )
+    const day = new Response(null, { status: 429, headers: { 'Retry-After': '30000' } })
+    const daily = new ApiError(429, 'rate_limited', "You have reached today's question limit.")
+    expect(tooMany(day, daily).message).toBe("You have reached today's question limit.")
+  })
+})

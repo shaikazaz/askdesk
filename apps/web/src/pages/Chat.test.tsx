@@ -217,6 +217,16 @@ describe('chat page', () => {
     expect(await screen.findByText(/Answering: .Is tomorrow a holiday for the CSE department\?./)).toBeInTheDocument()
   })
 
+  it('shows how many questions are left today (9C2 ST10)', async () => {
+    mockApi({
+      'GET /me': json(makeMe()),
+      'POST /ask': streamResponse(['meta', { ...META, remaining_today: 12, daily_limit: 15 }], ['done', done('Yes [S1].')]),
+    })
+    renderAt('/chat')
+    await typeAndAsk('Is there an exam?')
+    expect(await screen.findByText(/12 of 15 questions left today/)).toBeInTheDocument()
+  })
+
   it('says when the backup AI answered (9C C7)', async () => {
     mockApi({
       'GET /me': json(makeMe()),
@@ -388,3 +398,25 @@ describe('personal information warning (SPEC I4)', () => {
   })
 })
 
+
+describe('the chat survives a reload (9C2 ST5)', () => {
+  it('restores the messages in the same tab, and logout forgets them', async () => {
+    mockApi({
+      'GET /me': json(makeMe()),
+      'POST /ask': streamResponse(['meta', META], ['done', done('The exam is on Monday [S1].')]),
+    })
+    const first = renderAt('/chat')
+    await typeAndAsk('When is the exam?')
+    expect(await screen.findByText(/The exam is on Monday/)).toBeInTheDocument()
+    await waitFor(() => expect(sessionStorage.getItem('askdesk.chat.user-1')).toContain('conv-1'))
+    first.unmount()
+
+    renderAt('/chat') // a reload
+    expect(await screen.findByText(/The exam is on Monday/)).toBeInTheDocument()
+    expect(screen.getByText('When is the exam?')).toBeInTheDocument()
+
+    const { clearSavedChats } = await import('../auth/session')
+    clearSavedChats()
+    expect(sessionStorage.getItem('askdesk.chat.user-1')).toBeNull()
+  })
+})

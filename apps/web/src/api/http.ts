@@ -61,9 +61,15 @@ export function refreshSession(): Promise<boolean> {
   if (refreshing) return refreshing
   refreshing = (async () => {
     try {
-      const response = await globalThis.fetch(
-        withCsrf(new Request(`${window.location.origin}${API_BASE}/auth/refresh`, { method: 'POST' })),
-      )
+      // 9C2 WE2: one refresh at a time across ALL tabs (Web Locks). Two tabs sending the same
+      // refresh cookie at once looked like token theft (reuse detection) and logged the user
+      // out everywhere. The second tab waits, then sends the cookie the first one got back.
+      const send = () =>
+        globalThis.fetch(
+          withCsrf(new Request(`${window.location.origin}${API_BASE}/auth/refresh`, { method: 'POST' })),
+        )
+      const locks = (globalThis.navigator as Navigator & { locks?: LockManager }).locks
+      const response = locks?.request ? await locks.request('askdesk-refresh', send) : await send()
       if (response.ok) {
         generation += 1
         return true

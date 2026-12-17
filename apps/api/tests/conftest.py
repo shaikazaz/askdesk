@@ -20,6 +20,8 @@ os.environ.update(
         "EMAIL_PROVIDER": "fake",
         "JWT_SECRET": "test-only-jwt-secret-not-used-anywhere-real",
         "LOG_LEVEL": "INFO",
+        # 9C2 AC5 pads sign-up/reset answers to 400 ms: not in tests (one test sets it)
+        "EMAIL_RESPONSE_FLOOR_MS": "0",
     }
 )
 # Docker passes the real .env to the container (and Settings reads the repo .env on a host):
@@ -40,6 +42,8 @@ os.environ["REDIS_URL"] = urlunsplit(
 )
 # The test client calls the API without the "/api" prefix that Vite and Caddy strip.
 os.environ["API_PATH_PREFIX"] = ""
+
+pytest_plugins = ["pytester"]  # 9C2 QA4 tests the CI-only skip rule
 
 import pytest
 from alembic import command
@@ -235,3 +239,22 @@ def fixed_rate_limit_clock(monkeypatch):
     from app.core import ratelimit
 
     monkeypatch.setattr(ratelimit, "_clock", lambda: 1_800_000_030.0)
+
+
+# 9C2 QA4: some tests skip on the laptop because a path is not mounted in the api container
+# (.github, docker-compose.yml, evals/, the repo root). In CI (GitHub sets CI=true) those
+# paths exist, so such a skip means a path moved and the test silently stopped running:
+# it fails instead. Skips for things CI never has (the private pilot set) stay skips.
+CI_ONLY_SKIP_WORDS = ("runs in CI", "not mounted", "repo root not available")
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    report = outcome.get_result()
+    if not (report.skipped and os.environ.get("CI") == "true"):
+        return
+    reason = report.longrepr[-1] if isinstance(report.longrepr, tuple) else str(report.longrepr)
+    if any(word in str(reason) for word in CI_ONLY_SKIP_WORDS):
+        report.outcome = "failed"
+        report.longrepr = f"skipped in CI, but this test must run there: {reason}"

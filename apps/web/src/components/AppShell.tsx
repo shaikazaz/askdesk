@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import type { Me } from '../api/client'
-import { hasAccount, isAdmin, isStaff, useLogout, useMe } from '../auth/session'
+import { hasAccount, isAdmin, isStaff, rememberAfterLogin, useLogout, useMe } from '../auth/session'
 import { useUnreadAnswers } from '../trust/api'
 import { Button, Spinner } from './ui'
 
@@ -140,7 +140,7 @@ export function AppShell({ me }: { me: Me }) {
 // Route guard: not logged in -> the start page; staff or admin without 2FA -> the setup
 // page (the API refuses everything else for them anyway); wrong role -> the chat page.
 export function RequireAuth({ allow }: { allow?: (me: Me) => boolean }) {
-  const { data: me, isPending, isError } = useMe()
+  const { data: me, isPending, refetch, isFetching } = useMe()
   const location = useLocation()
   if (isPending) {
     return (
@@ -149,7 +149,24 @@ export function RequireAuth({ allow }: { allow?: (me: Me) => boolean }) {
       </div>
     )
   }
-  if (isError || !me) return <Navigate to="/" replace state={{ from: location.pathname }} />
+  // 9C2 WE1: only a confirmed "not logged in" (null) goes to the start page. A failed
+  // background refetch (offline, a 502 during a deploy) keeps the cached user; with no user
+  // at all it shows an error with Retry. Before, the error sent /chat -> / and the start page
+  // sent the cached user back to /chat: an endless loop.
+  if (me === null) {
+    rememberAfterLogin(location.pathname + location.search)
+    return <Navigate to="/" replace state={{ from: location.pathname }} />
+  }
+  if (me === undefined) {
+    return (
+      <div role="alert" className="flex min-h-dvh flex-col items-center justify-center gap-3 p-6 text-center">
+        <p className="text-slate-800">AskDesk can&apos;t be reached right now. Check your connection and try again.</p>
+        <Button busy={isFetching} onClick={() => void refetch()}>
+          Retry
+        </Button>
+      </div>
+    )
+  }
   if (me.two_factor_setup_required && !SETUP_ALLOWED.has(location.pathname)) {
     return <Navigate to="/setup-2fa" replace />
   }

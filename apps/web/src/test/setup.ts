@@ -26,3 +26,7 @@ class TestFormData extends NodeFormData {
 Object.assign(globalThis, { FormData: TestFormData, File: (await import('node:buffer')).File })
 
 afterEach(() => cleanup())
+
+// 9C2 ST5: the chat keeps messages in sessionStorage; every test starts with an empty one.
+import { beforeEach } from 'vitest'
+beforeEach(() => sessionStorage.clear())

@@ -200,6 +200,25 @@ describe('re-auth dialog (SPEC A14)', () => {
     expect(deletes).toBe(2)
   })
 
+  it('asks for a code only if a FRESH /me says 2FA is on (9C2 AC8)', async () => {
+    let meCalls = 0
+    mockApi({
+      'GET /me': () => {
+        meCalls += 1
+        // the first /me (cached for 60 s) says 2FA is off; it was turned on since
+        return Response.json(meCalls === 1 ? { ...STAFF, two_factor_enabled: false } : STAFF)
+      },
+      'GET /me/2fa': json({ enabled: true, required: true, backup_codes_left: 10 }),
+      'POST /me/2fa/backup-codes': json({ error: { code: 'reauth_required', message: 'x' } }, 403),
+    })
+    renderAt('/security')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Get new backup codes' }))
+    const dialog = await screen.findByRole('dialog', { name: "Confirm it's you" })
+    expect(within(dialog).getByLabelText('Authentication code')).toBeInTheDocument()
+    expect(meCalls).toBeGreaterThanOrEqual(2)
+  })
+
   it('is drawn above the page\'s own confirm dialog (it opens while that one is still open)', async () => {
     mockApi({
       'GET /me': json(STAFF),

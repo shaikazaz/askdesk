@@ -3,21 +3,27 @@
 // the API answers 403 "reauth_required", http.ts asks this provider; it shows the dialog,
 // sends POST /me/reauth, and the original request is retried. The password and code live
 // only in this component's state and are never logged.
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useEffect, useState } from 'react'
 import { api, errorMessage, unwrap } from '../api/client'
 import { setReauthHandler } from '../api/http'
 import { Alert, Button, Dialog, TextField } from '../components/ui'
-import { useMe } from './session'
+import { ME_KEY, fetchMe, useMe } from './session'
 
 export function ReauthProvider() {
   const { data: me } = useMe()
+  const queryClient = useQueryClient()
   const [resolve, setResolve] = useState<((ok: boolean) => void) | null>(null)
 
   useEffect(() => {
-    setReauthHandler(() => new Promise<boolean>((done) => setResolve(() => done)))
+    setReauthHandler(async () => {
+      // 9C2 AC8: whether a code is needed comes from a FRESH /me (2FA may have been turned
+      // on or off in another tab less than the 60 s cache ago).
+      await queryClient.fetchQuery({ queryKey: ME_KEY, queryFn: fetchMe, staleTime: 0 }).catch(() => null)
+      return new Promise<boolean>((done) => setResolve(() => done))
+    })
     return () => setReauthHandler(null)
-  }, [])
+  }, [queryClient])
 
   if (!resolve) return null
   const finish = (ok: boolean) => {

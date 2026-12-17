@@ -41,6 +41,8 @@ export type MetaData = {
   standalone_question: string
   prompt_version: string
   mode: 'normal' | 'verified_only'
+  remaining_today?: number | null // 9C2 ST10
+  daily_limit?: number | null
 }
 
 export type DoneData = {
@@ -65,6 +67,15 @@ export type AskEvent =
   | { type: 'done'; data: DoneData }
   | { type: 'error'; data: ErrorData }
 
+// 9C2 ST10: say when to ask again instead of a vague "too many requests".
+export function tooMany(response: Response, fallback: ApiError): ApiError {
+  const seconds = Number(response.headers.get('Retry-After'))
+  if (fallback.code === 'rate_limited' && seconds > 0 && seconds <= 300) {
+    return new ApiError(429, 'rate_limited', `Too many questions at once. Ask again in ${seconds} s.`)
+  }
+  return fallback // the daily limit: the server's own message ("come back tomorrow")
+}
+
 const KNOWN = new Set(['meta', 'token', 'citation', 'done', 'error'])
 
 export async function* askStream(body: Schemas['AskIn'], signal?: AbortSignal): AsyncGenerator<AskEvent> {
@@ -76,6 +87,7 @@ export async function* askStream(body: Schemas['AskIn'], signal?: AbortSignal): 
     throw new ApiError(0, 'network', 'Cannot reach AskDesk. Check your connection and try again.')
   }
   const { data, error, response } = result
+  if (response.status === 429) throw tooMany(response, toApiError(429, error))
   if (!response.ok || !data) throw toApiError(response.status, error)
   for await (const event of readSse(data as ReadableStream<Uint8Array>)) {
     if (!KNOWN.has(event.event)) continue

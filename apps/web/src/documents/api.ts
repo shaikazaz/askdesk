@@ -137,7 +137,14 @@ export function useDeleteDoc(id: string) {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: () => unwrap(api.DELETE('/documents/{document_id}', { params: { path: { document_id: id } } })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: DOCS_KEY }),
+    onSuccess: () => {
+      // 9C2 WE11: forget the deleted document's own queries first (refetching them gave a 404
+      // and an error flash), and don't wait for the list refetch before leaving the page.
+      queryClient.removeQueries({ queryKey: [...DOCS_KEY, 'one', id] })
+      queryClient.removeQueries({ queryKey: [...DOCS_KEY, 'chunks', id] })
+      void queryClient.invalidateQueries({ queryKey: [...DOCS_KEY, 'list'] })
+      void queryClient.invalidateQueries({ queryKey: [...DOCS_KEY, 'versions'] })
+    },
   })
 }
 

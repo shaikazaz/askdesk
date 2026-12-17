@@ -9,7 +9,7 @@
 import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { ApiError } from '../api/client'
-import { isStaff, useMe } from '../auth/session'
+import { chatStorageKey, isStaff, useMe } from '../auth/session'
 import { AnswerMarkdown } from '../chat/AnswerMarkdown'
 import { type AnswerType, type Citation, type Suggestion, type VerifiedSource, askStream } from '../chat/ask'
 import { EscalateDialog } from '../chat/EscalateDialog'
@@ -152,14 +152,40 @@ function VerifiedSources({ sources }: { sources: VerifiedSource[] }) {
   )
 }
 
+// 9C2 ST5: the chat survives a page refresh (phones reload tabs often). It is kept per tab in
+// sessionStorage (gone when the tab closes), per user, at most the last 40 messages, and is
+// cleared on logout (clearSavedChats in auth/session).
+const MAX_SAVED = 40
+type SavedChat = { conversationId: string | null; messages: Message[] }
+
+function loadChat(userId: string | undefined): SavedChat {
+  if (!userId) return { conversationId: null, messages: [] }
+  try {
+    const raw = sessionStorage.getItem(chatStorageKey(userId))
+    const saved = raw ? (JSON.parse(raw) as SavedChat) : null
+    if (saved && Array.isArray(saved.messages)) {
+      for (const m of saved.messages) {
+        const n = Number(m.id.slice(1))
+        if (n > nextId) nextId = n // new ids must not repeat restored ones
+      }
+      return { conversationId: saved.conversationId ?? null, messages: saved.messages }
+    }
+  } catch {
+    // a damaged entry: start fresh
+  }
+  return { conversationId: null, messages: [] }
+}
+
 export function ChatPage() {
   const { data: me } = useMe()
-  const [messages, setMessages] = useState<Message[]>([])
+  const [restored] = useState(() => loadChat(me?.id))
+  const [messages, setMessages] = useState<Message[]>(restored.messages)
   const [question, setQuestion] = useState('')
-  const [conversationId, setConversationId] = useState<string | null>(null)
+  const [conversationId, setConversationId] = useState<string | null>(restored.conversationId)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
   const [previewDrafts, setPreviewDrafts] = useState(false)
+  const [left, setLeft] = useState<{ left: number; limit: number } | null>(null) // 9C2 ST10
   const [open, setOpen] = useState<Citation | null>(null)
   const [escalating, setEscalating] = useState<{ messageId?: string; question?: string } | null>(null)
   // SPEC I4: a gentle warning before a question that looks like personal information.
@@ -173,6 +199,15 @@ export function ChatPage() {
   const examples = workspaceExamples.length ? workspaceExamples : DEFAULT_EXAMPLES
 
   useEffect(() => () => abort.current?.abort(), [])
+  useEffect(() => {
+    if (!me?.id || messages.some((m) => m.role === 'assistant' && m.streaming)) return
+    const saved: SavedChat = { conversationId, messages: messages.slice(-MAX_SAVED) }
+    try {
+      sessionStorage.setItem(chatStorageKey(me.id), JSON.stringify(saved))
+    } catch {
+      // storage full or blocked: the chat still works, it just won't survive a reload
+    }
+  }, [me?.id, messages, conversationId])
   useEffect(() => {
     bottom.current?.scrollIntoView?.({ block: 'end' })
   }, [messages])
@@ -204,6 +239,8 @@ export function ChatPage() {
       for await (const event of askStream(body, controller.signal)) {
         if (event.type === 'meta') {
           setConversationId(event.data.conversation_id)
+          const { remaining_today: remaining, daily_limit: limit } = event.data
+          if (remaining != null && limit != null) setLeft({ left: remaining, limit })
           const standalone = event.data.standalone_question
           const rewritten = standalone && standalone.trim().toLowerCase() !== clean.trim().toLowerCase()
           update(answerId, (m) => ({
@@ -435,6 +472,7 @@ export function ChatPage() {
             </Link>
           </span>
           <span className={tooLong ? 'font-semibold text-red-700' : undefined}>
+            {left && `${left.left} of ${left.limit} questions left today · `}
             {question.trim().length}/{MAX_QUESTION}
           </span>
         </div>

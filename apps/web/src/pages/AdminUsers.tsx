@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { type Role, type UserOut, api, errorMessage, unwrap } from '../api/client'
-import { useMe } from '../auth/session'
+import { ME_KEY, useMe } from '../auth/session'
 import { Alert, Badge, Button, ConfirmDialog, PageHeading, Spinner } from '../components/ui'
 
 const USERS_KEY = ['admin', 'users'] as const
@@ -43,7 +43,11 @@ export function AdminUsersPage() {
   const setRole = useMutation({
     mutationFn: ({ user, role }: Change) =>
       unwrap(api.PATCH('/admin/users/{user_id}', { params: { path: { user_id: user.id } }, body: { role } })),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: USERS_KEY }),
+    onSuccess: (_data, { user }) => {
+      void queryClient.invalidateQueries({ queryKey: USERS_KEY })
+      // 9C2 WE8: changing your own role takes effect in the menu at once (not after 60 s)
+      if (user.id === me?.id) void queryClient.invalidateQueries({ queryKey: ME_KEY, exact: true })
+    },
     onSettled: () => setChange(null),
   })
 

@@ -8,9 +8,11 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-route
 import { ApiError, type Me, api, errorMessage, unwrap } from '../api/client'
 import {
   ME_KEY,
+  announceSessionChange,
   isValidSlug,
   lastWorkspace,
   rememberWorkspace,
+  takeAfterLogin,
   takeFragmentToken,
   useMe,
   useStartDemo,
@@ -128,8 +130,11 @@ export function LoginPage() {
     rememberWorkspace(slug)
     queryClient.clear()
     queryClient.setQueryData(ME_KEY, me)
-    // Staff and admins without 2FA must set it up first (SPEC A10).
-    navigate(me.two_factor_setup_required ? '/setup-2fa' : '/chat', { replace: true })
+    announceSessionChange() // 9C2 WE6
+    // Staff and admins without 2FA must set it up first (SPEC A10). Otherwise back to the page
+    // a link opened before login (9C2 WE7), else the chat.
+    const back = takeAfterLogin()
+    navigate(me.two_factor_setup_required ? '/setup-2fa' : (back ?? '/chat'), { replace: true })
   }
   const login = useMutation({
     mutationFn: () => unwrap(api.POST('/w/{slug}/auth/login', { params: { path: { slug } }, body: { email, password } })),

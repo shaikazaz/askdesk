@@ -8,8 +8,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { api, errorMessage, unwrap } from '../api/client'
-import { ME_KEY, isStaff, useMe } from '../auth/session'
+import { api, errorMessage, unwrap, type Me } from '../api/client'
+import { ME_KEY, announceSessionChange, isStaff, useMe } from '../auth/session'
 import { Alert, Badge, Button, ConfirmDialog, PageHeading, Spinner, TextField } from '../components/ui'
 
 const TWO_FA_KEY = ['me', '2fa'] as const
@@ -62,7 +62,14 @@ export function SetupTwoFactorPage() {
   const setup = useMutation({ mutationFn: () => unwrap(api.POST('/me/2fa/setup')) })
   const enable = useMutation({
     mutationFn: () => unwrap(api.POST('/me/2fa/enable', { body: { code: code.trim() } })),
-    onSuccess: (data) => setBackupCodes(data.backup_codes),
+    onSuccess: (data) => {
+      setBackupCodes(data.backup_codes)
+      // 9C2 WE9: 2FA is on now. Update the cached user at once, so leaving this screen by the
+      // menu (without "Continue") doesn't send staff back to the setup page.
+      queryClient.setQueryData<Me | null>(ME_KEY, (old) =>
+        old ? { ...old, two_factor_enabled: true, two_factor_setup_required: false } : old,
+      )
+    },
   })
   const finish = async () => {
     await queryClient.invalidateQueries({ queryKey: ME_KEY })
@@ -158,6 +165,7 @@ export function DevicesPage() {
       if (wasThis) {
         queryClient.clear()
         queryClient.setQueryData(ME_KEY, null)
+        announceSessionChange()
         navigate('/', { replace: true })
         return
       }
@@ -377,6 +385,7 @@ function DeleteMyData() {
       navigate(slug ? `/w/${slug}/login` : '/', { replace: true, state: { notice: DATA_DELETED } })
       queryClient.clear()
       queryClient.setQueryData(ME_KEY, null)
+      announceSessionChange()
     },
   })
   const submit = (event: FormEvent) => {

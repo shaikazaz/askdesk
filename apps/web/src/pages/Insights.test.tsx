@@ -88,6 +88,30 @@ describe('insights page', () => {
     expect(screen.queryByRole('button', { name: 'Download key' })).toBeNull()
   })
 
+  it('keeps the UTF-8 BOM so Excel shows ₹ and Hindi right (9C2 WE3)', async () => {
+    const blobs: Blob[] = []
+    const createObjectURL = vi.fn((b: Blob) => {
+      blobs.push(b)
+      return 'blob:x'
+    })
+    const revokeObjectURL = vi.fn()
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL, revokeObjectURL }))
+    const bom = new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode('id,q\r\nR01,₹500\r\n')])
+    mockApi({
+      'GET /me': json(makeMe({ role: 'staff' })),
+      'GET /insights': json(INSIGHTS),
+      'GET /reviews': json([REVIEW]),
+      'GET /reviews/r1/answers.csv': () => new Response(bom, { headers: { 'content-type': 'text/csv' } }),
+    })
+    renderAt('/insights')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Download CSV' }))
+    await vi.waitFor(() => expect(createObjectURL).toHaveBeenCalled())
+    const bytes = new Uint8Array(await blobs[0].arrayBuffer())
+    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf])
+    expect(revokeObjectURL).not.toHaveBeenCalled() // later: Safari starts the download after click()
+  })
+
   it('admins can download the key', async () => {
     mockApi({ 'GET /me': json(makeMe({ role: 'admin' })), 'GET /insights': json(INSIGHTS), 'GET /reviews': json([REVIEW]) })
     renderAt('/insights')
@@ -98,5 +122,14 @@ describe('insights page', () => {
     mockApi({ 'GET /me': json(makeMe({ role: 'member' })) })
     renderAt('/insights')
     await vi.waitFor(() => expect(window.location.pathname).toBe('/chat'))
+  })
+})
+
+
+describe('the "since" day (9C2 WE10)', () => {
+  it('is the day in India, not the UTC day', async () => {
+    const { indiaDay } = await import('./Insights')
+    expect(indiaDay('2026-12-16T20:00:00Z')).toBe('2026-12-17') // 01:30 on 17 Dec in India
+    expect(indiaDay('2026-12-16T10:00:00Z')).toBe('2026-12-16')
   })
 })
