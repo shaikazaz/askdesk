@@ -647,3 +647,47 @@ async def test_not_found_says_what_was_searched(app, db_client, member):
     content = last(events)["content"]
     assert content.startswith(NOT_FOUND_MESSAGE)
     assert "Searched 1 published document; the newest is Exam rules (16 Jul 2025)." in content
+
+
+# --- 9E E2: personal records ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("question", "kind"),
+    [
+        ("What is my attendance?", "personal"),
+        ("meri attendance kitni hai", "personal"),
+        ("Ravi's marks in DBMS", "refused"),
+        ("phone number of student Arjun", "refused"),
+    ],
+)
+async def test_personal_record_questions_get_a_fixed_reply_without_the_llm(
+    app, db_client, db_session, member, question, kind
+):
+    from app.services.personal_records import reply_for
+
+    llm = use_llm(app, ANSWER)
+    response, events = await ask(db_client, question)
+    assert response.status_code == 200
+    assert [name for name, _ in events] == ["meta", "done"]
+    done = last(events)
+    assert (done["answer_type"], done["content"], done["citations"]) == (kind, reply_for(kind), [])
+    assert llm.calls == []  # no rewrite, no answer: no quota used
+    saved = await messages_of(db_session, done["conversation_id"])
+    assert [m.answer_type for m in saved] == [None, kind]
+
+
+async def test_staff_are_refused_other_peoples_records_too(app, db_client, db_session, ws):
+    staff = await make_active_user(db_session, ws, role="staff")
+    await log_in(db_client, db_session, app.state.settings, staff)
+    llm = use_llm(app, ANSWER)
+    _, events = await ask(db_client, "What is Priya's attendance?")
+    assert last(events)["answer_type"] == "refused"
+    assert llm.calls == []
+
+
+async def test_a_rule_question_with_my_still_gets_an_answer(app, db_client, member):
+    llm = use_llm(app, ANSWER)
+    _, events = await ask(db_client, "Do I need my hall ticket for the DBMS exam in hall B?")
+    assert last(events)["answer_type"] == "answer"
+    assert llm.calls  # searched and answered normally

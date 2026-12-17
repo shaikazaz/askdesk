@@ -25,7 +25,8 @@ export type DocRef = { title: string; doc_date: string | null }
 
 export type VerifiedSource = { document_id: string; title: string; doc_date: string | null }
 
-export type AnswerType = 'answer' | 'not_found' | 'verified' | 'error' | 'clarify'
+// personal / refused (9E E2): a fixed reply about the asker's own records / someone else's
+export type AnswerType = 'answer' | 'not_found' | 'verified' | 'error' | 'clarify' | 'personal' | 'refused'
 
 // SPEC D12: the closest documents when nothing was found (opens the source viewer)
 export type Suggestion = {

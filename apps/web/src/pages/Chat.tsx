@@ -533,7 +533,7 @@ export function ChatPage() {
                   </Button>
                 </div>
               )}
-              {!m.streaming && m.answerType === 'not_found' && canEscalate && m.messageId && (
+              {!m.streaming && (m.answerType === 'not_found' || m.answerType === 'personal') && canEscalate && m.messageId && (
                 <div className="flex flex-col gap-1 border-t border-ink-200 pt-2">
                   <p className="text-sm text-ink-600">A coordinator can answer this for you.</p>
                   <div>

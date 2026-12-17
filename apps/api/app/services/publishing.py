@@ -14,6 +14,7 @@ from app.core.errors import AppError
 from app.core.security import utcnow
 from app.models import Chunk, Document, VerifiedAnswer, VerifiedAnswerSource
 from app.services import audit
+from app.services.demo_only import is_synthetic_test
 from app.services.document_states import InvalidStatusChange, change_status
 from app.services.vocabulary import refresh_vocabulary
 
@@ -113,6 +114,7 @@ async def publish(
     document_id: uuid.UUID,
     version_group_id: uuid.UUID,
     stale_similarity: float = STALE_MIN_SIMILARITY,
+    refuse_synthetic: bool = False,
 ) -> Document:
     """Publish a draft; replace the published version of the same group. Raises AppError
     (404, 409) or InvalidStatusChange (409). Does not commit."""
@@ -124,6 +126,12 @@ async def publish(
         raise InvalidStatusChange(doc.status, "published")
     if doc.doc_date is None:
         raise AppError(409, "doc_date_required", "Set the document date before publishing.")
+    if refuse_synthetic and await is_synthetic_test(session, doc.id):  # 9E E5
+        raise AppError(
+            409,
+            "synthetic_test_document",
+            "This is a synthetic test document. It can't be published on the public server.",
+        )
     if doc.pii_findings and doc.pii_confirmed_at is None:
         raise AppError(
             409,

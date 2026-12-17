@@ -225,6 +225,19 @@ describe('document detail', () => {
     expect(screen.getAllByText('Scanned text, may contain small errors')).toHaveLength(1)
   })
 
+  it('warns about a synthetic test document, and only then (9E E5)', async () => {
+    detailApi(makeDoc({ synthetic_test: true }))
+    renderAt('/documents/doc-1')
+    expect(await screen.findByText(/synthetic test document/)).toBeInTheDocument()
+  })
+
+  it('no synthetic warning on a normal document', async () => {
+    detailApi(makeDoc({ synthetic_test: false }))
+    renderAt('/documents/doc-1')
+    await screen.findByText('Draft preview')
+    expect(screen.queryByText(/synthetic test document/)).toBeNull()
+  })
+
   it('uploads a new version of the document', async () => {
     const doc = makeDoc({ status: 'published' })
     let sent: FormData | null = null

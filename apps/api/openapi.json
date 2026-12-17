@@ -3576,6 +3576,17 @@
               }
             ],
             "title": "Chunk Count"
+          },
+          "synthetic_test": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synthetic Test"
           }
         },
         "type": "object",

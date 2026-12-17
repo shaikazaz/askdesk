@@ -197,6 +197,9 @@ class Settings(BaseSettings):
     # cookie is limited to <prefix>/auth so it is not sent with every request.
     API_PATH_PREFIX: str = "/api"
     DEMO_WORKSPACE_SLUG: str = "demo"
+    # 9E E5: the public server hosts only the demo; a private (pilot) workspace next to it in
+    # production stops the app unless this is turned on on purpose.
+    ALLOW_PRIVATE_WORKSPACES: bool = False
     # Login security (SPEC A11-A14)
     MAX_SESSIONS_PER_USER: int = Field(default=3, ge=1, le=20)  # a 4th login ends the oldest
     DEVICE_COOKIE_DAYS: int = 400  # the longest cookie life browsers accept

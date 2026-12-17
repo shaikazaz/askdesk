@@ -180,6 +180,27 @@ describe('chat answer extras (9D)', () => {
   })
 })
 
+describe('personal records (9E E2)', () => {
+  const OWN = "AskDesk answers from published rules and circulars; it can't see personal records like your attendance, marks or fees. Check the ERP portal or ask a coordinator."
+  it('an own-record question gets the fixed reply and the coordinator offer', async () => {
+    mockApi({ 'GET /me': json(makeMe()), 'POST /ask': answer(OWN, { answer_type: 'personal' }, []) })
+    renderAt('/chat')
+    await ask('meri attendance kitni hai')
+    const article = await screen.findByRole('article', { name: 'Answer' })
+    expect(within(article).getByText(/can't see personal records/)).toBeInTheDocument()
+    expect(within(article).getByRole('button', { name: 'Ask a coordinator' })).toBeInTheDocument()
+  })
+
+  it("someone else's records: refused, and no coordinator offer", async () => {
+    mockApi({ 'GET /me': json(makeMe()), 'POST /ask': answer("AskDesk can't share marks, attendance or contact details of other people.", { answer_type: 'refused' }, []) })
+    renderAt('/chat')
+    await ask("Ravi's marks")
+    const article = await screen.findByRole('article', { name: 'Answer' })
+    expect(within(article).getByText(/other people/)).toBeInTheDocument()
+    expect(within(article).queryByRole('button', { name: 'Ask a coordinator' })).toBeNull()
+  })
+})
+
 describe('motion (9D 9C.4a)', () => {
   it('the streamed draft shows the newest chunk on its own (it fades in), with readable markers', async () => {
     const enc = new TextEncoder()

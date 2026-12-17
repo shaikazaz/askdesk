@@ -52,6 +52,8 @@ from app.services.freshness import annotate_citations
 from app.services.grounding import day_months, ground_answer, numbers_in, question_counts
 from app.services.language import language_note
 from app.services.permissions import Viewer, document_filter
+from app.services.personal_records import classify as classify_personal
+from app.services.personal_records import reply_for as personal_reply
 from app.services.prompts import answer_messages, format_today, today_in_kolkata
 from app.services.query_rewrite import rewrite_for_search
 from app.services.retrieve import Retrieval, retrieve
@@ -374,10 +376,35 @@ async def answer_events(ctx: AskContext) -> AsyncIterator[Event]:
             yield Event("error", {"code": "internal", "message": INTERNAL_MESSAGE})
 
 
+def _meta_event(ctx: AskContext, standalone: str) -> Event:
+    s = ctx.settings
+    return Event(
+        "meta",
+        {
+            "conversation_id": str(ctx.conversation_id),
+            "user_message_id": str(ctx.user_message.id),
+            "standalone_question": standalone,
+            "prompt_version": s.ANSWER_PROMPT_VERSION,
+            "mode": "verified_only" if ctx.verified_only else "normal",
+            "remaining_today": ctx.remaining_today,
+            # 9C2 ST10: "12 of 15 left today"
+            "daily_limit": s.MEMBER_ASK_PER_DAY if ctx.remaining_today is not None else None,
+        },
+    )
+
+
 async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     s = ctx.settings
     scope = DataScope.of(ctx.workspace)
     question = ctx.user_message.content
+
+    # 9E E2: the asker's own records, or someone else's: a fixed reply, no search, no LLM call
+    record_kind = classify_personal(question)
+    if record_kind is not None:
+        ctx.user_message.standalone_question = question
+        yield _meta_event(ctx, question)
+        yield await _finish(ctx, Outcome(record_kind, personal_reply(record_kind)))
+        return
 
     # D3: follow-up -> standalone question (needs the LLM, so not in verified-only mode)
     history = [] if ctx.verified_only else ctx.history
@@ -393,19 +420,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     )
     standalone = rewrite.question
     ctx.user_message.standalone_question = standalone
-    yield Event(
-        "meta",
-        {
-            "conversation_id": str(ctx.conversation_id),
-            "user_message_id": str(ctx.user_message.id),
-            "standalone_question": standalone,
-            "prompt_version": s.ANSWER_PROMPT_VERSION,
-            "mode": "verified_only" if ctx.verified_only else "normal",
-            "remaining_today": ctx.remaining_today,
-            # 9C2 ST10: "12 of 15 left today"
-            "daily_limit": s.MEMBER_ASK_PER_DAY if ctx.remaining_today is not None else None,
-        },
-    )
+    yield _meta_event(ctx, standalone)
     # Search never sees masked personal data (9C P1): "AP*****03" only adds noise.
     search_text = without_masked(standalone) or standalone
     vector = await _embed(ctx, search_text)

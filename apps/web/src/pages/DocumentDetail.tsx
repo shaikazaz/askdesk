@@ -239,6 +239,14 @@ export function DocumentDetailPage() {
         </p>
       </div>
 
+      {doc.synthetic_test && (
+        // 9E E5: the owner's generated test circulars must never reach the public server
+        <Alert kind="warning">
+          This is a synthetic test document. It can be published here for testing, but the public
+          server refuses it.
+        </Alert>
+      )}
+
       {doc.status === 'processing' && (
         <Alert kind="info">
           <span className="flex items-center gap-2">

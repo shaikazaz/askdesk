@@ -1525,6 +1525,8 @@ export interface components {
             published_at: string | null;
             /** Chunk Count */
             chunk_count?: number | null;
+            /** Synthetic Test */
+            synthetic_test?: boolean | null;
         };
         /** DocumentPatch */
         DocumentPatch: {

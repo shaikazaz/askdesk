@@ -8,7 +8,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base, CreatedAt, Timestamps, UUIDPk, WorkspaceScoped, check_in
 
 MESSAGE_ROLES = ("user", "assistant")
-ANSWER_TYPES = ("answer", "not_found", "verified", "error", "clarify")  # clarify: SPEC D12
+# clarify: SPEC D12; personal / refused: 9E E2 (own records / someone else's, fixed reply)
+ANSWER_TYPES = ("answer", "not_found", "verified", "error", "clarify", "personal", "refused")
 RATINGS = ("up", "down")
 # SPEC G1: why an answer got a thumbs-down
 FEEDBACK_REASONS = ("wrong", "outdated", "not_my_question", "incomplete", "other")

@@ -37,6 +37,7 @@ from app.providers.factory import (
     get_llm_chain,
     get_search_rewrite_chain,
 )
+from app.services.demo_only import ensure_demo_only
 from app.services.ingest_queue import CeleryIngestQueue
 from app.services.mail import make_mailer
 from app.services.prompts import load_prompt
@@ -54,6 +55,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         get_logger("app").info("startup", env=settings.ENV)
+        async with app.state.sessionmaker() as session:  # 9E E5: the public server is demo-only
+            await ensure_demo_only(session, settings)
         yield
         await app.state.redis.aclose()
         await app.state.engine.dispose()

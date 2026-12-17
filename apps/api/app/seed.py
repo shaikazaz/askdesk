@@ -90,11 +90,23 @@ async def _workspace(session: AsyncSession, slug: str) -> Workspace | None:
 
 
 async def run_seed(
-    session: AsyncSession, data: SeedInput, get_password: Callable[[], str]
+    session: AsyncSession,
+    data: SeedInput,
+    get_password: Callable[[], str],
+    *,
+    demo_only: bool = False,
 ) -> list[str]:
-    """Create what is missing; never change what exists. Returns what happened."""
+    """Create what is missing; never change what exists. Returns what happened.
+    demo_only (production without ALLOW_PRIVATE_WORKSPACES, 9E E5): only the demo workspace."""
     data = check_input(data)
     report: list[str] = []
+    if demo_only:
+        report.append(
+            "Production: only the demo workspace is created (ALLOW_PRIVATE_WORKSPACES is off)."
+        )
+        await _seed_demo(session, data, report)
+        await session.commit()
+        return report
 
     pilot = await _workspace(session, data.slug)
     if pilot is None:
@@ -132,6 +144,12 @@ async def run_seed(
     else:
         report.append(f"{data.admin_email} already exists: password and role not changed.")
 
+    await _seed_demo(session, data, report)
+    await session.commit()
+    return report
+
+
+async def _seed_demo(session: AsyncSession, data: SeedInput, report: list[str]) -> None:
     demo = await _workspace(session, data.demo_slug)
     if demo is None:
         session.add(Workspace(slug=data.demo_slug, name=data.demo_name, is_demo=True))
@@ -140,9 +158,6 @@ async def run_seed(
         raise SeedError(f"Workspace '{data.demo_slug}' exists but is not a demo workspace.")
     else:
         report.append(f"Demo workspace '{data.demo_slug}' already exists: kept as it is.")
-
-    await session.commit()
-    return report
 
 
 def parse_args(argv: list[str] | None = None) -> SeedInput:
@@ -166,7 +181,9 @@ async def _main(data: SeedInput) -> list[str]:
     engine = make_engine(get_settings().DATABASE_URL)
     try:
         async with make_sessionmaker(engine)() as session:
-            return await run_seed(session, data, ask_password)
+            settings = get_settings()
+            demo_only = settings.ENV == "production" and not settings.ALLOW_PRIVATE_WORKSPACES
+            return await run_seed(session, data, ask_password, demo_only=demo_only)
     finally:
         await engine.dispose()
 

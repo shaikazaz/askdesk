@@ -28,6 +28,7 @@ from app.core.logging import get_logger
 from app.core.security import utcnow
 from app.models import Chunk, Document
 from app.services import audit, publishing
+from app.services.demo_only import is_synthetic_test
 from app.services.document_states import change_status, new_job_token
 from app.services.files import CheckedFile, FileRejected, check_upload
 from app.services.ingest_queue import IngestQueue, get_ingest_queue
@@ -68,6 +69,9 @@ class DocumentOut(BaseModel):
     created_at: dt.datetime
     published_at: dt.datetime | None
     chunk_count: int | None = None
+    # 9E E5: the text says "SYNTHETIC TEST DOCUMENT" (the owner's generated test circulars):
+    # never published in production; staff see a warning in development. Detail only.
+    synthetic_test: bool | None = None
 
 
 class DocumentPatch(BaseModel):
@@ -87,7 +91,9 @@ class ChunkOut(BaseModel):
     is_ocr: bool  # read by OCR from a scanned page (SPEC C6)
 
 
-def _out(doc: Document, chunk_count: int | None = None) -> DocumentOut:
+def _out(
+    doc: Document, chunk_count: int | None = None, synthetic_test: bool | None = None
+) -> DocumentOut:
     return DocumentOut(
         id=doc.id,
         version_group_id=doc.version_group_id,
@@ -106,6 +112,7 @@ def _out(doc: Document, chunk_count: int | None = None) -> DocumentOut:
         created_at=doc.created_at,
         published_at=doc.published_at,
         chunk_count=chunk_count,
+        synthetic_test=synthetic_test,
     )
 
 
@@ -345,7 +352,7 @@ async def list_documents(
 @router.get("/{document_id}", response_model=DocumentOut)
 async def get_document(document_id: uuid.UUID, current: StaffDep, session: SessionDep):
     doc = await _get_doc(session, current, document_id)
-    return _out(doc, await _chunk_count(session, doc))
+    return _out(doc, await _chunk_count(session, doc), await is_synthetic_test(session, doc.id))
 
 
 @router.get("/{document_id}/chunks", response_model=list[ChunkOut])
@@ -511,6 +518,7 @@ async def publish_document(
         document_id=document_id,
         version_group_id=base.version_group_id,
         stale_similarity=settings.VERIFIED_STALE_MIN_SIMILARITY,
+        refuse_synthetic=settings.ENV == "production",
     )
     await session.commit()
     await session.refresh(doc)
