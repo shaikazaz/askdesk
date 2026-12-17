@@ -355,3 +355,26 @@ def test_regrade_applies_the_current_rules_to_an_old_report():
     assert changed == ["pilot-043: correct True -> False"]
     assert out["summary"]["abbreviation"]["correct"] == 0.0
     assert out["label"] == "baseline-regraded"
+
+
+def test_resume_keeps_answered_rows_and_retries_errors(tmp_path):
+    """A run stopped by Groq's daily limit continues later without paying twice."""
+    import argparse
+
+    from app.evals.run import resume_rows
+
+    report = {
+        "records": [
+            AnswerRecord("a", "factual", "Q", "answer", True, True, None, "x").__dict__,
+            AnswerRecord("b", "factual", "Q", "error", False, None, None, "limit").__dict__,
+        ]
+    }
+    (tmp_path / "pilot-answer-x.json").write_text(json.dumps(report), encoding="utf-8")
+    cfg = {"name": "pilot", "reports": tmp_path}
+    args = argparse.Namespace(out=None, mode="answer", label="x")
+    rows = [row(id="a"), row(id="b"), row(id="c")]
+    kept, todo = resume_rows(cfg, args, rows)
+    assert [r.id for r in kept] == ["a"] and kept[0].content == "x"
+    assert [r.id for r in todo] == ["b", "c"]
+    args.label = "new"  # no earlier report: everything is answered
+    assert resume_rows(cfg, args, rows) == ([], rows)

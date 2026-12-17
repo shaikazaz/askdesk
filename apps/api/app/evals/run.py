@@ -129,6 +129,23 @@ def viewer_for(row: EvalRow, cfg: dict) -> tuple[str, bool]:
     return cfg["role"], cfg["preview"]
 
 
+def resume_rows(cfg: dict, args, rows: list[EvalRow]) -> tuple[list, list[EvalRow]]:
+    """(records to keep, rows still to answer) from this report's earlier, stopped run."""
+    path = (Path(args.out) if args.out else cfg["reports"]) / (
+        f"{cfg['name']}-{args.mode}-{args.label}.json"
+    )
+    if args.mode != "answer" or not path.exists():
+        return [], rows
+    old = json.loads(path.read_text(encoding="utf-8"))
+    fields = AnswerRecord.__dataclass_fields__
+    done = {
+        r["id"]: AnswerRecord(**{k: v for k, v in r.items() if k in fields})
+        for r in old["records"]
+        if r.get("answer_type") != "error"
+    }
+    return [done[r.id] for r in rows if r.id in done], [r for r in rows if r.id not in done]
+
+
 def rows_from_report(name: str) -> list[str]:
     """The row ids of an earlier report, in its order (same rows before and after)."""
     from app.evals.compare import find_report
@@ -478,6 +495,10 @@ async def main_async(args: argparse.Namespace) -> int:
         wanted = set(args.categories.split(","))
         rows = [r for r in rows if r.category in wanted]
     rows = sample(rows, args.sample)
+    kept: list = []
+    if args.resume:  # keep the rows an earlier run of this report answered (daily limits)
+        kept, rows = resume_rows(cfg, args, rows)
+        print(f"resume: {len(kept)} rows kept, {len(rows)} to answer", flush=True)
     engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
     started = time.perf_counter()
     stopped = ""
@@ -517,6 +538,7 @@ async def main_async(args: argparse.Namespace) -> int:
                     except DailyLimitReached as exc:
                         stopped = f"daily limit: {exc}"[:200]
                         records = exc.records
+                    records = kept + records
                     summary = summarize_answers(records)
             finally:
                 await session.close()
@@ -543,6 +565,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--view", choices=("member", "staff"), help="who asks (default: set's)")
     parser.add_argument("--rows-from", help="the same rows as this earlier report")
     parser.add_argument("--categories", help="only these categories (comma separated)")
+    parser.add_argument(
+        "--resume", action="store_true", help="keep the rows this report already answered"
+    )
     parser.add_argument(
         "--no-stop-on-daily-limit",
         dest="stop_on_daily_limit",

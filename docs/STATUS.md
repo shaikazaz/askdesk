@@ -1,7 +1,25 @@
 # AskDesk Status
 
 ## Current
-Prompt 8A (smart search, SPEC D5-D13): built, measured and tested; waiting for the owner's 10-answer spot-check.
+Prompt 8B (quality, feedback and evals, SPEC G1-G3, H1-H3; owner's update: student-first answers, Part 7): built and tested; answer runs on Groq: see the REPORT.
+- Pilot set = real college documents + 5 synthetic upcoming documents (Circulars 14, 15, 16, Notification 64, Academic Calendar AY 2027-28) and one new version (AY 2027-28 Revised v2), marked "SYNTHETIC TEST DOCUMENT" in their footer. Never presented as real.
+- [x] 0.1 Seed-grant condition error: `answer_not` rows (pilot-043 must say Scopus/journal and must not say "PG student"), condition-trap rows in both sets, judge rule that flags "7.00 for PG students" (unit test), answer-v5 rule 3 (keep conditions exactly; never add groups from a title)
+- [x] 0.3 Member view is the main pilot view (owner). All real documents are published now, so member = staff on the new set (retrieval hit@5 92.7, MRR 0.775 both). The first 8B table (36 draft-only questions, 12 drafts) is no longer needed (private/eval/reports/pilot-publish-table.md)
+- [x] 0.4 One-word questions: `answer_type: "clarify|answer"` rows (5 new per set); DECISIONS D15
+- [x] 0.5 D14 date check: 1 note over 110 stored eval answers (the real one), 0 false warnings; a cited corrigendum (Circular 16) settles the date (no false note)
+- [x] 0.6 F3 re-check with the eval sets' near-miss rows: 13 near-miss pairs, 0 wrong matches (closest: fee "without" vs "with" late fee 0.958 < 0.965)
+- [x] G1 feedback API + chat buttons (reason dialog, escalation offer), migration 0008
+- [x] G2 Insights (numbers, knowledge gaps, thumbs-down list), G3 weekly blind review CSV (key for admins only, PII masked, CSV-injection safe), migration 0009
+- [x] H1 dev/test splits, test files frozen by SHA-256 (evals/frozen.json); demo 49 dev + 45 test; pilot 42 dev + 22 test (the owner's 10 spot-check questions are in the pilot test file)
+- [x] H2 judge (llama3.2:3b, dev only) with a number-group rule; agreement with Claude's hand grades on 37 dev answers: 29.7% exact / 59.5% supported-vs-not (judge-v1), 32.4% / 40.5% (judge-v2): BELOW 80%, so the judge is advisory only
+- [x] H3 offline evals in CI: canary + injection rows through /ask with a leaky fake LLM (0 leaks)
+- [x] 7.7 citation chips show the document date and "changed later by ..." / "newer version" hints
+- [ ] 7.1-7.6 answer-v5 vs answer-v4 before/after on Groq (see the REPORT)
+- [ ] HUMAN: check 10 random rows of the pre-graded pilot test CSV (owner_grade column)
+- Tests: API 1690 (Docker), web 107 unit, Playwright 56 (48 + 8 new) at phone and PC sizes in Chromium and WebKit; CI green (run 49919183921)
+
+## Prompt 8A
+Prompt 8A (smart search, SPEC D5-D13): done. The owner's 10-answer spot-check found the seed-grant condition error (fixed in 8B, 0.1).
 - [x] 8A.0 Eval sets written by Claude: evals/dev_questions.jsonl (68, demo) and private/eval/pilot_questions.jsonl (96, real documents; never committed), 12 categories incl. the owner's 3 university-name failures. `python -m app.evals.run` (retrieval: hit@5, MRR, blocked; answers through Groq, graded by rules) + `app.evals.compare`. Baseline saved first.
 - [x] 8A.1 D5 keyword OR fallback (half the words, Hinglish filler dropped, opens the gate only): pilot blocked 9 → 3, ranking unchanged
 - [x] 8A.2 D7 typo matching (pg_trgm vocabulary of member-visible words, migration 0005): pilot blocked 3 → 1
@@ -15,8 +33,8 @@ Prompt 8A (smart search, SPEC D5-D13): built, measured and tested; waiting for t
 - [x] 8A.10 Gate re-tuned 0.45 / 0.35 (blocked 4 → 1 of 138 answerable, off-topic 2/2 still stopped); LLM rerank tried (pilot hit@5 95.1 → 91.4): rejected; chunk summaries skipped (owner); answer-v4 is the default
 - [x] Final eval: pilot hit@5 90.1 → 95.1, MRR 0.769 → 0.831, blocked 9 → 0; dev blocked 10 → 1; answers dev 69.4% → 83.3%, pilot 63.9% → 97.2% (different model, see DECISIONS FINAL)
 - [x] Tests: 1530 API (Docker; canaries 47 passed, 0 leaks), 97 web unit (web container), Playwright: 39 of 44 passed in the full run; the 5 failures (4 = a bug in the new glossary test, 1 WebKit upload under load) passed on re-run (8/8) after the test fix
-- [ ] HUMAN: 10-answer spot-check against the PDFs (list in the Prompt 8A report)
-- [ ] Re-run the pilot answer eval with gpt-oss-20b when its daily tokens are back (like-for-like with the baseline)
+- [x] HUMAN: 10-answer spot-check against the PDFs (owner, 2026-12-17): findings handled in Prompt 8B Part 0
+- [x] Same-model re-run: replaced by the owner in 8B (the 8A before/after stays as reported; 8B runs a new baseline on the new set with gpt-oss-20b)
 
 ## Prompt 7
 Prompt 7 (escalations and verified answers, SPEC F1-F4 + K1 screens): built and tested; the manual loop was not done by hand (covered by Playwright, 40 passed).
@@ -132,8 +150,7 @@ Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Gro
 
 ## Known issues
 - Groq free tier: 100 requests AND 200,000 tokens per day per model (gpt-oss-20b, gpt-oss-120b, qwen3.8-27b are separate). One answer uses ~5,000 tokens, so about 40 answers a day per model. The Prompt 8A experiments used up gpt-oss-20b for 2026-12-16; a production workspace needs a plan for this (several models in LLM_PROVIDERS order, or Ollama fallback).
-- 12 of 22 pilot documents are still drafts: members don't see them. The pilot eval runs in the staff view with drafts. Publish the drafts (with doc dates and personal-data checks) so students get these answers.
-- The 2027 holiday list PDF prints Deepavali as 29-09-2027 (Friday); AskDesk repeats the document. Check the source.
+- The 2027 holiday list PDF prints Deepavali as 29-09-2027 (Friday); the D14 date check notes it, and Circular 16 (synthetic corrigendum) gives 29-10-2027.
 - D6 query rewrite and the LLM rerank are built but off (measured); see DECISIONS.
 - Reprocessing a published document replaces its chunk ids; citations in older answers then open as "not found".
 - DEFERRED HUMAN CHECKS (Prompt 6 → Prompt 10): the phone checks were not done on the laptop's network (shared hostel Wi-Fi). Do them on the HTTPS domain: open on a phone, log in, ask, open a citation, upload + publish a PDF from the phone, install to the home screen (iPhone Safari and Android Chrome). Playwright already covers the phone size (375×812) in Chromium and WebKit, but not a real device.
@@ -159,7 +176,7 @@ Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Gro
 - Ollama's OpenAI endpoint silently cuts prompts longer than its context window (2,050 tokens used by default here). Set the Windows environment variable OLLAMA_CONTEXT_LENGTH=8192 and restart Ollama. The API logs `llm_prompt_truncated` when it happens.
 - Keyword search needs every word; since Prompt 8A an OR fallback (half the words) opens the weak-search gate (SPEC D5).
 - If the browser disconnects in the middle of an answer, the question is saved but the answer is not.
-- Verified-answer matching (F3) is tuned on 20 pairs (bge-m3, threshold 0.965 + same numbers). Re-check it with the eval set's near_miss rows (SPEC H1, Prompt 8).
+- Verified-answer matching (F3): re-checked in 8B on 13 near-miss pairs, 0 wrong; 'without' vs 'with late fee' scores 0.958 (threshold 0.965): a negation guard would make it safer (pending owner).
 - The e2e escalates through the header button, not a not-found answer (with the fake embedder a "not found" depends on hash collisions). The not-found path is covered by API and web unit tests.
 - Escalation emails contain the coordinator's answer text (the student's own question and reply). Gmail SMTP will carry it in production (J3).
 - No real revised version of a pilot document is on disk, so the manual needs_review check uses "unpublish"; "replace" is covered by Playwright and API tests.
@@ -169,9 +186,13 @@ Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Gro
 - An uncited list followed by a blank line and a separately cited sentence is dropped (the cover works only inside a paragraph). Seen once on Groq (Q7), not in the final run.
 - The citation move needs a near-quote (4+ words in a row, 60% of the sentence); a paraphrase citing the wrong page is not corrected.
 - The running api container must be recreated to see .env changes (`docker compose up -d api`).
-- Feedback buttons (G1) are hidden on the chat page until their API exists (Prompt 8).
 - The Academic Calendar AY 2025-26 (last year) is still published and competes with this year's circulars.
 - Memory: qwen2.5:3b (8k context) + bge-m3 + Docker + VS Code briefly used up the 8 GB RAM during the run; it recovered when Ollama unloaded the idle models.
+
+- DEFERRED to Prompt 10 (HTTPS): the owner's glossary check on a phone (8A human check 11). Not over the hostel Wi-Fi.
+- Student Code of Conduct (Revised) is stuck in "processing": a code edit restarted the worker (watchfiles) during its ingestion at about 02:21 IST on 2026-12-17. The owner re-queues it (the reprocess command only takes failed/draft documents).
+- The LLM judge (llama3.2:3b) agrees with hand grades far below 80%; use it as a hint, not a grade.
+- Retrieval: "next sem classes kab start honge?" misses Circular 15 (Hinglish + "next sem"); Circular 10 ranks 6th for "last teaching day of the odd semester in 2026".
 
 ## Next
 - Prompt 8. (Prompt 10: run the deferred Prompt 6 phone checks on the HTTPS domain.)
