@@ -159,11 +159,11 @@ export function StartPage() {
 
   return (
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-16 px-5 py-8 sm:px-8 sm:py-12">
-      <section className="grid min-h-[calc(100dvh-6rem)] grid-cols-1 items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <section className="grid grid-cols-1 items-center gap-10 pt-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:pt-16">
         <div className="flex flex-col gap-6">
           <h1 className="text-5xl text-ink-900">AskDesk</h1>
           <p className="max-w-md text-xl leading-relaxed text-ink-700">
-            Answers from your college&apos;s official documents, with sources.
+            Answers from your college’s official documents, with sources.
           </p>
           {/* 9D ST11: a returning student opens their department in one tap, no code to type */}
           {remembered && (
@@ -211,14 +211,15 @@ export function StartPage() {
 
       <section aria-labelledby="trust" className="flex flex-col gap-6 border-t border-ink-300 pt-10">
         <h2 id="trust" className="text-3xl text-ink-900">Why you can trust an answer</h2>
-        <ul className="grid grid-cols-1 gap-6 md:grid-cols-3">
+        {/* 9D (Unslop): a ruled list, not a second row of three equal columns */}
+        <dl className="flex flex-col border-t border-ink-200">
           {TRUST.map(([title, text]) => (
-            <li key={title} className="flex flex-col gap-1 border-l-2 border-seal-700 pl-4">
-              <span className="text-xl font-medium text-ink-900">{title}</span>
-              <span className="text-base text-ink-700">{text}</span>
-            </li>
+            <div key={title} className="grid grid-cols-1 gap-1 border-b border-ink-200 py-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:gap-8">
+              <dt className="font-serif text-xl text-ink-900">{title}</dt>
+              <dd className="text-base text-ink-700">{text}</dd>
+            </div>
           ))}
-        </ul>
+        </dl>
       </section>
 
       <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-ink-300 pt-6 text-sm text-ink-600">
@@ -239,6 +240,7 @@ export function LoginPage() {
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
   const [step, setStep] = useState<'password' | 'code'>('password')
+  const workspace = usePublicWorkspace(slug) // 9D ST11: the college's name, not its code
   // A message passed by the page that sent us here (e.g. "Your data was deleted", SPEC I4).
   const location = useLocation()
   const [notice, setNotice] = useState(() => (location.state as { notice?: string } | null)?.notice ?? '')
@@ -316,7 +318,7 @@ export function LoginPage() {
     )
   }
   return (
-    <AuthCard title={`Log in to ${slug}`}>
+    <AuthCard title={`Log in to ${workspace.data?.name ?? slug}`}>
       <form
         className="flex flex-col gap-3"
         onSubmit={(e) => {

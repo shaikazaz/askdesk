@@ -127,7 +127,7 @@ export function SourcesList({ citations, onOpen }: { citations: Citation[]; onOp
                 <span className="block font-serif text-base text-ink-900">{c.title}</span>
                 <span className="block text-sm text-ink-600">
                   {formatDate(c.doc_date)}
-                  {placeLabel(c) && `, ${placeLabel(c).toLowerCase()}`}
+                  {placeLabel(c) && `, ${placeLabel(c).replace(/^Page/, 'page')}`}
                 </span>
                 {olderYear(c.academic_year) && (
                   <span className="mt-1 inline-block rounded border border-ink-500 px-1 text-sm text-ink-700">
@@ -579,7 +579,7 @@ export function ChatPage() {
               setPersonal(null)
             }}
             onKeyDown={onKeyDown}
-            placeholder="Type your question…"
+            placeholder="Your question"
             aria-describedby="question-help"
             className="min-h-11 flex-1 resize-none rounded-lg border border-ink-500 bg-white px-3 py-2 text-base focus:border-seal-700 focus:outline-2 focus:outline-seal-700"
           />
