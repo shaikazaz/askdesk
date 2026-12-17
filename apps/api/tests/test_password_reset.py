@@ -120,7 +120,8 @@ async def test_expired_reset_token_is_rejected(db_client, db_session, user, outb
     assert verify_password(user.password_hash, PASSWORD)
 
 
-async def test_a_new_request_kills_the_older_link(db_client, user, outbox):
+async def test_a_new_request_kills_the_older_link(app, db_client, user, outbox):
+    app.state.settings.EMAIL_PER_ADDRESS_MINUTES = 0  # 9C Q4 would skip the second email
     await ask_reset(db_client)
     await ask_reset(db_client)
     first, second = token_from(outbox[0]), token_from(outbox[1])
@@ -138,3 +139,10 @@ async def test_weak_new_password_is_rejected_and_token_kept(db_client, user, out
 
 async def test_reset_with_a_garbage_token_is_400(db_client, user):
     assert (await confirm(db_client, "not-a-real-token")).status_code == 400
+
+
+async def test_one_reset_email_per_address_per_10_minutes(db_client, user, outbox):
+    # 9C Q4: a stranger can't fill someone's inbox; the answer is still 202
+    assert (await ask_reset(db_client)).status_code == 202
+    assert (await ask_reset(db_client)).status_code == 202
+    assert len(outbox) == 1

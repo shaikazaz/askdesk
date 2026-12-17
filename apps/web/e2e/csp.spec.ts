@@ -63,6 +63,7 @@ test('public pages: no CSP violations', async ({ page }) => {
   await visit(page, '/', 'AskDesk')
   await visit(page, '/w/e2e/login', 'Log in')
   await visit(page, '/w/e2e/signup', /Create/)
+  await visit(page, '/verify-email#token=not-a-real-token', /Choose your password/)
   await visit(page, '/w/e2e/forgot-password', /password/i)
   await visit(page, '/privacy', /Privacy/)
   await visit(page, '/no-such-page', /not found/i)

@@ -26,19 +26,37 @@ function neverLogged(spies: ReturnType<typeof spyOnConsole>, secret: string) {
 }
 
 describe('verify email page (/verify-email#token=...)', () => {
-  it('sends the fragment token once, removes it from the URL and never logs it', async () => {
+  // 9C Q6: the password is chosen here; the token goes in the body, once.
+  async function choose(password = 'my-new-pass-123', again = password) {
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText('Password'), password)
+    await user.type(screen.getByLabelText('Password again'), again)
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    return user
+  }
+
+  it('sends the fragment token with the chosen password, removes it from the URL and never logs it', async () => {
     const spies = spyOnConsole()
     const api = mockApi({ 'POST /auth/verify-email': json({ status: 'verified' }) })
     localStorage.setItem('askdesk.workspace', 'cse')
     renderAt(`/verify-email#token=${TOKEN}`)
-    expect(await screen.findByText('Your email is confirmed. You can log in now.')).toBeInTheDocument()
-    const posts = api.calls.filter((r) => r.url.endsWith('/auth/verify-email'))
-    expect(posts).toHaveLength(1) // StrictMode runs effects twice: still one request
-    expect(await posts[0].json()).toEqual({ token: TOKEN })
     expect(window.location.hash).toBe('')
+    await choose()
+    expect(await screen.findByText(/Your email is confirmed and your password is set/)).toBeInTheDocument()
+    const posts = api.calls.filter((r) => r.url.endsWith('/auth/verify-email'))
+    expect(posts).toHaveLength(1)
+    expect(await posts[0].json()).toEqual({ token: TOKEN, password: 'my-new-pass-123' })
     expect(window.location.href).not.toContain(TOKEN)
     expect(screen.getByRole('link', { name: 'Log in' })).toHaveAttribute('href', '/w/cse/login')
     neverLogged(spies, TOKEN)
+  })
+
+  it('checks that both passwords match before sending', async () => {
+    const api = mockApi({ 'POST /auth/verify-email': json({ status: 'verified' }) })
+    renderAt(`/verify-email#token=${TOKEN}`)
+    await choose('my-new-pass-123', 'different-pass-1')
+    expect(screen.getByRole('alert')).toHaveTextContent('The two passwords are different.')
+    expect(api.calls.filter((r) => r.url.includes('verify-email'))).toHaveLength(0)
   })
 
   it('shows the server message for a used or expired link', async () => {
@@ -49,6 +67,7 @@ describe('verify email page (/verify-email#token=...)', () => {
       ),
     })
     renderAt(`/verify-email#token=${TOKEN}`)
+    await choose()
     expect(await screen.findByRole('alert')).toHaveTextContent('This link is invalid or has expired.')
   })
 
@@ -62,6 +81,7 @@ describe('verify email page (/verify-email#token=...)', () => {
   it('the token is never sent as a query string', async () => {
     const api = mockApi({ 'POST /auth/verify-email': json({ status: 'verified' }) })
     renderAt(`/verify-email#token=${TOKEN}`)
+    await choose()
     await screen.findByText(/Your email is confirmed/)
     for (const call of api.calls) expect(call.url).not.toContain(TOKEN)
   })
@@ -118,8 +138,10 @@ describe('login, sign-up and forgot password', () => {
     expect(localStorage.getItem('askdesk.workspace')).toBe('cse')
   })
 
-  it('sign-up shows "check your email"', async () => {
-    mockApi({
+  it('sign-up asks only the email, names the domain, and offers Resend', async () => {
+    // 9C Q6 + ST12
+    const api = mockApi({
+      'GET /w/cse/public': json({ slug: 'cse', name: 'CSE Dept', email_domain: 'college.edu', signup_open: true }),
       'POST /w/cse/auth/signup': json(
         { status: 'accepted', message: 'If this email can be used, we have sent a link to it.' },
         202,
@@ -127,10 +149,33 @@ describe('login, sign-up and forgot password', () => {
     })
     renderAt('/w/cse/signup')
     const user = userEvent.setup()
-    await user.type(await screen.findByLabelText('College email'), 'new@college.edu')
-    await user.type(screen.getByLabelText('Password'), 'long-enough-pw')
-    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    const field = await screen.findByLabelText('College email')
+    expect(await screen.findByText(/Use your @college.edu email/)).toBeInTheDocument()
+    expect(screen.queryByLabelText('Password')).not.toBeInTheDocument()
+    await user.type(field, 'new@college.edu')
+    await user.click(screen.getByRole('button', { name: 'Send the link' }))
     expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeInTheDocument()
+    expect(screen.getByText(/Check Spam; the link is valid for 24 hours/)).toBeInTheDocument()
+    const sent = api.calls.find((r) => r.url.endsWith('/auth/signup'))!
+    expect(await sent.json()).toEqual({ email: 'new@college.edu' })
+    await user.click(screen.getByRole('button', { name: 'Resend the link' }))
+    expect(await screen.findByText(/A new link is on its way/)).toBeInTheDocument()
+    expect(api.calls.filter((r) => r.url.endsWith('/auth/signup'))).toHaveLength(2)
+  })
+
+  it('"confirm your email first" on login offers Resend instead of a dead end', async () => {
+    mockApi({
+      'POST /w/cse/auth/login': json(
+        { error: { code: 'email_not_verified', message: 'Please confirm your email first. Check your inbox for the link.' } },
+        403,
+      ),
+    })
+    renderAt('/w/cse/login')
+    const user = userEvent.setup()
+    await user.type(await screen.findByLabelText('Email'), 'old@college.edu')
+    await user.type(screen.getByLabelText('Password'), 'some-password-1')
+    await user.click(screen.getByRole('button', { name: 'Log in' }))
+    expect(await screen.findByRole('button', { name: 'Resend the link' })).toBeInTheDocument()
   })
 
   it('forgot password always shows the same message', async () => {

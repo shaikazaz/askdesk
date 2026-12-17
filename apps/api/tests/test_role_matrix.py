@@ -66,13 +66,16 @@ MATRIX: dict[tuple[str, str], Row] = {
     ("GET", "/health"): Row(everyone(200)),
     # SPEC I2: browsers send CSP reports without login or CSRF header (body limit + rate limit)
     ("POST", "/csp-report"): Row(everyone(204)),
+    ("GET", "/w/{slug}/public"): Row(everyone(200)),
     ("POST", "/w/{slug}/auth/signup"): Row(
-        everyone(202), lambda w: {"email": "newcomer@matrix.edu", "password": "x" * 12}
+        everyone(202), lambda w: {"email": "newcomer@matrix.edu"}
     ),
     ("POST", "/w/{slug}/auth/login"): Row(
         everyone(200), lambda w: {"email": w["login_user"].email, "password": PASSWORD}
     ),
-    ("POST", "/auth/verify-email"): Row(everyone(400), lambda w: {"token": "not-a-token"}),
+    ("POST", "/auth/verify-email"): Row(
+        everyone(400), lambda w: {"token": "not-a-token", "password": "matrix-pass-4471"}
+    ),
     ("POST", "/auth/refresh"): Row(LOGGED_IN),
     ("POST", "/auth/logout"): Row(everyone(204)),
     ("POST", "/w/{slug}/auth/password-reset"): Row(

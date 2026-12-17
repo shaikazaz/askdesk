@@ -60,6 +60,19 @@ async def issue_email_token(
     return token
 
 
+async def void_email_tokens(session: AsyncSession, user: User, purpose: str) -> None:
+    """Mark every unused token of this purpose used (old links stop working)."""
+    await session.execute(
+        update(EmailToken)
+        .where(
+            EmailToken.user_id == user.id,
+            EmailToken.purpose == purpose,
+            EmailToken.used_at.is_(None),
+        )
+        .values(used_at=utcnow())
+    )
+
+
 async def consume_email_token(session: AsyncSession, token: str, purpose: str) -> User:
     """Mark a valid token used and return its user; 400 if unknown, used or expired."""
     now = utcnow()

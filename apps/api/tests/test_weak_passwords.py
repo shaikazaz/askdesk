@@ -80,20 +80,30 @@ async def ws(db_session):
     return await make_workspace(db_session, slug="cse", email_domain="college.edu")
 
 
-async def test_signup_refuses_a_common_password(db_client, db_session, ws, outbox):
+async def _verify_token(db_client, outbox) -> str:
+    await db_client.post("/w/cse/auth/signup", json={"email": "ravi@college.edu"})
+    match = re.search(r"#token=([A-Za-z0-9_-]+)", outbox[-1].text)
+    assert match
+    return match.group(1)
+
+
+async def test_the_verify_page_refuses_a_common_password(db_client, db_session, ws, outbox):
+    # 9C Q6: the password is chosen on the verify page, so the rules apply there
+    token = await _verify_token(db_client, outbox)
     response = await db_client.post(
-        "/w/cse/auth/signup", json={"email": "ravi@college.edu", "password": "password123"}
+        "/auth/verify-email", json={"token": token, "password": "password123"}
     )
     assert response.status_code == 422
     assert "too common" in response.json()["error"]["message"]
-    assert (await db_session.execute(select(User))).scalars().all() == []
-    assert outbox == []
+    user = (await db_session.execute(select(User))).scalar_one()
+    assert not user.is_active and user.password_hash is None
 
 
-async def test_signup_refuses_the_email_name_and_workspace(db_client, ws):
+async def test_the_verify_page_refuses_the_email_name_and_workspace(db_client, ws, outbox):
+    token = await _verify_token(db_client, outbox)
     for password in ("ravi-forever-2027", "cse-student-2027x"):
         response = await db_client.post(
-            "/w/cse/auth/signup", json={"email": "ravi@college.edu", "password": password}
+            "/auth/verify-email", json={"token": token, "password": password}
         )
         assert response.status_code == 422, password
 

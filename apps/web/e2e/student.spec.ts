@@ -9,17 +9,21 @@ test('a student signs up, confirms the email, logs in, asks and opens a citation
   await page.getByLabel('Workspace code').fill('e2e')
   await page.getByRole('button', { name: 'Continue to log in' }).click()
   await page.getByRole('link', { name: 'New here? Create an account' }).click()
+  await expect(page.getByText('Use your @e2e.test email.', { exact: false })).toBeVisible() // ST12
   await page.getByLabel('College email').fill(email)
-  await page.getByLabel('Password').fill(PASSWORD)
-  await page.getByRole('button', { name: 'Create account' }).click()
+  await page.getByRole('button', { name: 'Send the link' }).click()
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
+  await expect(page.getByText(/Check Spam; the link is valid for 24 hours/)).toBeVisible()
 
-  // The link in the email: /verify-email#token=...
+  // The link in the email: /verify-email#token=... (9C Q6: the password is chosen there)
   const link = new URL(await verifyLinkFor(email))
   expect(link.pathname).toBe('/verify-email')
   await page.goto(link.pathname + link.hash)
-  await expect(page.getByText('Your email is confirmed. You can log in now.')).toBeVisible()
   expect(new URL(page.url()).hash).toBe('') // the token left the address bar
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
+  await page.getByLabel('Password again').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByText('Your email is confirmed and your password is set. You can log in now.')).toBeVisible()
   await page.getByRole('link', { name: 'Log in' }).click()
 
   await page.getByLabel('Email').fill(email)

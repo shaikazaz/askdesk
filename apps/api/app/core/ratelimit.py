@@ -1,13 +1,19 @@
 """Redis rate limits and login lockout (SPEC A6, A8, E5).
 
 - Fixed-window counters: INCR a key named after the window; the key expires with it.
-- Lockout counts failed logins per workspace + email, whether or not the account exists,
-  so a lockout never reveals which emails are registered.
+- Lockout counts failed logins per workspace + email + IP, whether or not the account
+  exists, so a lockout never reveals which emails are registered. A stranger who types the
+  admin's email wrong 10 times locks only THEIR IP out (9C Q8). Many IPs together lock the
+  email itself after EMAIL_LOCKOUT_FAILURES failures in an hour (a password-spraying botnet);
+  the owner can still recover with a password reset or reset_2fa.
+- IPv6 addresses are counted by their /64 network (9C Q11): one home connection gets a whole
+  /64, so counting single addresses would let one attacker look like millions of users.
 Keys hold hashes, not raw emails, so Redis never stores personal data in clear text.
 """
 
 import datetime as dt
 import hashlib
+import ipaddress
 import time
 from zoneinfo import ZoneInfo
 
@@ -22,8 +28,21 @@ KOLKATA = ZoneInfo("Asia/Kolkata")
 
 
 def client_ip(request: Request) -> str:
-    """The caller's IP. Behind Caddy this will come from a trusted proxy header (SPEC J1)."""
-    return request.client.host if request.client else "unknown"
+    """The caller's IP for rate limits: an IPv6 address becomes its /64 network (9C Q11).
+    Behind Caddy this will come from a trusted proxy header (SPEC J1)."""
+    return limit_ip(request.client.host if request.client else "unknown")
+
+
+def limit_ip(host: str) -> str:
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return host
+    if isinstance(address, ipaddress.IPv6Address):
+        if address.ipv4_mapped is not None:
+            return str(address.ipv4_mapped)
+        return str(ipaddress.ip_network(f"{address}/64", strict=False))
+    return str(address)
 
 
 def _clock() -> float:
@@ -58,38 +77,86 @@ class RateLimited(AppError):
         )
 
 
-def _fail_key(workspace_id: str, email: str) -> str:
-    return f"lock:fails:{_key_part(workspace_id, email)}"
+def _fail_key(workspace_id: str, email: str, ip: str) -> str:
+    return f"lock:fails:{_key_part(workspace_id, email, ip)}"
 
 
-def _lock_key(workspace_id: str, email: str) -> str:
-    return f"lock:until:{_key_part(workspace_id, email)}"
+def _lock_key(workspace_id: str, email: str, ip: str) -> str:
+    return f"lock:until:{_key_part(workspace_id, email, ip)}"
 
 
-async def ensure_not_locked(redis: Redis, workspace_id: str, email: str) -> None:
-    ttl = await redis.ttl(_lock_key(workspace_id, email))
-    if ttl and ttl > 0:
-        raise RateLimited(ttl, LOCKED)
+def _email_fail_key(workspace_id: str, email: str) -> str:
+    return f"lock:email-fails:{_key_part(workspace_id, email)}"
+
+
+def _email_lock_key(workspace_id: str, email: str) -> str:
+    return f"lock:email-until:{_key_part(workspace_id, email)}"
+
+
+EMAIL_FAIL_WINDOW = 3600  # the per-email count is kept for an hour
+
+
+async def ensure_not_locked(redis: Redis, workspace_id: str, email: str, ip: str) -> None:
+    for key in (_lock_key(workspace_id, email, ip), _email_lock_key(workspace_id, email)):
+        ttl = await redis.ttl(key)
+        if ttl and ttl > 0:
+            raise RateLimited(ttl, LOCKED)
 
 
 async def record_login_failure(
-    redis: Redis, workspace_id: str, email: str, max_failures: int, lock_seconds: int
+    redis: Redis,
+    workspace_id: str,
+    email: str,
+    max_failures: int,
+    lock_seconds: int,
+    *,
+    ip: str,
+    email_max_failures: int = 50,
 ) -> None:
-    """Count a failed login. The count is forgotten after `lock_seconds` with no failures."""
-    fail_key = _fail_key(workspace_id, email)
+    """Count a failed login for this email + IP (forgotten after `lock_seconds` without
+    failures) and for the email alone (an hour)."""
+    fail_key = _fail_key(workspace_id, email, ip)
+    email_key = _email_fail_key(workspace_id, email)
     async with redis.pipeline(transaction=True) as pipe:
         pipe.incr(fail_key)
         pipe.expire(fail_key, lock_seconds)
-        count, _ = await pipe.execute()
+        pipe.incr(email_key)
+        pipe.expire(email_key, EMAIL_FAIL_WINDOW, nx=True)
+        count, _, email_count, _ = await pipe.execute()
     if count >= max_failures:
         async with redis.pipeline(transaction=True) as pipe:
-            pipe.set(_lock_key(workspace_id, email), "1", ex=lock_seconds)
+            pipe.set(_lock_key(workspace_id, email, ip), "1", ex=lock_seconds)
             pipe.delete(fail_key)
+            await pipe.execute()
+    if email_count >= email_max_failures:
+        async with redis.pipeline(transaction=True) as pipe:
+            pipe.set(_email_lock_key(workspace_id, email), "1", ex=lock_seconds)
+            pipe.delete(email_key)
             await pipe.execute()
 
 
-async def clear_login_failures(redis: Redis, workspace_id: str, email: str) -> None:
-    await redis.delete(_fail_key(workspace_id, email), _lock_key(workspace_id, email))
+async def login_failed(redis: Redis, settings, ws_key: str, email: str, ip: str) -> None:
+    """record_login_failure with the configured limits."""
+    await record_login_failure(
+        redis,
+        ws_key,
+        email,
+        settings.LOCKOUT_FAILURES,
+        settings.LOCKOUT_MINUTES * 60,
+        ip=ip,
+        email_max_failures=settings.EMAIL_LOCKOUT_FAILURES,
+    )
+
+
+async def clear_login_failures(
+    redis: Redis, workspace_id: str, email: str, ip: str, *, everywhere: bool = False
+) -> None:
+    """After a success from this IP. everywhere=True (password reset, the owner's recovery)
+    also lifts the email-wide lock."""
+    keys = [_fail_key(workspace_id, email, ip), _lock_key(workspace_id, email, ip)]
+    if everywhere:
+        keys += [_email_fail_key(workspace_id, email), _email_lock_key(workspace_id, email)]
+    await redis.delete(*keys)
 
 
 # --- daily limits (SPEC E5): days start at midnight Asia/Kolkata -----------------------------
@@ -141,3 +208,23 @@ async def hit_daily(
     """Count one request today; raise 429 (Retry-After = until midnight IST) past `limit`."""
     if await add_daily(redis, name, ident, now=now) > limit:
         raise RateLimited(seconds_until_kolkata_midnight(now), DAILY_LIMIT_REACHED)
+
+
+# --- emails anyone can trigger (9C Q4) -------------------------------------------------------
+
+
+async def may_send_email(redis: Redis, settings, workspace_id: str, email: str) -> bool:
+    """1 email per address per EMAIL_PER_ADDRESS_MINUTES (sign-up, resend, reset) and
+    EMAIL_DAILY_CAP a day in total (Gmail allows ~500). False = don't send; the caller still
+    answers 202, so the limit reveals nothing."""
+    from app.core.logging import get_logger
+
+    if settings.EMAIL_PER_ADDRESS_MINUTES > 0:
+        key = f"mail:addr:{_key_part(workspace_id, email)}"
+        if not await redis.set(key, "1", ex=settings.EMAIL_PER_ADDRESS_MINUTES * 60, nx=True):
+            get_logger("app.mail").info("email_skipped", reason="per_address")
+            return False
+    if await add_daily(redis, "email-all", "all") > settings.EMAIL_DAILY_CAP:
+        get_logger("app.mail").warning("email_skipped", reason="daily_cap")
+        return False
+    return True

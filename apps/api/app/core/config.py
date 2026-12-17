@@ -187,8 +187,14 @@ class Settings(BaseSettings):
     LOGIN_LIMIT_PER_MINUTE: int = 5  # per IP + email
     SIGNUP_LIMIT_PER_MINUTE: int = 3  # per IP
     RESET_LIMIT_PER_MINUTE: int = 3  # per IP
-    LOCKOUT_FAILURES: int = 10
+    LOCKOUT_FAILURES: int = 10  # per email + IP (9C Q8)
+    EMAIL_LOCKOUT_FAILURES: int = 50  # per email from all IPs together, in an hour (9C Q8)
     LOCKOUT_MINUTES: int = 15
+    LOGIN_IP_LIMIT_PER_MINUTE: int = 20  # per IP whatever the email (9C Q5)
+    # 9C Q4: emails anyone can trigger (sign-up, reset, resend): 1 per address per 10 minutes,
+    # and EMAIL_DAILY_CAP a day in total (Gmail allows ~500). Over: still 202, no email.
+    EMAIL_PER_ADDRESS_MINUTES: int = Field(default=10, ge=0)
+    EMAIL_DAILY_CAP: int = Field(default=300, ge=1)
     GUEST_SESSIONS_PER_IP_PER_HOUR: int = 5
     CSP_REPORTS_PER_MINUTE: int = 20  # per IP (SPEC I2: POST /csp-report has no login)
 

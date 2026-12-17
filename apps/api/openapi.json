@@ -27,13 +27,57 @@
         }
       }
     },
+    "/w/{slug}/public": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Public Workspace",
+        "description": "Name and sign-up email domain of a workspace (no login).",
+        "operationId": "public_workspace_w__slug__public_get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9-]{1,39}$",
+              "title": "Slug"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicWorkspaceOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/w/{slug}/auth/signup": {
       "post": {
         "tags": [
           "auth"
         ],
         "summary": "Signup",
-        "description": "Create an inactive account and email a verification link. Always 202 for a valid\nrequest, whether or not the email already has an account.",
+        "description": "Create an inactive account (no password yet) and email a verification link; the\npassword is set on the verify page (9C Q6). Sending again = \"Resend the link\". Always\n202 for a valid request, whether or not the email already has an account.",
         "operationId": "signup_w__slug__auth_signup_post",
         "parameters": [
           {
@@ -87,13 +131,13 @@
           "auth"
         ],
         "summary": "Verify Email",
-        "description": "Activate the account behind a verification link (single use, 24 hours).",
+        "description": "Choose the password and activate the account behind a verification link (single\nuse, 24 hours; 9C Q6). A refused password leaves the link usable.",
         "operationId": "verify_email_auth_verify_email_post",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TokenIn"
+                "$ref": "#/components/schemas/VerifyEmailIn"
               }
             }
           },
@@ -4245,6 +4289,42 @@
         ],
         "title": "ProposeIn"
       },
+      "PublicWorkspaceOut": {
+        "properties": {
+          "slug": {
+            "type": "string",
+            "title": "Slug"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "email_domain": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Domain"
+          },
+          "signup_open": {
+            "type": "boolean",
+            "title": "Signup Open"
+          }
+        },
+        "type": "object",
+        "required": [
+          "slug",
+          "name",
+          "email_domain",
+          "signup_open"
+        ],
+        "title": "PublicWorkspaceOut",
+        "description": "What the sign-up page may show before login (ST12): the sign-up error already names\nthe email domain, so nothing here is secret."
+      },
       "ReauthIn": {
         "properties": {
           "password": {
@@ -4640,19 +4720,14 @@
             "type": "string",
             "maxLength": 320,
             "title": "Email"
-          },
-          "password": {
-            "type": "string",
-            "maxLength": 1024,
-            "title": "Password"
           }
         },
         "type": "object",
         "required": [
-          "email",
-          "password"
+          "email"
         ],
-        "title": "SignupIn"
+        "title": "SignupIn",
+        "description": "9C Q6: only the email. The password is chosen on the verify-email page, by whoever\ncan read that inbox (a stranger can no longer pre-set it)."
       },
       "SourceDocOut": {
         "properties": {
@@ -5059,21 +5134,6 @@
           "escalated"
         ],
         "title": "ThumbsDownOut"
-      },
-      "TokenIn": {
-        "properties": {
-          "token": {
-            "type": "string",
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Token"
-          }
-        },
-        "type": "object",
-        "required": [
-          "token"
-        ],
-        "title": "TokenIn"
       },
       "TriedSource": {
         "properties": {
@@ -5632,6 +5692,28 @@
         },
         "type": "object",
         "title": "VerifiedOut"
+      },
+      "VerifyEmailIn": {
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Token"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 1024,
+            "title": "Password",
+            "description": "The new account's password (SPEC A15)."
+          }
+        },
+        "type": "object",
+        "required": [
+          "token",
+          "password"
+        ],
+        "title": "VerifyEmailIn"
       },
       "WorkspaceOut": {
         "properties": {

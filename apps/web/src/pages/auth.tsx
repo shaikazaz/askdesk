@@ -2,7 +2,7 @@
 // The email links are /verify-email#token=... and /reset-password#token=...: the token is
 // in the fragment, which browsers never send to a server or put in a Referer header. The
 // page reads it once, removes it from the address bar, and never logs it.
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, type ReactNode, useRef, useState, useEffect } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { ApiError, type Me, api, errorMessage, unwrap } from '../api/client'
@@ -214,6 +214,9 @@ export function LoginPage() {
           onChange={(e) => setPassword(e.target.value)}
         />
         {login.isError && <Alert>{errorMessage(login.error)}</Alert>}
+        {login.error instanceof ApiError && login.error.code === 'email_not_verified' && (
+          <ResendLink slug={slug} email={email} />
+        )}
         <Button type="submit" className="w-full" busy={login.isPending}>
           Log in
         </Button>
@@ -230,24 +233,57 @@ export function LoginPage() {
   )
 }
 
+// 9C Q6 / ST12: sign-up takes only the email; the password is chosen on the verify page
+// (whoever can read the inbox). The email domain is shown up front; "Resend" sends a new link.
+function usePublicWorkspace(slug: string) {
+  return useQuery({
+    queryKey: ['public-workspace', slug],
+    queryFn: () => unwrap(api.GET('/w/{slug}/public', { params: { path: { slug } } })),
+    staleTime: 5 * 60_000,
+    retry: false,
+    meta: { public: true },
+  })
+}
+
+function ResendLink({ slug, email }: { slug: string; email: string }) {
+  const resend = useMutation({
+    mutationFn: () => unwrap(api.POST('/w/{slug}/auth/signup', { params: { path: { slug } }, body: { email } })),
+  })
+  if (resend.isSuccess) return <Alert kind="success">A new link is on its way (one email every 10 minutes at most).</Alert>
+  return (
+    <div className="flex flex-col gap-2">
+      {resend.isError && <Alert>{errorMessage(resend.error)}</Alert>}
+      <Button type="button" variant="secondary" className="w-full" busy={resend.isPending} disabled={!email} onClick={() => resend.mutate()}>
+        Resend the link
+      </Button>
+    </div>
+  )
+}
+
 export function SignupPage() {
   const { slug = '' } = useParams()
   const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
+  const workspace = usePublicWorkspace(slug)
+  const domain = workspace.data?.email_domain
   const signup = useMutation({
-    mutationFn: () => unwrap(api.POST('/w/{slug}/auth/signup', { params: { path: { slug } }, body: { email, password } })),
+    mutationFn: () => unwrap(api.POST('/w/{slug}/auth/signup', { params: { path: { slug } }, body: { email } })),
     onSuccess: () => rememberWorkspace(slug),
   })
   if (signup.isSuccess) {
     return (
       <AuthCard title="Check your email">
         <Alert kind="success">{signup.data.message}</Alert>
-        <p className="mt-3 text-sm text-slate-600">Open the link in the email to confirm your account, then log in.</p>
+        <p className="mt-3 text-sm text-slate-600">
+          Open the link in the email to choose your password. Not there? Check Spam; the link is valid for 24 hours.
+        </p>
+        <div className="mt-3">
+          <ResendLink slug={slug} email={email} />
+        </div>
       </AuthCard>
     )
   }
   return (
-    <AuthCard title={`Create an account in ${slug}`}>
+    <AuthCard title={`Create an account in ${workspace.data?.name ?? slug}`}>
       <form
         className="flex flex-col gap-3"
         onSubmit={(e) => {
@@ -261,21 +297,12 @@ export function SignupPage() {
           autoComplete="email"
           required
           value={email}
+          hint={domain ? `Use your @${domain} email. You choose your password from the link we send.` : 'You choose your password from the link we send.'}
           onChange={(e) => setEmail(e.target.value)}
-        />
-        <TextField
-          label="Password"
-          type="password"
-          autoComplete="new-password"
-          required
-          minLength={PASSWORD_MIN}
-          hint={PASSWORD_HINT}
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
         />
         {signup.isError && <Alert>{errorMessage(signup.error)}</Alert>}
         <Button type="submit" className="w-full" busy={signup.isPending}>
-          Create account
+          Send the link
         </Button>
       </form>
       <Link className="mt-4 inline-flex min-h-11 items-center text-sm text-blue-800 underline" to={`/w/${slug}/login`}>
@@ -336,36 +363,73 @@ function useFragmentToken(): string | null {
 }
 
 export function VerifyEmailPage() {
+  // 9C Q6: the password is chosen here, and the account is activated in the same step.
   const token = useFragmentToken()
+  const [password, setPassword] = useState('')
+  const [again, setAgain] = useState('')
+  const [problem, setProblem] = useState('')
   const verify = useMutation({
-    mutationFn: (t: string) => unwrap(api.POST('/auth/verify-email', { body: { token: t } })),
+    mutationFn: () => unwrap(api.POST('/auth/verify-email', { body: { token: token ?? '', password } })),
   })
-  const sent = useRef(false)
-  useEffect(() => {
-    // Once only (React dev mode runs effects twice; the token works only once).
-    if (token && !sent.current) {
-      sent.current = true
-      verify.mutate(token)
-    }
-  }, [token, verify])
 
-  return (
-    <AuthCard title="Confirm your email">
-      {!token && <Alert>This link is not complete. Open the link from the email again.</Alert>}
-      {verify.isPending && (
-        <p className="flex items-center gap-2 text-slate-600">
-          <Spinner /> Checking your link…
-        </p>
-      )}
-      {verify.isError && <Alert>{errorMessage(verify.error)}</Alert>}
-      {verify.isSuccess && (
+  if (!token) {
+    return (
+      <AuthCard title="Confirm your email">
+        <Alert>This link is not complete. Open the link from the email again.</Alert>
+      </AuthCard>
+    )
+  }
+  if (verify.isSuccess) {
+    return (
+      <AuthCard title="Confirm your email">
         <div className="flex flex-col gap-3">
-          <Alert kind="success">Your email is confirmed. You can log in now.</Alert>
+          <Alert kind="success">Your email is confirmed and your password is set. You can log in now.</Alert>
           <Link className="inline-flex min-h-11 items-center justify-center rounded-lg bg-blue-800 px-4 font-medium text-white" to={loginLink()}>
             Log in
           </Link>
         </div>
-      )}
+      </AuthCard>
+    )
+  }
+  return (
+    <AuthCard title="Choose your password">
+      <form
+        className="flex flex-col gap-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (password !== again) {
+            setProblem('The two passwords are different.')
+            return
+          }
+          setProblem('')
+          verify.mutate()
+        }}
+      >
+        <p className="text-slate-700">Last step: choose a password to finish creating your account.</p>
+        <TextField
+          label="Password"
+          type="password"
+          autoComplete="new-password"
+          required
+          minLength={PASSWORD_MIN}
+          hint={PASSWORD_HINT}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        <TextField
+          label="Password again"
+          type="password"
+          autoComplete="new-password"
+          required
+          value={again}
+          onChange={(e) => setAgain(e.target.value)}
+        />
+        {problem && <Alert>{problem}</Alert>}
+        {verify.isError && <Alert>{errorMessage(verify.error)}</Alert>}
+        <Button type="submit" className="w-full" busy={verify.isPending}>
+          Create account
+        </Button>
+      </form>
     </AuthCard>
   )
 }

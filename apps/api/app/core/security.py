@@ -1,13 +1,17 @@
 """Passwords (Argon2id), random tokens (stored only as SHA-256 hashes) and access JWTs."""
 
+import asyncio
 import datetime as dt
 import hashlib
 import re
 import secrets
+import threading
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 import jwt
 from argon2 import PasswordHasher
@@ -109,6 +113,25 @@ def verify_password(password_hash: str | None, password: str) -> bool:
         return False
 
 
+# Argon2id uses 64 MiB and ~50 ms of CPU per call. Run it in a worker thread so the event
+# loop keeps serving other requests, and at most 2 at a time so a login burst can't take
+# all the RAM (9C Q5). A threading semaphore works with any event loop.
+_ARGON2_SLOTS = threading.BoundedSemaphore(2)
+
+
+def _with_slot[T](fn: Callable[..., T], *args: Any) -> T:
+    with _ARGON2_SLOTS:
+        return fn(*args)
+
+
+async def hash_password_async(password: str) -> str:
+    return await asyncio.to_thread(_with_slot, hash_password, password)
+
+
+async def verify_password_async(password_hash: str | None, password: str) -> bool:
+    return await asyncio.to_thread(_with_slot, verify_password, password_hash, password)
+
+
 def needs_rehash(password_hash: str) -> bool:
     return _hasher.check_needs_rehash(password_hash)
 
@@ -191,6 +214,13 @@ class PendingClaims:
     workspace_id: uuid.UUID
     session_version: int
     jti: str
+    issued_at: float = 0.0  # seconds since the epoch
+
+
+def pending_void_key(user_id: uuid.UUID) -> str:
+    """Redis key: 2FA-pending tokens issued before this time (epoch seconds) are refused.
+    Set when the password changes (9C Q9)."""
+    return f"2fa:void-before:{user_id}"
 
 
 def create_pending_token(
@@ -230,6 +260,7 @@ def decode_pending_token(settings: Settings, token: str) -> PendingClaims | None
             workspace_id=uuid.UUID(payload["ws"]),
             session_version=int(payload["sv"]),
             jti=str(payload["jti"]),
+            issued_at=float(payload["iat"]),
         )
     except (jwt.InvalidTokenError, ValueError, TypeError):
         return None

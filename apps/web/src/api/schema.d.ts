@@ -24,6 +24,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/w/{slug}/public": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Public Workspace
+         * @description Name and sign-up email domain of a workspace (no login).
+         */
+        get: operations["public_workspace_w__slug__public_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/w/{slug}/auth/signup": {
         parameters: {
             query?: never;
@@ -35,8 +55,9 @@ export interface paths {
         put?: never;
         /**
          * Signup
-         * @description Create an inactive account and email a verification link. Always 202 for a valid
-         *     request, whether or not the email already has an account.
+         * @description Create an inactive account (no password yet) and email a verification link; the
+         *     password is set on the verify page (9C Q6). Sending again = "Resend the link". Always
+         *     202 for a valid request, whether or not the email already has an account.
          */
         post: operations["signup_w__slug__auth_signup_post"];
         delete?: never;
@@ -56,7 +77,8 @@ export interface paths {
         put?: never;
         /**
          * Verify Email
-         * @description Activate the account behind a verification link (single use, 24 hours).
+         * @description Choose the password and activate the account behind a verification link (single
+         *     use, 24 hours; 9C Q6). A refused password leaves the link usable.
          */
         post: operations["verify_email_auth_verify_email_post"];
         delete?: never;
@@ -1744,6 +1766,21 @@ export interface components {
             /** Escalation Id */
             escalation_id?: string | null;
         };
+        /**
+         * PublicWorkspaceOut
+         * @description What the sign-up page may show before login (ST12): the sign-up error already names
+         *     the email domain, so nothing here is secret.
+         */
+        PublicWorkspaceOut: {
+            /** Slug */
+            slug: string;
+            /** Name */
+            name: string;
+            /** Email Domain */
+            email_domain: string | null;
+            /** Signup Open */
+            signup_open: boolean;
+        };
         /** ReauthIn */
         ReauthIn: {
             /** Password */
@@ -1889,12 +1926,14 @@ export interface components {
              */
             qr_svg: string;
         };
-        /** SignupIn */
+        /**
+         * SignupIn
+         * @description 9C Q6: only the email. The password is chosen on the verify-email page, by whoever
+         *     can read that inbox (a stranger can no longer pre-set it).
+         */
         SignupIn: {
             /** Email */
             email: string;
-            /** Password */
-            password: string;
         };
         /** SourceDocOut */
         SourceDocOut: {
@@ -2025,11 +2064,6 @@ export interface components {
             created_at: string;
             /** Escalated */
             escalated: boolean;
-        };
-        /** TokenIn */
-        TokenIn: {
-            /** Token */
-            token: string;
         };
         /** TriedSource */
         TriedSource: {
@@ -2237,6 +2271,16 @@ export interface components {
              */
             status: "verified";
         };
+        /** VerifyEmailIn */
+        VerifyEmailIn: {
+            /** Token */
+            token: string;
+            /**
+             * Password
+             * @description The new account's password (SPEC A15).
+             */
+            password: string;
+        };
         /** WorkspaceOut */
         WorkspaceOut: {
             /** Slug */
@@ -2298,6 +2342,37 @@ export interface operations {
             };
         };
     };
+    public_workspace_w__slug__public_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                slug: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicWorkspaceOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     signup_w__slug__auth_signup_post: {
         parameters: {
             query?: never;
@@ -2342,7 +2417,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["TokenIn"];
+                "application/json": components["schemas"]["VerifyEmailIn"];
             };
         };
         responses: {

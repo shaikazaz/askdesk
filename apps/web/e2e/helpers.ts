@@ -177,17 +177,20 @@ export async function emailText(address: string, word: string): Promise<string> 
   return text
 }
 
-// A new student account (sign up + confirm through Mailpit), not logged in yet.
+// A new student account, not logged in yet. 9C Q6: sign-up asks only the email; the
+// password is chosen on the page the Mailpit link opens.
 export async function signUpStudent(page: Page): Promise<string> {
   const email = `student-${uniqueWord()}@e2e.test`
   await page.goto('/w/e2e/signup')
   await page.getByLabel('College email').fill(email)
-  await page.getByLabel('Password').fill(PASSWORD)
-  await page.getByRole('button', { name: 'Create account' }).click()
+  await page.getByRole('button', { name: 'Send the link' }).click()
   await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible()
   const link = new URL(await verifyLinkFor(email))
   await page.goto(link.pathname + link.hash)
-  await expect(page.getByText('Your email is confirmed. You can log in now.')).toBeVisible()
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD)
+  await page.getByLabel('Password again').fill(PASSWORD)
+  await page.getByRole('button', { name: 'Create account' }).click()
+  await expect(page.getByText('Your email is confirmed and your password is set. You can log in now.')).toBeVisible()
   return email
 }
 

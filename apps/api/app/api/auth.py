@@ -24,13 +24,14 @@ from app.core.security import (
     create_pending_token,
     decode_pending_token,
     email_domain,
-    hash_password,
+    hash_password_async,
     is_valid_email,
     needs_rehash,
     normalize_email,
     password_problem,
+    pending_void_key,
     utcnow,
-    verify_password,
+    verify_password_async,
 )
 from app.ingest.pii import compile_roll_pattern
 from app.models import User, Workspace
@@ -69,8 +70,10 @@ CHECK_EMAIL = "If this email can be used, we have sent a link to it. Check your 
 
 
 class SignupIn(BaseModel):
+    """9C Q6: only the email. The password is chosen on the verify-email page, by whoever
+    can read that inbox (a stranger can no longer pre-set it)."""
+
     email: str = Field(max_length=320)
-    password: str = Field(max_length=1024)
 
 
 class LoginIn(BaseModel):
@@ -80,6 +83,10 @@ class LoginIn(BaseModel):
 
 class TokenIn(BaseModel):
     token: str = Field(min_length=1, max_length=200)
+
+
+class VerifyEmailIn(TokenIn):
+    password: str = Field(max_length=1024, description="The new account's password (SPEC A15).")
 
 
 class ResetRequestIn(BaseModel):
@@ -187,6 +194,28 @@ def _check_password(
         raise AppError(422, "validation_error", problem)
 
 
+class PublicWorkspaceOut(BaseModel):
+    """What the sign-up page may show before login (ST12): the sign-up error already names
+    the email domain, so nothing here is secret."""
+
+    slug: str
+    name: str
+    email_domain: str | None
+    signup_open: bool
+
+
+@router.get("/w/{slug}/public", response_model=PublicWorkspaceOut)
+async def public_workspace(slug: Slug, session: SessionDep) -> PublicWorkspaceOut:
+    """Name and sign-up email domain of a workspace (no login)."""
+    ws = await workspace_by_slug(session, slug)
+    return PublicWorkspaceOut(
+        slug=ws.slug,
+        name=ws.name,
+        email_domain=ws.email_domain,
+        signup_open=bool(ws.email_domain) and not ws.is_demo,
+    )
+
+
 @router.post(
     "/w/{slug}/auth/signup", status_code=status.HTTP_202_ACCEPTED, response_model=AcceptedOut
 )
@@ -199,8 +228,9 @@ async def signup(
     redis: RedisDep,
     mailer: MailerDep,
 ) -> AcceptedOut:
-    """Create an inactive account and email a verification link. Always 202 for a valid
-    request, whether or not the email already has an account."""
+    """Create an inactive account (no password yet) and email a verification link; the
+    password is set on the verify page (9C Q6). Sending again = "Resend the link". Always
+    202 for a valid request, whether or not the email already has an account."""
     await ratelimit.hit(
         redis, "signup", ratelimit.client_ip(request), settings.SIGNUP_LIMIT_PER_MINUTE, 60
     )
@@ -214,13 +244,10 @@ async def signup(
         raise AppError(
             422, "validation_error", f"Use your @{ws.email_domain} email address to sign up."
         )
-    _check_password(body.password, email=email, workspace_slug=ws.slug)
-    password_hash = hash_password(body.password)  # always hashed: same timing for every path
-
     user = await user_by_email(session, ws, email, for_update=True)
     lifetime = dt.timedelta(hours=settings.VERIFY_TOKEN_HOURS)
     if user is None:
-        user = User(workspace_id=ws.id, email=email, password_hash=password_hash, role="member")
+        user = User(workspace_id=ws.id, email=email, password_hash=None, role="member")
         session.add(user)
         try:
             await session.flush()
@@ -230,21 +257,32 @@ async def signup(
         token = await issue_email_token(session, user, VERIFY_EMAIL, lifetime)
         message = mail.verify_email_message(settings, email, ws.name, token)
     elif not user.is_active and not user.is_guest and user.email_verified_at is None:
-        # Not verified yet: the newest sign-up wins and older links stop working.
-        user.password_hash = password_hash
+        # Not verified yet: a new link (older links stop working). The password is NOT
+        # touched: only the person who opens the link chooses it (9C Q6).
         token = await issue_email_token(session, user, VERIFY_EMAIL, lifetime)
         message = mail.verify_email_message(settings, email, ws.name, token)
     else:
         message = mail.already_registered_message(settings, email, ws.name)
     await session.commit()
-    await mailer.send(message)
+    if await ratelimit.may_send_email(redis, settings, str(ws.id), email):  # 9C Q4
+        await mailer.send(message)
     return AcceptedOut(message=CHECK_EMAIL)
 
 
 @router.post("/auth/verify-email", response_model=VerifiedOut)
-async def verify_email(body: TokenIn, session: SessionDep) -> VerifiedOut:
-    """Activate the account behind a verification link (single use, 24 hours)."""
+async def verify_email(body: VerifyEmailIn, session: SessionDep) -> VerifiedOut:
+    """Choose the password and activate the account behind a verification link (single
+    use, 24 hours; 9C Q6). A refused password leaves the link usable."""
+    _check_password(body.password)  # length and the common list, before the token is read
     user = await consume_email_token(session, body.token, VERIFY_EMAIL)
+    ws = await session.get(Workspace, user.workspace_id)
+    problem = password_problem(
+        body.password, email=user.email, workspace_slug=ws.slug if ws else None
+    )
+    if problem:
+        await session.rollback()  # the link is not used up: try again with a better password
+        raise AppError(422, "validation_error", problem)
+    user.password_hash = await hash_password_async(body.password)
     user.is_active = True
     user.email_verified_at = user.email_verified_at or utcnow()
     await session.commit()
@@ -267,24 +305,25 @@ async def login(
     session): the code goes to POST /auth/2fa/verify (SPEC A10)."""
     email = normalize_email(body.email)
     ip = ratelimit.client_ip(request)
+    # 9C Q5: per IP whatever the email (changing the email no longer skips the limit) ...
+    await ratelimit.hit(redis, "login-ip", ip, settings.LOGIN_IP_LIMIT_PER_MINUTE, 60)
+    # ... and per IP + email, as before.
     await ratelimit.hit(redis, "login", f"{ip}|{slug}|{email}", settings.LOGIN_LIMIT_PER_MINUTE, 60)
     ws = await workspace_by_slug(session, slug)
     ws_key = str(ws.id)
-    await ratelimit.ensure_not_locked(redis, ws_key, email)
+    await ratelimit.ensure_not_locked(redis, ws_key, email, ip)
 
     user = await user_by_email(session, ws, email)
-    ok = verify_password(user.password_hash if user else None, body.password)
+    ok = await verify_password_async(user.password_hash if user else None, body.password)
     if not ok or user is None or user.is_guest:
-        await ratelimit.record_login_failure(
-            redis, ws_key, email, settings.LOCKOUT_FAILURES, settings.LOCKOUT_MINUTES * 60
-        )
+        await ratelimit.login_failed(redis, settings, ws_key, email, ip)
         raise AppError(401, "invalid_credentials", BAD_LOGIN)
     if not user.is_active:
         # Only shown with the right password, so it reveals nothing to a stranger.
         raise AppError(403, "email_not_verified", NOT_VERIFIED)
 
     if user.password_hash and needs_rehash(user.password_hash):
-        user.password_hash = hash_password(body.password)
+        user.password_hash = await hash_password_async(body.password)
     if twofactor.is_enabled(user):
         # The failure count is NOT cleared yet: wrong codes count toward the same lockout,
         # so a known password does not open unlimited code guessing.
@@ -307,11 +346,12 @@ async def login(
             path=_pending_path(settings),
         )
         return TwoFactorRequiredOut()
-    await ratelimit.clear_login_failures(redis, ws_key, email)
+    await ratelimit.clear_login_failures(redis, ws_key, email, ip)
     return await finish_login(request, response, session, settings, mailer, user, ws)
 
 
 PENDING_COOKIE = "twofa_pending"
+
 BAD_CODE = "The code is not correct. Try again, or use a backup code."
 PENDING_EXPIRED = "Your sign-in took too long. Please log in again."
 
@@ -347,17 +387,16 @@ async def verify_two_factor(
         or user.session_version != claims.session_version
         or not twofactor.is_enabled(user)
         or await redis.exists(f"2fa:used:{claims.jti}")
+        or claims.issued_at < float(await redis.get(pending_void_key(user.id)) or 0)
     ):
         raise AppError(401, "two_factor_expired", PENDING_EXPIRED)
     ws_key, email = str(ws.id), user.email
-    await ratelimit.ensure_not_locked(redis, ws_key, email)
+    await ratelimit.ensure_not_locked(redis, ws_key, email, ip)
     user = await twofactor.lock_user(session, user)
     method = await twofactor.check_second_factor(session, settings, user, body.code)
     if method is None:
         await session.rollback()  # expires `user`: use the email read above
-        await ratelimit.record_login_failure(
-            redis, ws_key, email, settings.LOCKOUT_FAILURES, settings.LOCKOUT_MINUTES * 60
-        )
+        await ratelimit.login_failed(redis, settings, ws_key, email, ip)
         raise AppError(401, "invalid_code", BAD_CODE)
     # The pending token works once: a second verify with it is refused.
     await redis.set(f"2fa:used:{claims.jti}", "1", ex=settings.TWOFA_PENDING_MINUTES * 60 + 60)
@@ -371,7 +410,7 @@ async def verify_two_factor(
             target_id=user.id,
             details={"left": await twofactor.backup_codes_left(session, user.id)},
         )
-    await ratelimit.clear_login_failures(redis, ws_key, user.email)
+    await ratelimit.clear_login_failures(redis, ws_key, user.email, ip)
     response.delete_cookie(
         PENDING_COOKIE,
         path=_pending_path(settings),
@@ -479,15 +518,20 @@ async def request_password_reset(
     user = await user_by_email(session, ws, email) if is_valid_email(email) else None
     if user is not None and user.is_active and not user.is_guest:
         lifetime = dt.timedelta(minutes=settings.RESET_TOKEN_MINUTES)
-        token = await issue_email_token(session, user, RESET_PASSWORD, lifetime)
-        await session.commit()
-        await mailer.send(mail.reset_password_message(settings, email, token))
+        if await ratelimit.may_send_email(redis, settings, str(ws.id), email):  # 9C Q4
+            token = await issue_email_token(session, user, RESET_PASSWORD, lifetime)
+            await session.commit()
+            await mailer.send(mail.reset_password_message(settings, email, token))
     return AcceptedOut(message=CHECK_EMAIL)
 
 
 @router.post("/auth/password-reset/confirm", status_code=status.HTTP_204_NO_CONTENT)
 async def confirm_password_reset(
-    body: ResetConfirmIn, session: SessionDep, settings: SettingsDep, redis: RedisDep
+    body: ResetConfirmIn,
+    request: Request,
+    session: SessionDep,
+    settings: SettingsDep,
+    redis: RedisDep,
 ) -> Response:
     """Set a new password and log out every session of this account."""
     _check_password(body.password)  # length and the common list, before the token is read
@@ -499,10 +543,13 @@ async def confirm_password_reset(
     if problem:
         await session.rollback()  # the link is not used up: try again with a better password
         raise AppError(422, "validation_error", problem)
-    user.password_hash = hash_password(body.password)
+    user.password_hash = await hash_password_async(body.password)
     await end_all_sessions(session, user)
     await session.commit()
-    await ratelimit.clear_login_failures(redis, str(user.workspace_id), user.email)
+    # The owner's recovery: also lifts the email-wide lock (9C Q8).
+    await ratelimit.clear_login_failures(
+        redis, str(user.workspace_id), user.email, ratelimit.client_ip(request), everywhere=True
+    )
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     clear_session_cookies(response, settings)
     return response

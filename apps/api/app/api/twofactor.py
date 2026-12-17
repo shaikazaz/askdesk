@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from app.api.deps import AccountDep, ReauthDep, RedisDep, SessionDep, SettingsDep
 from app.core import ratelimit
 from app.core.errors import AppError
-from app.core.security import utcnow, verify_password
+from app.core.security import utcnow, verify_password_async
 from app.services import audit, twofactor
 
 router = APIRouter(prefix="/me", tags=["account"])
@@ -181,8 +181,9 @@ async def reauthenticate(
     Errors are 403, not 401 (a 401 would make the web app refresh the session)."""
     user, ws_key, email = current.user, str(current.workspace_id), current.user.email
     await _limit(redis, settings, request, "reauth", user.id)
-    await ratelimit.ensure_not_locked(redis, ws_key, email)
-    ok = verify_password(user.password_hash, body.password)
+    ip = ratelimit.client_ip(request)
+    await ratelimit.ensure_not_locked(redis, ws_key, email, ip)
+    ok = await verify_password_async(user.password_hash, body.password)
     method = None
     if ok and twofactor.is_enabled(user):
         # No code = a failed attempt with the same generic message: never confirm that the
@@ -192,9 +193,7 @@ async def reauthenticate(
         ok = method is not None
     if not ok:
         await session.rollback()  # expires `user`: use the email read above
-        await ratelimit.record_login_failure(
-            redis, ws_key, email, settings.LOCKOUT_FAILURES, settings.LOCKOUT_MINUTES * 60
-        )
+        await ratelimit.login_failed(redis, settings, ws_key, email, ip)
         raise AppError(403, "invalid_credentials", WRONG_REAUTH)
     if current.device is not None:
         current.device.reauth_at = utcnow()
@@ -208,5 +207,5 @@ async def reauthenticate(
         details={"with": method or "password"},
     )
     await session.commit()
-    await ratelimit.clear_login_failures(redis, ws_key, email)
+    await ratelimit.clear_login_failures(redis, ws_key, email, ip)
     return Response(status_code=status.HTTP_204_NO_CONTENT)

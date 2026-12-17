@@ -28,7 +28,9 @@ export function useSessionEndedHandler(): void {
   useEffect(
     () =>
       onSessionEnded(() => {
-        queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== ME_KEY[0] })
+        // Queries marked meta.public (no login needed, e.g. a workspace's sign-up domain)
+        // stay: removing one while it loads would leave its page waiting forever.
+        queryClient.removeQueries({ predicate: (q) => q.queryKey[0] !== ME_KEY[0] && q.meta?.public !== true })
         queryClient.setQueryData(ME_KEY, null)
       }),
     [queryClient],

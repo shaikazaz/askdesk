@@ -297,3 +297,30 @@ async def test_wrong_current_passwords_lead_to_the_lockout(app, db_client, redis
         (await change(db_client, current=f"wrong-password-{i}")).status_code for i in range(11)
     ]
     assert statuses[:10] == [403] * 10 and statuses[10] == 429
+
+
+async def test_change_password_ends_old_reset_links_and_half_done_2fa_logins(
+    db_client, db_session, make_client, settings, ws, outbox
+):
+    # 9C Q9: a reset link mailed before the change, and a 2FA login started with the OLD
+    # password, must not work after it.
+    from tests.auth_helpers import totp_code
+    from tests.test_password_reset import token_from
+
+    staff = await make_active_user(db_session, ws, role="staff", email="sita@college.edu")
+    attacker = make_client()
+    first = await attacker.post(
+        f"/w/{ws.slug}/auth/login", json={"email": staff.email, "password": PASSWORD}
+    )
+    assert first.json()["two_factor_required"] is True  # the old password was known
+    await db_client.post(f"/w/{ws.slug}/auth/password-reset", json={"email": staff.email})
+    old_link = token_from(outbox[-1])
+    staff_client = make_client()
+    await log_in(staff_client, db_session, settings, staff)
+    assert (await change(staff_client)).status_code == 204
+    late = await attacker.post("/auth/2fa/verify", json={"code": totp_code()})
+    assert late.status_code == 401
+    reset = await db_client.post(
+        "/auth/password-reset/confirm", json={"token": old_link, "password": "another-pass-9911"}
+    )
+    assert reset.status_code == 400
