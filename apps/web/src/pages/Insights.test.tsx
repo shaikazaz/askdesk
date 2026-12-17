@@ -57,7 +57,7 @@ describe('insights page', () => {
     expect(screen.getByText('Outdated')).toBeInTheDocument()
     expect(screen.getByText('“the date is old”')).toBeInTheDocument()
     expect(screen.getByText('Escalated')).toBeInTheDocument()
-    expect(screen.getByText(/Notification 51 · page 1/)).toBeInTheDocument()
+    expect(screen.getByText(/Notification 51, page 1/)).toBeInTheDocument()
   })
 
   it('still renders when the first load is slow (a busy CI runner or laptop)', async () => {

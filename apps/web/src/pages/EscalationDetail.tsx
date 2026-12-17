@@ -40,7 +40,7 @@ export function EscalationDetailPage() {
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-4">
       <p className="mb-2">
-        <Link to="/escalations" className="inline-flex min-h-11 items-center text-blue-800 underline">
+        <Link to="/escalations" className="inline-flex min-h-11 items-center text-seal-800 underline">
           ← Escalations
         </Link>
       </p>
@@ -49,7 +49,7 @@ export function EscalationDetailPage() {
       {e && (
         <div className="flex flex-col gap-4">
           <PageHeading>{e.question}</PageHeading>
-          <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+          <div className="flex flex-wrap items-center gap-2 text-sm text-ink-600">
             <Badge tone={ESCALATION_TONE[e.status]}>{ESCALATION_LABEL[e.status]}</Badge>
             <span>
               Asked by {e.asked_by_email ?? 'a student (only the staff member who takes it sees who)'} ·{' '}
@@ -58,21 +58,21 @@ export function EscalationDetailPage() {
             {e.taken_by_email && e.status === 'in_progress' && <span>· taken by {e.taken_by_email}</span>}
           </div>
           {e.note && (
-            <p className="rounded-lg bg-slate-100 p-3 text-slate-800">
+            <p className="rounded-lg bg-ink-100 p-3 text-ink-800">
               <span className="font-medium">Student&apos;s note:</span> {e.note}
             </p>
           )}
 
           <section aria-label="Documents tried">
-            <h2 className="mb-1 font-semibold text-slate-900">Documents search tried</h2>
+            <h2 className="mb-1 font-semibold text-ink-900">Documents search tried</h2>
             {e.sources_tried.length === 0 ? (
-              <p className="text-sm text-slate-600">None (asked directly, not from an answer).</p>
+              <p className="text-sm text-ink-600">None (asked directly, not from an answer).</p>
             ) : (
-              <ul className="text-sm text-slate-700">
+              <ul className="text-sm text-ink-700">
                 {e.sources_tried.map((s) => (
                   <li key={s.chunk_id}>
-                    {s.title} · {formatDate(s.doc_date)}
-                    {placeLabel(s) && ` · ${placeLabel(s)}`}
+                    {s.title}, {formatDate(s.doc_date)}
+                    {placeLabel(s) && `, ${placeLabel(s)}`}
                   </li>
                 ))}
               </ul>
@@ -81,14 +81,14 @@ export function EscalationDetailPage() {
 
           {e.status === 'answered' ? (
             <section aria-label="Answer" className="flex flex-col gap-3">
-              <div className="rounded-lg bg-green-50 p-3">
-                <p className="text-sm font-medium text-green-800">
-                  Answered by {e.answered_by_email ?? 'Deleted user'} · {formatWhen(e.answered_at)}
-                  {e.response_seconds != null && ` · response time ${duration(e.response_seconds)}`}
+              <div className="rounded-lg bg-ok-50 p-3">
+                <p className="text-sm font-medium text-ok-800">
+                  Answered by {e.answered_by_email ?? 'Deleted user'}, {formatWhen(e.answered_at)}
+                  {e.response_seconds != null && `, response time ${duration(e.response_seconds)}`}
                 </p>
-                <p className="whitespace-pre-wrap break-words text-slate-900">{e.answer}</p>
+                <p className="whitespace-pre-wrap break-words text-ink-900">{e.answer}</p>
               </div>
-              <p className="text-sm text-slate-600">
+              <p className="text-sm text-ink-600">
                 {e.email_sent_at
                   ? 'The student was emailed.'
                   : 'Email not confirmed yet (AskDesk tries again every hour); the student also sees the answer in My questions to coordinators.'}

@@ -90,3 +90,36 @@ test('long document names wrap on the documents screens (WE5)', async ({ page },
   await expectAccessible(page, 'documents')
   await shot(page, info, 'documents')
 })
+
+// 9D 9C.4a: small motion with a purpose, and none at all under "reduce motion".
+async function movingElements(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    [...document.querySelectorAll('*')]
+      .filter((el) => {
+        const s = getComputedStyle(el)
+        const longest = (v: string) => Math.max(...v.split(',').map((x) => parseFloat(x) || 0))
+        return (s.animationName !== 'none' && longest(s.animationDuration) > 0.01) || longest(s.transitionDuration) > 0.01
+      })
+      .map((el) => `${el.tagName.toLowerCase()} ${getComputedStyle(el).animationName}`),
+  )
+}
+
+async function openExampleSource(page: Page) {
+  await page.goto('/')
+  await page.getByRole('figure', { name: 'An example answer' }).locator('[data-inline-chip]').first().click()
+  await expect(page.getByRole('dialog', { name: 'Source 1' }).locator('mark')).toBeVisible()
+}
+
+test('dialogs fade in and the supporting sentence is marked briefly', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  await openExampleSource(page)
+  const moving = await movingElements(page)
+  expect(moving).toContain('div rise-in')
+  expect(moving).toContain('mark mark-in')
+})
+
+test('nothing moves when the phone asks for reduced motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await openExampleSource(page)
+  expect(await movingElements(page)).toEqual([])
+})

@@ -39,7 +39,7 @@ export function EscalateDialog({
 
   if (create.isSuccess) {
     return (
-      <Dialog title="Sent to a coordinator" onClose={onClose}>
+      <Dialog title="A coordinator has your question" onClose={onClose}>
         <Alert kind="success">
           A coordinator will answer you. You will get an email, and the reply also shows in{' '}
           <Link to="/my-escalations" className="font-semibold underline">
@@ -59,9 +59,9 @@ export function EscalateDialog({
       <form onSubmit={submit} className="flex flex-col gap-4">
         {fromAnswer ? (
           <div>
-            <p className="text-sm font-medium text-slate-700">Your question</p>
-            <p className="rounded-lg bg-slate-100 px-3 py-2 text-slate-800">{question}</p>
-            <p className="mt-1 text-sm text-slate-500">
+            <p className="text-sm font-medium text-ink-700">Your question</p>
+            <p className="rounded-lg bg-ink-100 px-3 py-2 text-ink-800">{question}</p>
+            <p className="mt-1 text-sm text-ink-500">
               The coordinator also sees which documents were searched.
             </p>
           </div>

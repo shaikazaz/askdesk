@@ -3,10 +3,11 @@
 // preview (the chunks students would search). Buttons only appear when the action is
 // allowed in the current status; the server checks again (409 for a wrong change).
 import { type ReactNode, useState } from 'react'
+import { ArrowLeft } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { type DocumentOut, errorMessage } from '../api/client'
 import { OCR_NOTE, formatDate } from '../chat/SourceViewer'
-import { Alert, Badge, Button, ConfirmDialog, PageHeading, SelectField, Spinner, TextField } from '../components/ui'
+import { Alert, Badge, Button, ConfirmDialog, PageHeading, SelectField, SkeletonRows, Spinner, TextField } from '../components/ui'
 import {
   STATUS_LABEL,
   STATUS_TONE,
@@ -19,14 +20,15 @@ import {
   useVersions,
 } from '../documents/api'
 import { UploadDialog } from '../documents/UploadDialog'
+import { formatDay, formatWhen } from '../trust/api'
 
 type PersonalData = { counts?: Record<string, number>; samples?: { kind: string; page: number | null; masked: string }[] }
 const KIND_LABEL: Record<string, string> = { email: 'Email addresses', phone: 'Phone numbers', roll_number: 'Roll numbers' }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-4">
-      <h2 className="mb-3 text-lg font-semibold text-slate-900">{title}</h2>
+    <section className="rounded-lg border border-ink-200 bg-white p-4">
+      <h2 className="mb-3 text-xl font-semibold text-ink-900">{title}</h2>
       {children}
     </section>
   )
@@ -90,10 +92,10 @@ function PersonalDataReview({ doc }: { doc: DocumentOut }) {
   const counts = Object.entries(data.counts ?? {}).filter(([, n]) => n > 0)
   return (
     <Section title="Personal data check">
-      <p className="mb-2 text-slate-700">
+      <p className="mb-2 text-ink-700">
         This file seems to contain personal data. Check that it is fine to show it to {doc.visibility === 'staff' ? 'staff' : 'everyone'}.
       </p>
-      <ul className="mb-2 list-disc pl-6 text-slate-700">
+      <ul className="mb-2 list-disc pl-6 text-ink-700">
         {counts.map(([kind, n]) => (
           <li key={kind}>
             {KIND_LABEL[kind] ?? kind}: {n}
@@ -101,7 +103,7 @@ function PersonalDataReview({ doc }: { doc: DocumentOut }) {
         ))}
       </ul>
       {!!data.samples?.length && (
-        <ul className="mb-3 flex flex-col gap-1 text-sm text-slate-600">
+        <ul className="mb-3 flex flex-col gap-1 text-sm text-ink-600">
           {data.samples.map((s, i) => (
             <li key={i}>
               <span className="font-mono">{s.masked}</span> {s.page ? `(page ${s.page})` : ''}
@@ -110,7 +112,7 @@ function PersonalDataReview({ doc }: { doc: DocumentOut }) {
         </ul>
       )}
       {doc.personal_data_confirmed_at ? (
-        <Alert kind="success">Confirmed on {new Date(doc.personal_data_confirmed_at).toLocaleString()}.</Alert>
+        <Alert kind="success">Confirmed on {formatWhen(doc.personal_data_confirmed_at)}.</Alert>
       ) : doc.status === 'draft' ? (
         <>
           {confirm.isError && <Alert>{errorMessage(confirm.error)}</Alert>}
@@ -131,10 +133,10 @@ function DraftPreview({ doc }: { doc: DocumentOut }) {
   if (!show) return null
   return (
     <Section title={doc.status === 'draft' ? 'Draft preview' : 'Text students can search'}>
-      <p className="mb-3 text-sm text-slate-600">
+      <p className="mb-3 text-sm text-ink-600">
         These are the pieces of text that answers are built from. Check that the important parts were read correctly.
       </p>
-      {chunks.isPending && <Spinner label="Loading text" />}
+      {chunks.isPending && <SkeletonRows label="Loading text" />}
       {chunks.isError && <Alert>{errorMessage(chunks.error)}</Alert>}
       {chunks.data?.length === CHUNK_PREVIEW_LIMIT && (
         // 9D DO12: the preview stops at 200 pieces; the document itself has every piece
@@ -143,16 +145,16 @@ function DraftPreview({ doc }: { doc: DocumentOut }) {
       <ol className="flex flex-col gap-2">
         {chunks.data?.map((c) => (
           <li key={c.chunk_index}>
-            <details className="rounded-lg border border-slate-200">
+            <details className="rounded-lg border border-ink-200">
               <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-2 px-3 py-2 text-sm">
-                <span className="font-medium text-slate-800">
+                <span className="font-medium text-ink-800">
                   {c.page ? `Page ${c.page}` : `Part ${c.chunk_index + 1}`}
-                  {c.section ? ` · ${c.section}` : ''}
+                  {c.section ? `, ${c.section}` : ''}
                 </span>
                 {c.is_ocr && <Badge tone="amber">{OCR_NOTE}</Badge>}
-                <span className="break-anywhere w-full truncate text-slate-600">{c.content.slice(0, 120)}</span>
+                <span className="break-anywhere w-full truncate text-ink-600">{c.content.slice(0, 120)}</span>
               </summary>
-              <p className="whitespace-pre-wrap border-t border-slate-200 p-3 text-sm text-slate-800">{c.content}</p>
+              <p className="whitespace-pre-wrap border-t border-ink-200 p-3 text-sm text-ink-800">{c.content}</p>
             </details>
           </li>
         ))}
@@ -170,10 +172,10 @@ function Versions({ doc }: { doc: DocumentOut }) {
       <ul className="flex flex-col gap-1">
         {[...others].sort((a, b) => b.version - a.version).map((v) => (
           <li key={v.id}>
-            <Link to={`/documents/${v.id}`} className="flex min-h-11 items-center gap-2 rounded-lg px-2 hover:bg-slate-100">
+            <Link to={`/documents/${v.id}`} className="flex min-h-11 items-center gap-2 rounded-lg px-2 hover:bg-ink-100">
               <span className="font-medium">Version {v.version}</span>
               <Badge tone={STATUS_TONE[v.status]}>{STATUS_LABEL[v.status]}</Badge>
-              <span className="text-sm text-slate-500">{formatDate(v.doc_date)}</span>
+              <span className="text-sm text-ink-500">{formatDate(v.doc_date)}</span>
             </Link>
           </li>
         ))}
@@ -196,7 +198,7 @@ export function DocumentDetailPage() {
 
   if (query.isPending) {
     return (
-      <p className="flex items-center gap-2 p-4 text-slate-500">
+      <p className="flex items-center gap-2 p-4 text-ink-500">
         <Spinner /> Loading…
       </p>
     )
@@ -205,7 +207,7 @@ export function DocumentDetailPage() {
     return (
       <div className="p-4">
         <Alert>{errorMessage(query.error)}</Alert>
-        <Link to="/documents" className="mt-3 inline-flex min-h-11 items-center text-blue-800 underline">
+        <Link to="/documents" className="mt-3 inline-flex min-h-11 items-center text-seal-800 underline">
           All documents
         </Link>
       </div>
@@ -219,8 +221,9 @@ export function DocumentDetailPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-4">
-      <Link to="/documents" className="inline-flex min-h-11 items-center self-start text-blue-800 underline">
-        ← All documents
+      <Link to="/documents" className="inline-flex min-h-11 items-center self-start text-seal-800 underline">
+        <ArrowLeft aria-hidden="true" size={16} strokeWidth={1.75} className="mr-1" />
+        All documents
       </Link>
       <div>
         <PageHeading>{doc.title}</PageHeading>
@@ -229,10 +232,10 @@ export function DocumentDetailPage() {
           <Badge>Version {doc.version}</Badge>
           {doc.visibility === 'staff' && <Badge tone="amber">Staff only</Badge>}
         </div>
-        <p className="break-anywhere mt-2 text-sm text-slate-600">
-          {doc.original_filename} · {formatSize(doc.size_bytes)}
-          {doc.page_count ? ` · ${doc.page_count} pages` : ''}
-          {doc.chunk_count != null ? ` · ${doc.chunk_count} text pieces` : ''} · uploaded {new Date(doc.created_at).toLocaleDateString()}
+        <p className="break-anywhere mt-2 text-sm text-ink-600">
+          {doc.original_filename}, {formatSize(doc.size_bytes)}
+          {doc.page_count ? `, ${doc.page_count} pages` : ''}
+          {doc.chunk_count != null ? `, ${doc.chunk_count} text pieces` : ''}, uploaded {formatDay(doc.created_at)}
         </p>
       </div>
 
@@ -279,7 +282,7 @@ export function DocumentDetailPage() {
           </Button>
         </div>
         {doc.status === 'draft' && blockers.length > 0 && (
-          <ul className="mt-2 text-sm text-amber-900">
+          <ul className="mt-2 text-sm text-warn-900">
             {blockers.map((b) => (
               <li key={b}>{b}</li>
             ))}

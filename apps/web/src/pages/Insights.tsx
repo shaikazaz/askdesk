@@ -57,10 +57,10 @@ export async function downloadCsv(path: 'answers.csv' | 'key.csv', review: Revie
 
 function Stat({ label, value, detail }: { label: string; value: string; detail?: string }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4">
-      <p className="text-sm text-slate-600">{label}</p>
-      <p className="mt-1 font-serif text-3xl font-semibold tabular-nums text-slate-900">{value}</p>
-      {detail && <p className="mt-1 text-xs text-slate-500">{detail}</p>}
+    <div className="rounded-lg border border-ink-200 bg-white p-4">
+      <p className="text-sm text-ink-600">{label}</p>
+      <p className="mt-1 font-serif text-3xl font-semibold tabular-nums text-ink-900">{value}</p>
+      {detail && <p className="mt-1 text-sm text-ink-500">{detail}</p>}
     </div>
   )
 }
@@ -74,7 +74,7 @@ function Numbers({ data }: { data: Insights }) {
       <Stat
         label="Helpful rate"
         value={pct(data.helpful_rate)}
-        detail={`${data.thumbs_up} thumbs up · ${data.thumbs_down} thumbs down`}
+        detail={`${data.thumbs_up} thumbs up, ${data.thumbs_down} thumbs down`}
       />
       <Stat label="Escalation rate" value={pct(data.escalation_rate)} detail={`${data.escalations} escalations`} />
       <Stat
@@ -82,7 +82,7 @@ function Numbers({ data }: { data: Insights }) {
         value={data.median_response_seconds == null ? '–' : duration(data.median_response_seconds)}
         detail={
           `${data.escalations_answered} answered by staff` +
-          (data.median_answer_ms == null ? '' : ` · AskDesk answers in ${(data.median_answer_ms / 1000).toFixed(1)} s`)
+          (data.median_answer_ms == null ? '' : `, AskDesk answers in ${(data.median_answer_ms / 1000).toFixed(1)} s`)
         }
       />
     </section>
@@ -92,17 +92,17 @@ function Numbers({ data }: { data: Insights }) {
 function Gaps({ data }: { data: Insights }) {
   return (
     <section aria-labelledby="gaps" className="flex flex-col gap-2">
-      <h2 id="gaps" className="text-lg font-semibold text-slate-900">
+      <h2 id="gaps" className="text-xl font-semibold text-ink-900">
         Knowledge gaps
       </h2>
-      <p className="text-sm text-slate-600">Questions that ended “not found” or got a thumbs-down, grouped by similar wording.</p>
+      <p className="text-sm text-ink-600">Questions that ended “not found” or got a thumbs-down, grouped by similar wording.</p>
       {data.knowledge_gaps.length === 0 && <Empty>No gaps in this period.</Empty>}
       <ul className="flex flex-col gap-2">
         {data.knowledge_gaps.map((gap) => (
-          <li key={gap.question} className="rounded-xl border border-slate-200 bg-white p-3">
+          <li key={gap.question} className="rounded-lg border border-ink-200 bg-white p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="font-medium text-slate-900">{gap.question}</p>
-              <span className="text-sm tabular-nums text-slate-600">
+              <p className="font-medium text-ink-900">{gap.question}</p>
+              <span className="text-sm tabular-nums text-ink-600">
                 {gap.count} {gap.count === 1 ? 'time' : 'times'}
               </span>
             </div>
@@ -111,7 +111,7 @@ function Gaps({ data }: { data: Insights }) {
               {gap.thumbs_down > 0 && <Badge tone="red">Thumbs down: {gap.thumbs_down}</Badge>}
             </div>
             {gap.examples.length > 1 && (
-              <p className="mt-1 text-sm text-slate-600">Also asked as: {gap.examples.slice(1).join(' · ')}</p>
+              <p className="mt-1 text-sm text-ink-600">Also asked as: {gap.examples.slice(1).join('; ')}</p>
             )}
           </li>
         ))}
@@ -123,31 +123,31 @@ function Gaps({ data }: { data: Insights }) {
 function ThumbsDown({ data }: { data: Insights }) {
   return (
     <section aria-labelledby="down" className="flex flex-col gap-2">
-      <h2 id="down" className="text-lg font-semibold text-slate-900">
+      <h2 id="down" className="text-xl font-semibold text-ink-900">
         Thumbs-down answers
       </h2>
       {data.thumbs_down_list.length === 0 && <Empty>No thumbs-down in this period.</Empty>}
       <ul className="flex flex-col gap-2">
         {data.thumbs_down_list.map((item) => (
-          <li key={item.message_id} className="rounded-xl border border-slate-200 bg-white p-3">
-            <p className="font-medium text-slate-900">{item.question || '(question not found)'}</p>
+          <li key={item.message_id} className="rounded-lg border border-ink-200 bg-white p-3">
+            <p className="font-medium text-ink-900">{item.question || '(question not found)'}</p>
             <div className="mt-1 flex flex-wrap items-center gap-1">
               <Badge tone="red">{reasonLabel(item.reason)}</Badge>
               {item.escalated && <Badge tone="blue">Escalated</Badge>}
-              <span className="text-xs text-slate-500">{formatWhen(item.created_at)}</span>
+              <span className="text-sm text-ink-500">{formatWhen(item.created_at)}</span>
             </div>
-            {item.comment && <p className="mt-1 text-sm text-slate-700">“{item.comment}”</p>}
+            {item.comment && <p className="mt-1 text-sm text-ink-700">“{item.comment}”</p>}
             <details className="mt-2">
-              <summary className="min-h-11 cursor-pointer content-center text-sm font-medium text-blue-800">
+              <summary className="min-h-11 cursor-pointer content-center text-sm font-medium text-seal-800">
                 Show the answer and its sources
               </summary>
-              <p className="mt-1 whitespace-pre-wrap text-sm text-slate-800">{item.answer}</p>
+              <p className="mt-1 whitespace-pre-wrap text-sm text-ink-800">{item.answer}</p>
               {item.sources.length > 0 && (
-                <ul className="mt-1 text-xs text-slate-600">
+                <ul className="mt-1 text-sm text-ink-600">
                   {item.sources.map((s, i) => (
                     <li key={i}>
                       {s.title}
-                      {s.page ? ` · page ${s.page}` : ''}
+                      {s.page ? `, page ${s.page}` : ''}
                     </li>
                   ))}
                 </ul>
@@ -181,10 +181,10 @@ function WeeklyReview({ admin }: { admin: boolean }) {
   }
   return (
     <section aria-labelledby="review" className="flex flex-col gap-2">
-      <h2 id="review" className="text-lg font-semibold text-slate-900">
+      <h2 id="review" className="text-xl font-semibold text-ink-900">
         Weekly review
       </h2>
-      <p className="text-sm text-slate-600">
+      <p className="text-sm text-ink-600">
         20 random answers from the last 7 days as a CSV: grade each one and add a note. Model names are hidden so the review is
         fair{admin ? '; as an admin you can download the key' : ''}. Personal data is masked.
       </p>
@@ -200,10 +200,10 @@ function WeeklyReview({ admin }: { admin: boolean }) {
           {reviews.data.map((review) => (
             <li
               key={review.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ink-200 bg-white p-3"
             >
-              <span className="text-sm text-slate-700">
-                {formatWhen(review.created_at)} · {review.count} answers
+              <span className="text-sm text-ink-700">
+                {formatWhen(review.created_at)}, {review.count} answers
               </span>
               <span className="flex flex-wrap gap-2">
                 <Button variant="secondary" onClick={() => void get('answers.csv', review)}>
@@ -246,7 +246,7 @@ export function InsightsPage() {
       {insights.isError && <Alert>{errorMessage(insights.error)}</Alert>}
       {insights.data && (
         <>
-          <p className="text-sm text-slate-600">Since {formatDate(indiaDay(insights.data.since))}.</p>
+          <p className="text-sm text-ink-600">Since {formatDate(indiaDay(insights.data.since))}.</p>
           <Numbers data={insights.data} />
           <Gaps data={insights.data} />
           <ThumbsDown data={insights.data} />

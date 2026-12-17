@@ -19,7 +19,7 @@ export function KnowledgeGapsPage() {
     <div className="mx-auto w-full max-w-4xl px-4 py-4">
       <PageHeading actions={<Button onClick={() => setAdding(true)}>Record a gap</Button>}>Knowledge gaps</PageHeading>
       <ReviewTabs />
-      <p className="mb-3 text-sm text-slate-600">
+      <p className="mb-3 text-sm text-ink-600">
         Questions students ask that no document answers. Upload or update a document, then write the answer.
       </p>
       {edit.isSuccess && !answering && (

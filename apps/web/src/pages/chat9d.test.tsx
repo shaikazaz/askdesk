@@ -79,7 +79,7 @@ describe('chat answer extras (9D)', () => {
     })
     renderAt('/chat')
     const user = await ask('When do exams start?')
-    await user.click(await screen.findByRole('button', { name: /^Source 1: Exam rules/ }))
+    await user.click(await screen.findByRole('button', { name: /^Source 1 from Exam rules/ }))
     const dialog = await screen.findByRole('dialog', { name: 'Source 1' })
     const mark = await within(dialog).findByText('End-semester exams start on 5 January 2026.', { selector: 'mark' })
     expect(mark.tagName).toBe('MARK')
@@ -101,7 +101,7 @@ describe('chat answer extras (9D)', () => {
     })
     renderAt('/chat')
     const user = await ask('When do exams start?')
-    await user.click(await screen.findByRole('button', { name: /^Source 1: Exam rules/ }))
+    await user.click(await screen.findByRole('button', { name: /^Source 1 from Exam rules/ }))
     const dialog = await screen.findByRole('dialog', { name: 'Source 1' })
     await user.click(await within(dialog).findByRole('button', { name: 'Open page 3' }))
     expect(await within(dialog).findByText('This source is not available.')).toBeInTheDocument()
@@ -177,6 +177,34 @@ describe('chat answer extras (9D)', () => {
     await screen.findByLabelText('Your question')
     await new Promise((r) => setTimeout(r, 50))
     expect(screen.queryByRole('heading', { name: "What's new" })).toBeNull()
+  })
+})
+
+describe('motion (9D 9C.4a)', () => {
+  it('the streamed draft shows the newest chunk on its own (it fades in), with readable markers', async () => {
+    const enc = new TextEncoder()
+    let ctl!: ReadableStreamDefaultController<Uint8Array>
+    const stream = new ReadableStream<Uint8Array>({ start: (c) => void (ctl = c) })
+    const send = (event: string, data: unknown) => ctl.enqueue(enc.encode(sse(event, data)))
+    mockApi({ 'GET /me': json(makeMe()), 'POST /ask': () => new Response(stream, { headers: { 'content-type': 'text/event-stream' } }) })
+    renderAt('/chat')
+    await ask('When do exams start?')
+    send('meta', META)
+    send('token', { text: 'Exams start on 5 January [S1]. ' })
+    send('token', { text: 'Bring a pen.' })
+    const fresh = await screen.findByText('Bring a pen.')
+    expect(fresh.tagName).toBe('SPAN')
+    expect(fresh).toHaveClass('animate-fade-in')
+    expect(fresh.parentElement).toHaveTextContent('Exams start on 5 January [Source 1]. Bring a pen.')
+    expect(screen.getByText(/Checking sources/)).toBeInTheDocument()
+    ctl.close()
+  })
+
+  it('loading lists show skeleton rows, not a spinner', async () => {
+    mockApi({ 'GET /me': json(makeMe({ role: 'staff' })), 'GET /documents': () => new Promise<Response>(() => undefined) })
+    renderAt('/documents')
+    const loading = await screen.findByRole('status', { name: 'Loading documents' })
+    expect(loading.querySelectorAll('[aria-hidden="true"]')).toHaveLength(3)
   })
 })
 

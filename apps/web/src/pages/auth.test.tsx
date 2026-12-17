@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resetHttpStateForTests } from '../api/http'
+import { rememberWorkspace } from '../auth/session'
 import { json, makeMe, mockApi, renderAt } from '../test/render'
 
 afterEach(() => {
@@ -199,17 +200,45 @@ describe('start page and route guards', () => {
     expect(screen.getByRole('button', { name: 'Try the demo' })).toBeInTheDocument()
   })
 
-  it('a bad workspace code is refused; a good one opens its login page', async () => {
+  it('a bad department code is refused; a good one opens its login page', async () => {
     mockApi({})
     renderAt('/')
     const user = userEvent.setup()
-    await user.type(await screen.findByLabelText('Workspace code'), 'Not A Slug!')
+    await user.type(await screen.findByLabelText('Department code'), 'Not A Slug!')
     await user.click(screen.getByRole('button', { name: 'Continue to log in' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('Enter your workspace code')
-    await user.clear(screen.getByLabelText('Workspace code'))
-    await user.type(screen.getByLabelText('Workspace code'), 'CSE')
+    expect(screen.getByRole('alert')).toHaveTextContent('Enter your department code')
+    await user.clear(screen.getByLabelText('Department code'))
+    await user.type(screen.getByLabelText('Department code'), 'CSE')
     await user.click(screen.getByRole('button', { name: 'Continue to log in' }))
     await waitFor(() => expect(window.location.pathname).toBe('/w/cse/login'))
+  })
+
+  it('a returning student opens their department in one tap (9D ST11)', async () => {
+    rememberWorkspace('cse')
+    mockApi({})
+    renderAt('/')
+    const link = await screen.findByRole('link', { name: 'Log in to CSE' })
+    expect(link).toHaveAttribute('href', '/w/cse/login')
+    expect(screen.getByLabelText('Another department code')).toHaveValue('')
+  })
+
+  it('the start page example is the chat answer itself; its source opens the real sentence (9D)', async () => {
+    mockApi({})
+    renderAt('/')
+    const example = await screen.findByRole('figure', { name: 'An example answer' })
+    const user = userEvent.setup()
+    await user.click(within(example).getAllByRole('button', { name: /^Source 1 from Examination Rules 2026 \(Revised\)/ })[0])
+    const dialog = await screen.findByRole('dialog', { name: 'Source 1' })
+    expect(within(dialog).getByText(/more than 10 minutes after the start/, { selector: 'mark' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('a first visit has no department link, only the code field', async () => {
+    mockApi({})
+    renderAt('/')
+    await screen.findByLabelText('Department code')
+    expect(screen.queryByRole('link', { name: /^Log in to / })).toBeNull()
   })
 
   it('"Try the demo" starts a guest session and opens the chat', async () => {

@@ -13,7 +13,7 @@ test('the demo button opens a guest chat that answers with sources', async ({ pa
   await page.getByRole('button', { name: 'What time should I reach the exam hall?' }).click()
   const answer = page.getByRole('article', { name: 'Answer' })
   await expect(answer.getByText('This is a fake answer')).toBeVisible()
-  await answer.getByRole('button', { name: /^Source 1: / }).click()
+  await answer.getByRole('button', { name: /^Source 1 from / }).click()
   await expect(page.getByRole('dialog', { name: 'Source 1' }).locator('blockquote')).toBeVisible()
 })
 

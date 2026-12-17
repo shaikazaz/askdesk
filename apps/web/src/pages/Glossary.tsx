@@ -4,7 +4,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import { type Schemas, api, errorMessage, unwrap } from '../api/client'
-import { Alert, Button, ConfirmDialog, PageHeading, Spinner, TextField } from '../components/ui'
+import { Alert, Button, ConfirmDialog, PageHeading, SkeletonRows, TextField } from '../components/ui'
 
 type Term = Schemas['GlossaryOut']
 const GLOSSARY_KEY = ['glossary'] as const
@@ -90,23 +90,23 @@ export function GlossaryPage() {
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-4">
       <PageHeading>Glossary</PageHeading>
-      <p className="mb-4 text-slate-600">
+      <p className="mb-4 text-ink-600">
         Short forms students use, and what they mean. When a question uses a term, AskDesk also searches with its
-        meaning, for example "OD claim" also finds "on-duty claim".
+        meaning, for example “OD claim” also finds “on-duty claim”.
       </p>
 
-      <section aria-label="Add a term" className="mb-5 rounded-xl border border-slate-200 bg-white p-3">
+      <section aria-label="Add a term" className="mb-5 rounded-lg border border-ink-200 bg-white p-3">
         <TermForm key={formKey} submitLabel="Add" busy={add.isPending} onSubmit={(v) => add.mutate(v)} />
       </section>
 
       {error && <Alert>{errorMessage(error)}</Alert>}
-      {terms.isPending && <Spinner label="Loading the glossary" />}
+      {terms.isPending && <SkeletonRows label="Loading the glossary" />}
       {terms.isError && <Alert>{errorMessage(terms.error)}</Alert>}
-      {terms.data?.length === 0 && <p className="text-slate-600">No terms yet. Add the first one above.</p>}
+      {terms.data?.length === 0 && <p className="text-ink-600">No terms yet. Add the first one above.</p>}
 
       <ul className="flex flex-col gap-2">
         {terms.data?.map((item) => (
-          <li key={item.id} className="rounded-xl border border-slate-200 bg-white p-3">
+          <li key={item.id} className="rounded-lg border border-ink-200 bg-white p-3">
             {editing === item.id ? (
               <TermForm
                 initial={item}
@@ -117,9 +117,9 @@ export function GlossaryPage() {
               />
             ) : (
               <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <p className="min-w-0 break-words text-slate-900">
+                <p className="min-w-0 break-words text-ink-900">
                   <span className="font-semibold">{item.term}</span>
-                  <span className="text-slate-500"> = </span>
+                  <span className="text-ink-500"> = </span>
                   {item.expansion}
                 </p>
                 <div className="flex gap-2">

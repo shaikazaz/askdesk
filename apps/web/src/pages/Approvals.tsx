@@ -16,7 +16,7 @@ function RejectDialog({ item, onClose }: { item: Verified; onClose: () => void }
   return (
     <Dialog title="Reject this answer?" onClose={onClose}>
       <form onSubmit={submit} className="flex flex-col gap-4">
-        <p className="text-slate-700">{item.question}</p>
+        <p className="text-ink-700">{item.question}</p>
         <TextArea label="Reason (optional)" rows={3} max={1000} value={reason} onChange={(e) => setReason(e.target.value)} />
         {reject.isError && <Alert>{errorMessage(reject.error)}</Alert>}
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
@@ -48,7 +48,7 @@ function Waiting({ items }: { items: Verified[] }) {
                 {item.status === 'needs_review' ? 'Re-approve' : 'Approve'}
               </Button>
             ) : (
-              <p className="w-full text-sm text-slate-600">
+              <p className="w-full text-sm text-ink-600">
                 You proposed this, so a different staff member must approve it.
               </p>
             )}
@@ -78,7 +78,7 @@ export function ApprovalsPage() {
       )}
 
       <section aria-labelledby="waiting" className="mb-6 flex flex-col gap-3">
-        <h2 id="waiting" className="text-lg font-semibold text-slate-900">
+        <h2 id="waiting" className="text-xl font-semibold text-ink-900">
           Waiting for approval
         </h2>
         {proposed.isPending && <Loading label="Loading…" />}
@@ -88,10 +88,10 @@ export function ApprovalsPage() {
       </section>
 
       <section aria-labelledby="review" className="flex flex-col gap-3">
-        <h2 id="review" className="text-lg font-semibold text-slate-900">
+        <h2 id="review" className="text-xl font-semibold text-ink-900">
           Needs review (a source document changed)
         </h2>
-        <p className="text-sm text-slate-600">
+        <p className="text-sm text-ink-600">
           These are not shown to students until someone checks them against the new document and re-approves.
         </p>
         {review.isPending && <Loading label="Loading…" />}

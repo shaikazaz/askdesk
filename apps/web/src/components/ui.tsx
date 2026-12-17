@@ -10,22 +10,23 @@ import {
   useRef,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { Check } from 'lucide-react'
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost'
 
 // 9D (DESIGN.md): one accent button, paper-and-ink secondaries, quiet colour changes only.
-const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-blue-800 text-white hover:bg-blue-900 active:bg-blue-950 disabled:bg-blue-300',
+export const VARIANTS: Record<Variant, string> = {
+  primary: 'bg-seal-800 text-white hover:bg-seal-900 active:bg-seal-950 disabled:bg-seal-300',
   secondary:
-    'border border-slate-500 bg-white text-slate-900 hover:bg-slate-100 active:bg-slate-200 disabled:border-slate-300 disabled:text-slate-500',
-  danger: 'bg-red-700 text-white hover:bg-red-800 active:bg-red-800 disabled:bg-red-300',
-  ghost: 'text-blue-800 hover:bg-blue-50 active:bg-blue-100 disabled:text-slate-500',
+    'border border-ink-500 bg-white text-ink-900 hover:bg-ink-100 active:bg-ink-200 disabled:border-ink-300 disabled:text-ink-500',
+  danger: 'bg-danger-700 text-white hover:bg-danger-800 active:bg-danger-800 disabled:bg-danger-300',
+  ghost: 'text-seal-800 hover:bg-seal-50 active:bg-seal-100 disabled:text-ink-500',
 }
 
 export const BUTTON_BASE =
   'inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg px-4 text-base font-medium ' +
-  'transition-colors duration-150 ' +
-  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 disabled:cursor-not-allowed'
+  'transition-[color,background-color,border-color,transform] duration-150 active:scale-[0.98] motion-reduce:active:scale-100 ' +
+  'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-seal-700 disabled:cursor-not-allowed'
 
 export function Button({
   variant = 'primary',
@@ -48,6 +49,17 @@ export function Button({
   )
 }
 
+// 9D: loading lists show the shape of what is coming (static grey rows), not a spinner.
+export function SkeletonRows({ label, rows = 3 }: { label: string; rows?: number }) {
+  return (
+    <div role="status" aria-label={label} className="flex flex-col gap-2">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} aria-hidden="true" className="h-16 rounded-lg border border-ink-200 bg-ink-100" />
+      ))}
+    </div>
+  )
+}
+
 export function Spinner({ label }: { label?: string }) {
   return (
     <span
@@ -58,10 +70,10 @@ export function Spinner({ label }: { label?: string }) {
   )
 }
 
-// The field edge is slate-500 (more than 3:1 on paper), the focus ring the accent.
+// The field edge is ink-500 (more than 3:1 on paper), the focus ring the accent.
 const INPUT =
-  'min-h-11 w-full rounded-lg border border-slate-500 bg-white px-3 text-base text-slate-900 ' +
-  'placeholder:text-slate-500 focus:border-blue-700 focus:outline-2 focus:outline-offset-1 focus:outline-blue-700'
+  'min-h-11 w-full rounded-lg border border-ink-500 bg-white px-3 text-base text-ink-900 ' +
+  'placeholder:text-ink-500 focus:border-seal-700 focus:outline-2 focus:outline-offset-1 focus:outline-seal-700'
 
 export function TextField({
   label,
@@ -72,12 +84,12 @@ export function TextField({
   const hintId = hint ? `${id}-hint` : undefined
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-sm font-medium text-slate-700">
+      <label htmlFor={id} className="text-sm font-medium text-ink-700">
         {label}
       </label>
       <input id={id} aria-describedby={hintId} className={INPUT} {...props} />
       {hint && (
-        <p id={hintId} className="text-sm text-slate-500">
+        <p id={hintId} className="text-sm text-ink-500">
           {hint}
         </p>
       )}
@@ -93,7 +105,7 @@ export function SelectField({
   const id = useId()
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-sm font-medium text-slate-700">
+      <label htmlFor={id} className="text-sm font-medium text-ink-700">
         {label}
       </label>
       <select id={id} className={INPUT} {...props}>
@@ -111,13 +123,17 @@ export function Alert({
   children: ReactNode
 }) {
   const styles = {
-    error: 'border-red-300 bg-red-50 text-red-800',
-    info: 'border-slate-300 bg-white text-slate-800',
-    success: 'border-green-200 bg-green-50 text-green-800',
-    warning: 'border-amber-300 bg-amber-50 text-amber-900',
+    error: 'border-danger-300 bg-danger-50 text-danger-800',
+    info: 'border-ink-300 bg-white text-ink-800',
+    success: 'border-ok-200 bg-ok-50 text-ok-800',
+    warning: 'border-warn-300 bg-warn-50 text-warn-900',
   }[kind]
   return (
-    <div role={kind === 'error' ? 'alert' : 'status'} className={`rounded-lg border p-3 text-sm ${styles}`}>
+    <div
+      role={kind === 'error' ? 'alert' : 'status'}
+      className={`rounded-lg border p-3 text-sm ${styles} ${kind === 'success' ? 'flex animate-fade-in items-start gap-2' : ''}`}
+    >
+      {kind === 'success' && <Check aria-hidden="true" size={16} strokeWidth={1.75} className="mt-0.5 shrink-0" />}
       {children}
     </div>
   )
@@ -133,15 +149,15 @@ export function Badge({
   // 9D: a badge reads like a small rubber stamp on paper (a ruled border, the ink of its
   // meaning), not a coloured pill.
   const styles = {
-    slate: 'border-slate-500 text-slate-700',
-    green: 'border-green-700 text-green-800',
-    amber: 'border-amber-700 text-amber-800',
-    red: 'border-red-700 text-red-800',
-    blue: 'border-blue-700 text-blue-800',
-    purple: 'border-purple-800 text-purple-800',
+    slate: 'border-ink-500 text-ink-700',
+    green: 'border-ok-700 text-ok-800',
+    amber: 'border-warn-700 text-warn-800',
+    red: 'border-danger-700 text-danger-800',
+    blue: 'border-seal-700 text-seal-800',
+    purple: 'border-verified-800 text-verified-800',
   }[tone]
   return (
-    <span className={`inline-flex items-center rounded border px-1.5 py-px text-sm font-medium ${styles}`}>
+    <span className={`inline-flex items-center rounded border px-2 text-sm font-medium ${styles}`}>
       {children}
     </span>
   )
@@ -212,7 +228,7 @@ export function Dialog({
   }, [])
   return createPortal(
     <div
-      className={`fixed inset-0 ${onTop ? 'z-[60]' : 'z-50'} flex items-end justify-center bg-slate-900/50 sm:items-center sm:p-4`}
+      className={`fixed inset-0 ${onTop ? 'z-[60]' : 'z-50'} flex animate-fade-in items-end justify-center bg-ink-900/50 sm:items-center sm:p-4`}
     >
       <button type="button" aria-label="Close" tabIndex={-1} className="absolute inset-0 cursor-default" onClick={onClose} />
       <div
@@ -220,9 +236,9 @@ export function Dialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative max-h-[85dvh] w-full overflow-y-auto rounded-t-xl border border-slate-300 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-lg sm:max-w-lg sm:rounded-xl"
+        className="relative max-h-[85dvh] w-full animate-rise-in overflow-y-auto rounded-t-lg border border-ink-300 bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-lg sm:max-w-lg sm:rounded-lg"
       >
-        <h2 id={titleId} className="break-anywhere mb-3 text-xl text-slate-900">
+        <h2 id={titleId} className="break-anywhere mb-3 text-xl text-ink-900">
           {title}
         </h2>
         {children}
@@ -251,7 +267,7 @@ export function ConfirmDialog({
 }) {
   return (
     <Dialog title={title} onClose={onCancel}>
-      <div className="text-slate-700">{message}</div>
+      <div className="text-ink-700">{message}</div>
       <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <Button variant="secondary" onClick={onCancel}>
           Cancel
@@ -267,7 +283,7 @@ export function ConfirmDialog({
 export function PageHeading({ children, actions }: { children: ReactNode; actions?: ReactNode }) {
   return (
     <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-      <h1 className="break-anywhere text-3xl text-slate-900">{children}</h1>
+      <h1 className="break-anywhere text-3xl text-ink-900">{children}</h1>
       {actions}
     </div>
   )

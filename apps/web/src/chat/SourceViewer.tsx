@@ -13,7 +13,7 @@ export function placeLabel(c: { page: number | null; section: string | null }): 
   const parts = []
   if (c.page) parts.push(`Page ${c.page}`)
   if (c.section) parts.push(c.section)
-  return parts.join(' · ')
+  return parts.join(', ')
 }
 
 // 7.7: a short warning for a citation that a later document changed (or a newer version).
@@ -61,13 +61,13 @@ export function supportingSentence(answer: string, n: number, content: string): 
   return best
 }
 
-function Highlighted({ text, mark }: { text: string; mark: string | null }) {
+export function Highlighted({ text, mark }: { text: string; mark: string | null }) {
   const at = mark ? text.indexOf(mark) : -1
   if (!mark || at < 0) return <>{text}</>
   return (
     <>
       {text.slice(0, at)}
-      <mark className="rounded-sm bg-amber-100 px-0.5 text-slate-900">{mark}</mark>
+      <mark className="animate-mark-in rounded bg-warn-100 px-1 text-ink-900">{mark}</mark>
       {text.slice(at + mark.length)}
     </>
   )
@@ -105,10 +105,10 @@ export function SourceViewer({
       <Dialog title={heading} onClose={onClose}>
         <div className="flex flex-col gap-3">
           <div>
-            <p className="text-base font-semibold text-slate-900">{citation.title}</p>
-            <p className="text-sm text-slate-600">The documents you can see, made on {formatDate(citation.doc_date)}</p>
+            <p className="text-base font-semibold text-ink-900">{citation.title}</p>
+            <p className="text-sm text-ink-600">The documents you can see, made on {formatDate(citation.doc_date)}</p>
           </div>
-          <blockquote className="max-h-[50dvh] overflow-y-auto whitespace-pre-wrap rounded-lg border-l-4 border-blue-700 bg-slate-50 p-3 text-base leading-relaxed text-slate-800">
+          <blockquote className="max-h-[50dvh] overflow-y-auto whitespace-pre-wrap rounded-lg border-l-4 border-seal-700 bg-ink-50 p-3 text-base leading-relaxed text-ink-800">
             {citation.content}
           </blockquote>
           <Button variant="secondary" onClick={onClose} className="self-end">
@@ -137,10 +137,10 @@ export function SourceViewer({
     <Dialog title={heading} onClose={onClose}>
       <div className="flex flex-col gap-3">
         <div>
-          <p className="break-anywhere font-serif text-lg text-slate-900">{data?.title ?? citation.title}</p>
-          <p className="text-sm text-slate-600">
+          <p className="break-anywhere font-serif text-xl text-ink-900">{data?.title ?? citation.title}</p>
+          <p className="text-sm text-ink-600">
             {formatDate(data?.doc_date ?? citation.doc_date)}
-            {place && ` · ${place}`}
+            {place && `, ${place}`}
           </p>
           <div className="mt-1 flex flex-wrap gap-1">
             {(data?.is_ocr ?? citation.is_ocr) && <Badge tone="amber">{OCR_NOTE}</Badge>}
@@ -148,17 +148,17 @@ export function SourceViewer({
           </div>
         </div>
         {source.isPending && (
-          <p className="flex items-center gap-2 text-slate-500">
+          <p className="flex items-center gap-2 text-ink-500">
             <Spinner /> Loading the source text…
           </p>
         )}
         {source.isError && <Alert>{errorMessage(source.error)}</Alert>}
         {data && (
-          <blockquote className="max-h-[50dvh] overflow-y-auto whitespace-pre-wrap rounded-lg border-l-4 border-blue-700 bg-slate-50 p-3 text-base leading-relaxed text-slate-800">
+          <blockquote className="max-h-[50dvh] overflow-y-auto whitespace-pre-wrap rounded-lg border-l-4 border-seal-700 bg-ink-50 p-3 text-base leading-relaxed text-ink-800">
             <Highlighted text={text} mark={mark} />
           </blockquote>
         )}
-        {mark && <p className="text-sm text-slate-600">The highlighted sentence supports the answer.</p>}
+        {mark && <p className="text-sm text-ink-600">The highlighted sentence supports the answer.</p>}
         {page.isError && <Alert>{errorMessage(page.error)}</Alert>}
         {data?.page != null && !wholePage && (
           <Button variant="ghost" className="self-start px-2" busy={page.isFetching} onClick={() => setWholePage(true)}>

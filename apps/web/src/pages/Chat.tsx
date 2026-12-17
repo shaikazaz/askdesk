@@ -7,7 +7,7 @@
 // question it answers; "Not my question" asks again with normal search. SPEC G1: thumbs
 // up / down under every answer; a thumbs-down asks why and offers "Ask a coordinator".
 import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
-import { Copy } from 'lucide-react'
+import { Check, Copy } from 'lucide-react'
 import { Link } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 import { ApiError, api, unwrap } from '../api/client'
@@ -47,6 +47,7 @@ type AssistantMessage = {
   standalone?: string | null // 9C C5: the follow-up as AskDesk understood it
   backup?: boolean // 9C C7: the backup AI answered
   removed?: number // 9D ST2: sentences the source check removed
+  stable?: string // 9D motion: the streamed text before the newest chunk
   answeredAt?: string // 9D ST8
 }
 type Message = UserMessage | AssistantMessage
@@ -74,8 +75,8 @@ function AnswerBadges({ message }: { message: AssistantMessage }) {
 function ClosestDocuments({ suggestions, onOpen }: { suggestions: Suggestion[]; onOpen: (c: Citation) => void }) {
   if (!suggestions.length) return null
   return (
-    <section aria-label="Closest documents" className="flex flex-col gap-1 border-t border-slate-200 pt-2">
-      <p className="text-sm font-medium text-slate-700">Closest documents</p>
+    <section aria-label="Closest documents" className="flex flex-col gap-1 border-t border-ink-200 pt-2">
+      <p className="text-sm font-medium text-ink-700">Closest documents</p>
       <ul className="flex flex-col gap-1">
         {suggestions.map((s, i) => (
           <li key={s.chunk_id}>
@@ -94,10 +95,10 @@ function ClosestDocuments({ suggestions, onOpen }: { suggestions: Suggestion[]; 
                   is_ocr: false,
                 })
               }
-              className="flex min-h-11 w-full items-center rounded-lg px-3 text-left text-base text-blue-800 underline-offset-2 hover:bg-blue-50 hover:underline focus-visible:outline-2 focus-visible:outline-blue-700"
+              className="flex min-h-11 w-full items-center rounded-lg px-3 text-left text-base text-seal-800 underline-offset-2 hover:bg-seal-50 hover:underline focus-visible:outline-2 focus-visible:outline-seal-700"
             >
               {s.title}
-              {s.doc_date && <span className="ml-1 text-sm text-slate-500">· {formatDate(s.doc_date)}</span>}
+              {s.doc_date && <span className="ml-1 text-sm text-ink-500">· {formatDate(s.doc_date)}</span>}
             </button>
           </li>
         ))}
@@ -106,35 +107,35 @@ function ClosestDocuments({ suggestions, onOpen }: { suggestions: Suggestion[]; 
   )
 }
 
-function SourcesList({ citations, onOpen }: { citations: Citation[]; onOpen: (c: Citation) => void }) {
+export function SourcesList({ citations, onOpen }: { citations: Citation[]; onOpen: (c: Citation) => void }) {
   if (!citations.length) return null
   return (
-    <div className="mt-2 border-t border-slate-200 pt-2">
-      <p className="mb-1 text-sm font-medium text-slate-700">Sources</p>
+    <div className="mt-2 border-t border-ink-200 pt-2">
+      <p className="mb-1 text-sm font-medium text-ink-700">Sources</p>
       <ul className="flex flex-col gap-1">
         {citations.map((c) => (
           <li key={c.n}>
             <button
               type="button"
               onClick={() => onOpen(c)}
-              className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-sm hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-700"
+              className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-sm hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-seal-700"
             >
-              <span className="shrink-0 rounded border border-blue-700 px-1.5 text-sm font-medium text-blue-800">
+              <span className="shrink-0 rounded border border-seal-700 px-2 text-sm font-medium text-seal-800">
                 Source {c.n}
               </span>
-              <span className="break-anywhere min-w-0 border-l-2 border-blue-700 pl-2">
-                <span className="block font-serif text-base text-slate-900">{c.title}</span>
-                <span className="block text-sm text-slate-600">
+              <span className="break-anywhere min-w-0 border-l-2 border-seal-700 pl-2">
+                <span className="block font-serif text-base text-ink-900">{c.title}</span>
+                <span className="block text-sm text-ink-600">
                   {formatDate(c.doc_date)}
                   {placeLabel(c) && `, ${placeLabel(c).toLowerCase()}`}
                 </span>
                 {olderYear(c.academic_year) && (
-                  <span className="mt-0.5 inline-block rounded border border-slate-500 px-1 text-sm text-slate-700">
+                  <span className="mt-1 inline-block rounded border border-ink-500 px-1 text-sm text-ink-700">
                     From {c.academic_year}
                   </span>
                 )}
                 {freshnessNote(c) && (
-                  <span className="block text-sm font-medium text-amber-800">{freshnessNote(c)}</span>
+                  <span className="block text-sm font-medium text-warn-800">{freshnessNote(c)}</span>
                 )}
               </span>
             </button>
@@ -148,12 +149,12 @@ function SourcesList({ citations, onOpen }: { citations: Citation[]; onOpen: (c:
 function VerifiedSources({ sources }: { sources: VerifiedSource[] }) {
   if (!sources.length) return null
   return (
-    <div className="border-t border-slate-200 pt-2">
-      <p className="mb-1 text-sm font-medium text-slate-700">Checked against</p>
-      <ul className="text-sm text-slate-700">
+    <div className="border-t border-ink-200 pt-2">
+      <p className="mb-1 text-sm font-medium text-ink-700">Checked against</p>
+      <ul className="text-sm text-ink-700">
         {sources.map((s) => (
           <li key={s.document_id}>
-            {s.title} · {formatDate(s.doc_date)}
+            {s.title}, {formatDate(s.doc_date)}
           </li>
         ))}
       </ul>
@@ -196,19 +197,36 @@ function WhatsNew() {
   })
   if (!latest.data?.length) return null
   return (
-    <section aria-labelledby="whats-new" className="mt-2 flex flex-col gap-2 border-t border-slate-300 pt-3">
-      <h2 id="whats-new" className="text-lg text-slate-900">
+    <section aria-labelledby="whats-new" className="mt-2 flex flex-col gap-2 border-t border-ink-300 pt-3">
+      <h2 id="whats-new" className="text-xl text-ink-900">
         What&apos;s new
       </h2>
       <ul className="flex flex-col gap-1">
         {latest.data.map((d) => (
-          <li key={`${d.title}-${d.doc_date}`} className="break-anywhere flex flex-wrap items-baseline justify-between gap-x-3 border-b border-slate-200 py-1">
-            <span className="font-serif text-base text-slate-900">{d.title}</span>
-            <span className="text-sm text-slate-600">{formatDate(d.doc_date)}</span>
+          <li key={`${d.title}-${d.doc_date}`} className="break-anywhere flex flex-wrap items-baseline justify-between gap-x-3 border-b border-ink-200 py-1">
+            <span className="font-serif text-base text-ink-900">{d.title}</span>
+            <span className="text-sm text-ink-600">{formatDate(d.doc_date)}</span>
           </li>
         ))}
       </ul>
     </section>
+  )
+}
+
+// 9D motion: the streamed draft; only the newest chunk fades in (no typing dots). Markers
+// read "[Source 1]" until the checked answer replaces the draft with real chips.
+const draftText = (t: string) => t.replace(/\[S(\d{1,2})\]/g, '[Source $1]')
+function StreamingDraft({ stable, text }: { stable: string; text: string }) {
+  const all = draftText(text)
+  const head = draftText(stable)
+  const kept = all.startsWith(head) ? head : ''
+  return (
+    <p className="max-w-[68ch] whitespace-pre-wrap font-serif text-base leading-relaxed">
+      {kept}
+      <span key={text.length} className="animate-fade-in">
+        {all.slice(kept.length)}
+      </span>
+    </p>
   )
 }
 
@@ -240,10 +258,14 @@ function AnsweredLine({ message }: { message: AssistantMessage }) {
     }
   }
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600">
+    <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-ink-600">
       <span>Answered {formatDate(day)}</span>
       <Button variant="ghost" className="min-h-11 px-2 text-sm" onClick={() => void copy()}>
-        <Copy aria-hidden="true" size={16} strokeWidth={1.75} />
+        {copied ? (
+          <Check aria-hidden="true" size={16} strokeWidth={1.75} className="animate-fade-in" />
+        ) : (
+          <Copy aria-hidden="true" size={16} strokeWidth={1.75} />
+        )}
         {copied ? 'Copied' : 'Copy answer'}
       </Button>
     </div>
@@ -328,7 +350,7 @@ export function ChatPage() {
             standalone: rewritten ? standalone : null,
           }))
         } else if (event.type === 'token') {
-          update(answerId, (m) => ({ ...m, text: m.text + event.data.text }))
+          update(answerId, (m) => ({ ...m, stable: m.text, text: m.text + event.data.text }))
         } else if (event.type === 'citation') {
           const cite = event.data
           update(answerId, (m) =>
@@ -412,7 +434,7 @@ export function ChatPage() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col">
       <div className="flex items-center justify-between gap-2 px-4 pt-4">
-        <h1 className="text-3xl text-slate-900">Ask</h1>
+        <h1 className="text-3xl text-ink-900">Ask</h1>
         <div className="flex flex-wrap justify-end gap-2">
           {canEscalate && (
             <Button variant="ghost" onClick={() => setEscalating({})}>
@@ -433,10 +455,10 @@ export function ChatPage() {
       <section aria-label="Conversation" className="flex flex-1 flex-col gap-4 px-4 py-4">
         {messages.length === 0 && (
           <div className="flex flex-col gap-3">
-            <p className="text-slate-600">
+            <p className="text-ink-600">
               Ask about rules, dates and notices. Every answer shows the documents it comes from.
             </p>
-            <p className="text-sm font-medium text-slate-700">Try one of these:</p>
+            <p className="text-sm font-medium text-ink-700">Try one of these:</p>
             <ul className="flex flex-col gap-2">
               {examples.map((example) => (
                 <li key={example}>
@@ -444,7 +466,7 @@ export function ChatPage() {
                     type="button"
                     onClick={() => void ask(example)}
                     disabled={busy}
-                    className="min-h-11 w-full rounded-lg border border-slate-300 bg-white px-4 py-2 text-left text-base text-slate-800 transition-colors hover:bg-blue-50 focus-visible:outline-2 focus-visible:outline-blue-700"
+                    className="min-h-11 w-full rounded-lg border border-ink-300 bg-white px-4 py-2 text-left text-base text-ink-800 transition-colors hover:bg-seal-50 focus-visible:outline-2 focus-visible:outline-seal-700"
                   >
                     {example}
                   </button>
@@ -457,7 +479,7 @@ export function ChatPage() {
 
         {messages.map((m) =>
           m.role === 'user' ? (
-            <div key={m.id} className="ml-8 self-end rounded-xl rounded-br-sm bg-slate-900 px-4 py-2 text-slate-50 sm:ml-24">
+            <div key={m.id} className="ml-8 self-end rounded-lg rounded-br bg-ink-900 px-4 py-2 text-ink-50 sm:ml-24">
               <span className="sr-only">You asked: </span>
               <p className="whitespace-pre-wrap break-words">{m.text}</p>
             </div>
@@ -466,35 +488,37 @@ export function ChatPage() {
               key={m.id}
               aria-busy={m.streaming}
               aria-label="Answer"
-              className="break-anywhere mr-2 flex flex-col gap-2 rounded-xl rounded-bl-sm border border-slate-300 bg-white px-4 py-3 sm:mr-16"
+              className="break-anywhere mr-2 flex flex-col gap-2 rounded-lg rounded-bl border border-ink-300 bg-white px-4 py-3 sm:mr-16"
             >
-              {m.standalone && <p className="text-sm text-slate-600">Answering: &ldquo;{m.standalone}&rdquo;</p>}
+              {m.standalone && <p className="text-sm text-ink-600">Answering: &ldquo;{m.standalone}&rdquo;</p>}
               <AnswerBadges message={m} />
               {m.answerType === 'verified' && m.verifiedQuestion && (
-                <p className="text-sm text-green-800">
+                <p className="text-sm text-ok-800">
                   Verified answer to: &ldquo;{m.verifiedQuestion}&rdquo;
-                  {m.verifiedOn && <> · Verified on {formatDate(m.verifiedOn)}</>}
+                  {m.verifiedOn && <>, Verified on {formatDate(m.verifiedOn)}</>}
                 </p>
               )}
               {m.answerType === 'error' ? (
                 <Alert>{m.text}</Alert>
               ) : m.text ? (
                 // 9D ST2: while it streams the text is a grey draft; the checked text replaces it
-                <div className={m.streaming ? 'text-slate-500' : undefined}>
-                  {m.streaming && (
-                    <p className="mb-1 flex items-center gap-2 text-sm text-slate-600">
+                m.streaming ? (
+                  <div className="text-ink-500">
+                    <p className="mb-1 flex items-center gap-2 text-sm text-ink-600">
                       <Spinner /> Checking sources…
                     </p>
-                  )}
+                    <StreamingDraft stable={m.stable ?? ''} text={m.text} />
+                  </div>
+                ) : (
                   <AnswerMarkdown text={m.text} citations={m.citations} onOpen={(c) => openSource(c, m.text)} />
-                </div>
+                )
               ) : (
-                <p className="flex items-center gap-2 text-slate-500">
+                <p className="flex items-center gap-2 text-ink-500">
                   <Spinner /> Searching the documents…
                 </p>
               )}
               {!m.streaming && !!m.removed && (
-                <p className="text-sm text-slate-600">
+                <p className="text-sm text-ink-600">
                   {m.removed === 1 ? '1 sentence removed' : `${m.removed} sentences removed`}: its source didn&apos;t
                   support it.
                 </p>
@@ -505,13 +529,13 @@ export function ChatPage() {
               {!m.streaming && m.answerType === 'verified' && !m.notMine && (
                 <div>
                   <Button variant="secondary" onClick={() => notMine(m)} disabled={busy}>
-                    Not my question
+                    Search the documents instead
                   </Button>
                 </div>
               )}
               {!m.streaming && m.answerType === 'not_found' && canEscalate && m.messageId && (
-                <div className="flex flex-col gap-1 border-t border-slate-200 pt-2">
-                  <p className="text-sm text-slate-600">A coordinator can answer this for you.</p>
+                <div className="flex flex-col gap-1 border-t border-ink-200 pt-2">
+                  <p className="text-sm text-ink-600">A coordinator can answer this for you.</p>
                   <div>
                     <Button
                       variant="secondary"
@@ -540,7 +564,7 @@ export function ChatPage() {
 
       <form
         onSubmit={submit}
-        className="sticky bottom-0 flex flex-col gap-2 border-t border-slate-200 bg-slate-50/95 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur"
+        className="sticky bottom-0 flex flex-col gap-2 border-t border-ink-200 bg-ink-50 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       >
         <label htmlFor="question" className="sr-only">
           Your question
@@ -557,13 +581,13 @@ export function ChatPage() {
             onKeyDown={onKeyDown}
             placeholder="Type your question…"
             aria-describedby="question-help"
-            className="min-h-11 flex-1 resize-none rounded-xl border border-slate-500 bg-white px-3 py-2 text-base focus:border-blue-700 focus:outline-2 focus:outline-blue-700"
+            className="min-h-11 flex-1 resize-none rounded-lg border border-ink-500 bg-white px-3 py-2 text-base focus:border-seal-700 focus:outline-2 focus:outline-seal-700"
           />
           <Button type="submit" busy={busy} disabled={!question.trim() || tooLong}>
             Ask
           </Button>
         </div>
-        <div id="question-help" className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+        <div id="question-help" className="flex flex-wrap items-center justify-between gap-2 text-sm text-ink-500">
           {/* 9D: the note and its link sit side by side, so the 44 px link no longer stretches the note's lines */}
           <span className="flex flex-wrap items-center gap-x-1">
             Don&apos;t type personal information (phone numbers, roll numbers, addresses).
@@ -573,13 +597,13 @@ export function ChatPage() {
           </span>
           <span className="flex gap-3">
             {left && <span>{`${left.left} of ${left.limit} questions left today`}</span>}
-            <span className={`tabular-nums ${tooLong ? 'font-semibold text-red-700' : ''}`}>
+            <span className={`tabular-nums ${tooLong ? 'font-semibold text-danger-700' : ''}`}>
               {question.trim().length}/{MAX_QUESTION}
             </span>
           </span>
         </div>
         {personal && (
-          <div role="alert" className="flex flex-col gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <div role="alert" className="flex flex-col gap-2 rounded-lg border border-warn-300 bg-warn-50 p-3 text-sm text-warn-900">
             <p>
               Your question seems to contain a {personal.join(' and a ')}. AskDesk doesn&apos;t need it to answer, and
               questions are stored. Remove it, or send anyway.
@@ -595,7 +619,7 @@ export function ChatPage() {
           </div>
         )}
         {staff && (
-          <label className="flex min-h-11 items-center gap-2 text-sm text-slate-700">
+          <label className="flex min-h-11 items-center gap-2 text-sm text-ink-700">
             <input
               type="checkbox"
               className="size-5"

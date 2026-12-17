@@ -221,7 +221,7 @@ describe('document detail', () => {
     detailApi(makeDoc())
     renderAt('/documents/doc-1')
     expect(await screen.findByText('Draft preview')).toBeInTheDocument()
-    expect(await screen.findByText('Page 1 · Rules')).toBeInTheDocument()
+    expect(await screen.findByText('Page 1, Rules')).toBeInTheDocument()
     expect(screen.getAllByText('Scanned text, may contain small errors')).toHaveLength(1)
   })
 

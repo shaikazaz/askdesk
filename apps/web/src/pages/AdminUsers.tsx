@@ -4,7 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { type Role, type UserOut, api, errorMessage, unwrap } from '../api/client'
 import { ME_KEY, useMe } from '../auth/session'
-import { Alert, Badge, Button, ConfirmDialog, PageHeading, Spinner } from '../components/ui'
+import { Alert, Badge, Button, ConfirmDialog, PageHeading, SkeletonRows } from '../components/ui'
+import { formatDay } from '../trust/api'
 
 const USERS_KEY = ['admin', 'users'] as const
 export const ROLE_LABEL: Record<Role, string> = { member: 'Member', staff: 'Staff', admin: 'Admin' }
@@ -54,10 +55,10 @@ export function AdminUsersPage() {
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-4">
       <PageHeading>Users</PageHeading>
-      <p className="mb-4 text-slate-600">
+      <p className="mb-4 text-ink-600">
         People sign up with their college email. Give staff the Staff role so they can manage documents.
       </p>
-      {users.isPending && <Spinner label="Loading users" />}
+      {users.isPending && <SkeletonRows label="Loading users" />}
       {users.isError && <Alert>{errorMessage(users.error)}</Alert>}
       {setRole.isError && <Alert>{errorMessage(setRole.error)}</Alert>}
       {resetTwoFactor.isError && <Alert>{errorMessage(resetTwoFactor.error)}</Alert>}
@@ -67,15 +68,15 @@ export function AdminUsersPage() {
 
       <ul className="flex flex-col gap-2">
         {users.data?.map((user) => (
-          <li key={user.id} className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
+          <li key={user.id} className="flex flex-col gap-2 rounded-lg border border-ink-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
-              <p className="break-anywhere font-medium text-slate-900">
-                {user.email} {user.id === me?.id && <span className="text-sm text-slate-500">(you)</span>}
+              <p className="break-anywhere font-medium text-ink-900">
+                {user.email} {user.id === me?.id && <span className="text-sm text-ink-500">(you)</span>}
               </p>
-              <p className="flex flex-wrap items-center gap-2 text-sm text-slate-500">
+              <p className="flex flex-wrap items-center gap-2 text-sm text-ink-500">
                 {!user.is_active && <Badge tone="amber">Email not confirmed</Badge>}
                 {user.two_factor_enabled ? <Badge tone="green">2FA on</Badge> : user.role !== 'member' && <Badge tone="red">No 2FA</Badge>}
-                {user.last_login_at ? `Last login ${new Date(user.last_login_at).toLocaleDateString()}` : 'Never logged in'}
+                {user.last_login_at ? `Last login ${formatDay(user.last_login_at)}` : 'Never logged in'}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -89,12 +90,12 @@ export function AdminUsersPage() {
                 Delete user data
               </Button>
             )}
-            <label className="flex items-center gap-2 text-sm text-slate-700">
+            <label className="flex items-center gap-2 text-sm text-ink-700">
               <span className="sr-only">Role of {user.email}</span>
               <select
                 value={user.role}
                 onChange={(e) => setChange({ user, role: e.target.value as Role })}
-                className="min-h-11 rounded-lg border border-slate-500 bg-white px-3 text-base focus:outline-2 focus:outline-blue-700"
+                className="min-h-11 rounded-lg border border-ink-500 bg-white px-3 text-base focus:outline-2 focus:outline-seal-700"
               >
                 {(Object.keys(ROLE_LABEL) as Role[]).map((role) => (
                   <option key={role} value={role}>

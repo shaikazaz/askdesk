@@ -27,7 +27,7 @@ export const MENU: Item[] = [
 const SETUP_ALLOWED = new Set(['/setup-2fa', '/devices', '/security'])
 
 const LINK =
-  'flex min-h-11 items-center rounded-lg px-3 text-base font-medium focus-visible:outline-2 focus-visible:outline-blue-700'
+  'flex min-h-11 items-center rounded-lg px-3 text-base font-medium focus-visible:outline-2 focus-visible:outline-seal-700'
 
 function Menu({ me, onNavigate }: { me: Me; onNavigate: () => void }) {
   const unread = useUnreadAnswers(me.id, hasAccount(me)) // 9C C9
@@ -38,11 +38,11 @@ function Menu({ me, onNavigate }: { me: Me; onNavigate: () => void }) {
           <li key={item.label}>
             <span
               aria-disabled="true"
-              className={`${LINK} cursor-not-allowed justify-between text-slate-500`}
+              className={`${LINK} cursor-not-allowed justify-between text-ink-500`}
               title="Coming soon"
             >
               {item.label}
-              <span className="text-xs font-normal">Soon</span>
+              <span className="text-sm font-normal">Soon</span>
             </span>
           </li>
         ) : (
@@ -51,12 +51,12 @@ function Menu({ me, onNavigate }: { me: Me; onNavigate: () => void }) {
               to={item.to!}
               onClick={onNavigate}
               className={({ isActive }) =>
-                `${LINK} ${isActive ? 'bg-blue-100 text-blue-900' : 'text-slate-700 hover:bg-slate-100'}`
+                `${LINK} ${isActive ? 'bg-seal-100 text-seal-900' : 'text-ink-700 hover:bg-ink-100'}`
               }
             >
               {item.label}
               {item.to === '/my-escalations' && unread > 0 && (
-                <span className="ml-auto rounded border border-blue-800 px-1.5 text-sm font-medium text-blue-800">
+                <span className="ml-auto rounded border border-seal-800 px-2 text-sm font-medium text-seal-800">
                   {unread}
                   <span className="sr-only"> new {unread === 1 ? 'answer' : 'answers'}</span>
                 </span>
@@ -81,11 +81,11 @@ export function AppShell({ me }: { me: Me }) {
 
   return (
     <div className="min-h-dvh md:flex">
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white pt-[env(safe-area-inset-top)] md:hidden">
+      <header className="sticky top-0 z-30 border-b border-ink-200 bg-white pt-[env(safe-area-inset-top)] md:hidden">
         <div className="flex items-center justify-between gap-2 px-3 py-1">
           <div className="min-w-0">
-            <p className="truncate font-serif text-lg font-semibold text-slate-900">AskDesk</p>
-            <p className="truncate text-sm text-slate-600">{me.workspace.name}</p>
+            <p className="truncate font-serif text-xl font-semibold text-ink-900">AskDesk</p>
+            <p className="truncate text-sm text-ink-600">{me.workspace.name}</p>
           </div>
           <Button
             variant="secondary"
@@ -97,10 +97,10 @@ export function AppShell({ me }: { me: Me }) {
           </Button>
         </div>
         {open && (
-          <nav id="phone-menu" aria-label="Main" className="border-t border-slate-200 px-3 py-2">
+          <nav id="phone-menu" aria-label="Main" className="border-t border-ink-200 px-3 py-2">
             <Menu me={me} onNavigate={() => setOpen(false)} />
-            <div className="mt-2 border-t border-slate-200 pt-2">
-              <p className="truncate px-3 py-1 text-sm text-slate-500">{me.is_guest ? 'Demo guest' : me.email}</p>
+            <div className="mt-2 border-t border-ink-200 pt-2">
+              <p className="truncate px-3 py-1 text-sm text-ink-500">{me.is_guest ? 'Demo guest' : me.email}</p>
               <Button variant="ghost" className="w-full justify-start" busy={logout.isPending} onClick={signOut}>
                 {me.is_guest ? 'Leave the demo' : 'Log out'}
               </Button>
@@ -109,14 +109,14 @@ export function AppShell({ me }: { me: Me }) {
         )}
       </header>
 
-      <aside className="hidden w-64 shrink-0 flex-col border-r border-slate-200 bg-white p-4 md:sticky md:top-0 md:flex md:h-dvh">
-        <p className="font-serif text-2xl font-semibold text-slate-900">AskDesk</p>
-        <p className="mb-4 truncate text-sm text-slate-500">{me.workspace.name}</p>
+      <aside className="hidden w-64 shrink-0 flex-col border-r border-ink-200 bg-white p-4 md:sticky md:top-0 md:flex md:h-dvh">
+        <p className="font-serif text-xl font-semibold text-ink-900">AskDesk</p>
+        <p className="mb-4 truncate text-sm text-ink-500">{me.workspace.name}</p>
         <nav aria-label="Main" className="flex-1">
           <Menu me={me} onNavigate={() => undefined} />
         </nav>
-        <div className="border-t border-slate-200 pt-3">
-          <p className="truncate px-3 pb-1 text-sm text-slate-500">{me.is_guest ? 'Demo guest' : me.email}</p>
+        <div className="border-t border-ink-200 pt-3">
+          <p className="truncate px-3 pb-1 text-sm text-ink-500">{me.is_guest ? 'Demo guest' : me.email}</p>
           <Button variant="ghost" className="w-full justify-start" busy={logout.isPending} onClick={signOut}>
             {me.is_guest ? 'Leave the demo' : 'Log out'}
           </Button>
@@ -125,7 +125,7 @@ export function AppShell({ me }: { me: Me }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         {me.is_guest && me.guest_expires_at && (
-          <p className="bg-amber-50 px-4 py-2 text-sm text-amber-900">
+          <p className="bg-warn-50 px-4 py-2 text-sm text-warn-900">
             Demo session: public sample documents only. It ends at {formatTime(me.guest_expires_at)}.
           </p>
         )}
@@ -144,7 +144,7 @@ export function RequireAuth({ allow }: { allow?: (me: Me) => boolean }) {
   const location = useLocation()
   if (isPending) {
     return (
-      <div className="flex min-h-dvh items-center justify-center text-slate-500">
+      <div className="flex min-h-dvh items-center justify-center text-ink-500">
         <Spinner label="Loading" />
       </div>
     )
@@ -160,7 +160,7 @@ export function RequireAuth({ allow }: { allow?: (me: Me) => boolean }) {
   if (me === undefined) {
     return (
       <div role="alert" className="flex min-h-dvh flex-col items-center justify-center gap-3 p-6 text-center">
-        <p className="text-slate-800">AskDesk can&apos;t be reached right now. Check your connection and try again.</p>
+        <p className="text-ink-800">AskDesk can&apos;t be reached right now. Check your connection and try again.</p>
         <Button busy={isFetching} onClick={() => void refetch()}>
           Retry
         </Button>

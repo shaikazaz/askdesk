@@ -32,8 +32,8 @@ function MatchingSwitch() {
   const flag = flags.data?.find((f) => f.key === 'verified_matching')
   if (!flag) return null
   return (
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3">
-      <p className="text-sm text-slate-700">
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-ink-200 bg-white p-3">
+      <p className="text-sm text-ink-700">
         <span className="font-semibold">Verified answers before search: {flag.enabled ? 'On' : 'Off'}.</span>{' '}
         {flag.description}
       </p>

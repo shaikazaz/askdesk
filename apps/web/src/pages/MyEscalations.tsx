@@ -29,22 +29,22 @@ export function MyEscalationsPage() {
       <ul className="flex flex-col gap-3">
         {list.data?.map((e) => (
           <li key={e.id}>
-            <article aria-label={e.question} className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-4">
+            <article aria-label={e.question} className="flex flex-col gap-2 rounded-lg border border-ink-200 bg-white p-4">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge tone={ESCALATION_TONE[e.status]}>{ESCALATION_LABEL[e.status]}</Badge>
-                <span className="text-sm text-slate-500">Sent {formatWhen(e.created_at)}</span>
+                <span className="text-sm text-ink-500">Sent {formatWhen(e.created_at)}</span>
               </div>
-              <h2 className="font-semibold text-slate-900">{e.question}</h2>
-              {e.note && <p className="text-sm text-slate-600">Your note: {e.note}</p>}
+              <h2 className="font-semibold text-ink-900">{e.question}</h2>
+              {e.note && <p className="text-sm text-ink-600">Your note: {e.note}</p>}
               {e.answer ? (
-                <div className="rounded-lg bg-green-50 p-3">
-                  <p className="text-sm font-medium text-green-800">
-                    Coordinator&apos;s answer · {formatWhen(e.answered_at)}
+                <div className="rounded-lg bg-ok-50 p-3">
+                  <p className="text-sm font-medium text-ok-800">
+                    Coordinator&apos;s answer, {formatWhen(e.answered_at)}
                   </p>
-                  <p className="whitespace-pre-wrap break-words text-slate-900">{e.answer}</p>
+                  <p className="whitespace-pre-wrap break-words text-ink-900">{e.answer}</p>
                 </div>
               ) : (
-                <p className="text-sm text-slate-600">Waiting for a coordinator. You will get an email.</p>
+                <p className="text-sm text-ink-600">Waiting for a coordinator. You will get an email.</p>
               )}
             </article>
           </li>

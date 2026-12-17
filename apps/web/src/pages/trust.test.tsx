@@ -121,7 +121,7 @@ describe('chat: ask a coordinator and Not my question', () => {
     expect(dialog).toHaveTextContent('Is the DBMS exam open book?')
     await user.type(within(dialog).getByLabelText(/Anything else/), 'Exam is next week')
     await user.click(within(dialog).getByRole('button', { name: 'Send to a coordinator' }))
-    expect(await screen.findByRole('dialog', { name: 'Sent to a coordinator' })).toHaveTextContent('My questions to coordinators')
+    expect(await screen.findByRole('dialog', { name: 'A coordinator has your question' })).toHaveTextContent('My questions to coordinators')
     expect(await bodies(api.calls, '/escalations')).toEqual([{ message_id: 'msg-9', note: 'Exam is next week' }])
   })
 
@@ -171,12 +171,12 @@ describe('chat: ask a coordinator and Not my question', () => {
     const user = await ask('when is the DBMS exam')
     expect(await screen.findByText(/Verified answer to:/)).toHaveTextContent('When is the DBMS exam?')
     expect(screen.getByText(/Exam timetable/)).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Not my question' }))
+    await user.click(screen.getByRole('button', { name: 'Search the documents instead' }))
     expect(await screen.findByText('The lab exam is on 3 November.')).toBeInTheDocument()
     const [, second] = await bodies(api.calls, '/ask')
     expect(second).toMatchObject({ question: 'when is the DBMS exam', skip_verified: true, conversation_id: 'conv-1' })
     expect(screen.getAllByText('when is the DBMS exam')).toHaveLength(1) // no second question bubble
-    expect(screen.queryByRole('button', { name: 'Not my question' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Search the documents instead' })).toBeNull()
   })
 })
 

@@ -34,4 +34,7 @@ configure({ asyncUtilTimeout: 5000 })
 
 // 9C2 ST5: the chat keeps messages in sessionStorage; every test starts with an empty one.
 import { beforeEach } from 'vitest'
-beforeEach(() => sessionStorage.clear())
+beforeEach(() => {
+  sessionStorage.clear()
+  localStorage.clear() // 9D: the remembered department must not leak from one test to the next
+})

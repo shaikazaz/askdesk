@@ -50,16 +50,18 @@ export function AnswerMarkdown({
               // without making the line taller. The Sources list below has full-size buttons.
               // 7.7: the chip shows the document date; an amber chip was changed later.
               // 9D: a small ruled slip, "Source 1" (ST11: no "S1" jargon)
-              className={`relative mx-0.5 inline-flex items-center gap-1 rounded border px-1.5 align-baseline text-sm font-medium leading-5 transition-colors before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] focus-visible:outline-2 focus-visible:outline-blue-700 ${freshnessNote(citation) ? 'border-amber-700 text-amber-800 hover:bg-amber-50' : 'border-blue-700 text-blue-800 hover:bg-blue-50'}`}
+              className={`relative mx-1 inline-flex font-sans items-center gap-1 rounded border px-2 align-baseline text-sm font-medium leading-5 transition-colors before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] focus-visible:outline-2 focus-visible:outline-seal-700 ${freshnessNote(citation) ? 'border-warn-700 text-warn-800 hover:bg-warn-50' : 'border-seal-700 text-seal-800 hover:bg-seal-50'}`}
             >
               {/* 9D (WCAG 2.5.3): the name is built from the visible text plus screen-reader-only
-                  words, so it starts with what is on screen: "Source 1: Exam rules, 16 Jul 2025, page 3" */}
-              Source {citation.n}
+                  words, so it starts with what is on screen: "Source 1 from Exam rules, 16 Jul 2025, page 3" */}
+              {/* The hidden words start with a space: browsers put one before an sr-only
+                  element anyway, so every browser and jsdom give the same name */}
+              Source {citation.n}{' '}
               <span className="sr-only">
-                {`: ${citation.title}${citation.doc_date ? `, ${formatDate(citation.doc_date)}` : ''}${citation.page ? `, page ${citation.page}` : ''}${freshnessNote(citation) ? `. ${freshnessNote(citation)}` : ''}`}
+                {`from ${citation.title}${citation.doc_date ? `, ${formatDate(citation.doc_date)}` : ''}${citation.page ? `, page ${citation.page}` : ''}${freshnessNote(citation) ? `. ${freshnessNote(citation)}` : ''}`}
               </span>
               {citation.doc_date && (
-                <span aria-hidden="true" className="font-normal text-slate-600">
+                <span aria-hidden="true" className="font-normal text-ink-600">
                   {formatDate(citation.doc_date)}
                 </span>
               )}
@@ -71,14 +73,14 @@ export function AnswerMarkdown({
       const safe = safeHref(href)
       if (!safe) return <span>{children}</span>
       return (
-        <a href={safe} target="_blank" rel="noopener noreferrer nofollow" className="text-blue-800 underline">
+        <a href={safe} target="_blank" rel="noopener noreferrer nofollow" className="text-seal-800 underline">
           {children}
         </a>
       )
     },
   }
   return (
-    <div className="answer-text flex flex-col gap-2 leading-relaxed [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6">
+    <div className="answer-text flex max-w-[68ch] flex-col gap-2 font-serif text-base leading-relaxed [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6">
       <Markdown
         skipHtml
         disallowedElements={['img', 'script', 'iframe', 'style']}

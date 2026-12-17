@@ -1,6 +1,7 @@
 /* Hallmark · v2.0.0 · redesign: restyle (app screens) + full (start page) · genre: editorial · theme: custom "document desk" (pending owner approval, DECISIONS D47) · built: the project · 2026-12-17 */
 /* critique: an answer desk for official circulars: paper, ink and one green stamp of trust; the richness lives in the answer and its source slips, the chrome stays quiet */
-/* answered: 26a focus ring uses --color-blue-700 (7:1 on paper) · 40 fields drawn in slate-500 · 67 no uppercase labels · 27 spinners stop under reduced motion · 74 the Tailwind palette names ARE the tokens: @theme below re-points slate/blue/green/amber/red at the AskDesk palette (DESIGN.md) · 70 false positive: the escalate dialog shows "Sent" only after POST /escalations succeeds, and the other match is a field hint, not a success message · F1 straight quotes kept in UI strings the tests match */
+/* answered: 26a focus ring uses --color-seal-700 (7:1 on paper) · 40 fields drawn in ink-500 · 67 no uppercase labels · 27 spinners stop under reduced motion · 70 false positive: the escalate dialog shows "Sent" only after POST /escalations succeeds, and the other match is a field hint, not a success message · F1 straight quotes kept in UI strings the tests match */
+/* Hallmark · waive 39b · the Source 1 chip is inline in the answer sentence; a ::before layer gives it a 44 px tap area, and the Sources list under the answer has full-size buttons · a 44 px chip would break the line of the answer that shows the sources */
 /* Hallmark · waive 26b · Reauth.tsx has no button or input of its own: its Cancel and Confirm are the shared Button (components/ui.tsx: active: and disabled: classes) · enter your password again to continue: the Confirm button already shows pressed and busy states */
 /* Hallmark · dropped onOpen={setOpen} · replaced by openSource(c, answer), which also hands the answer text to the source viewer so it can highlight the supporting sentence (9D ST6) */
 @import 'tailwindcss';
@@ -9,59 +10,63 @@
 @import '@fontsource/ibm-plex-sans/latin-600.css';
 @import '@fontsource-variable/source-serif-4/wght.css';
 
-/* Design tokens (DESIGN.md). The app's components use Tailwind's slate (neutrals), blue
-   (the one accent), green, amber and red (meaning only). Here those names are re-pointed at
-   the AskDesk palette, so every screen follows one system without renaming 300 classes. */
+/* Design tokens (DESIGN.md). Tailwind's own colours are switched off: every colour class in
+   the app names an AskDesk token. ink = the paper-and-ink neutral ramp, seal = the one accent
+   (ink green), ok / warn / danger / verified = meaning only. */
 @theme {
+  --color-*: initial;
+  /* raised surfaces: a white with a trace of the paper's warmth (cards, fields, dialogs) */
+  --color-white: #fffefb;
+
   /* paper and ink: warm neutrals */
-  --color-slate-50: #faf8f3;
-  --color-slate-100: #f3efe6;
-  --color-slate-200: #e5dfd2;
-  --color-slate-300: #cfc6b4;
-  --color-slate-400: #a19682;
-  --color-slate-500: #6f6555;
-  --color-slate-600: #5a5145;
-  --color-slate-700: #453e35;
-  --color-slate-800: #2e2923;
-  --color-slate-900: #1e1a16;
-  --color-slate-950: #14110e;
+  --color-ink-50: #faf8f3;
+  --color-ink-100: #f3efe6;
+  --color-ink-200: #e5dfd2;
+  --color-ink-300: #cfc6b4;
+  --color-ink-400: #a19682;
+  --color-ink-500: #6f6555;
+  --color-ink-600: #5a5145;
+  --color-ink-700: #453e35;
+  --color-ink-800: #2e2923;
+  --color-ink-900: #1e1a16;
+  --color-ink-950: #14110e;
 
   /* the accent: ink green, used for the primary action, links, focus and the trust stamp */
-  --color-blue-50: #eef5f0;
-  --color-blue-100: #d8eadf;
-  --color-blue-200: #b0d3be;
-  --color-blue-300: #82b69a;
-  --color-blue-400: #529475;
-  --color-blue-500: #2f7759;
-  --color-blue-600: #246348;
-  --color-blue-700: #1c533c;
-  --color-blue-800: #164531;
-  --color-blue-900: #113626;
-  --color-blue-950: #0a2318;
+  --color-seal-50: #eef5f0;
+  --color-seal-100: #d8eadf;
+  --color-seal-200: #b0d3be;
+  --color-seal-300: #82b69a;
+  --color-seal-400: #529475;
+  --color-seal-500: #2f7759;
+  --color-seal-600: #246348;
+  --color-seal-700: #1c533c;
+  --color-seal-800: #164531;
+  --color-seal-900: #113626;
+  --color-seal-950: #0a2318;
 
   /* meaning only, toned to sit on paper */
-  --color-green-50: #f0f6ec;
-  --color-green-100: #dcebd2;
-  --color-green-200: #bcd8ab;
-  --color-green-700: #3f6a2a;
-  --color-green-800: #335622;
-  --color-green-900: #26411a;
-  --color-amber-50: #fbf5e6;
-  --color-amber-100: #f5e8c4;
-  --color-amber-200: #ead197;
-  --color-amber-300: #dcb867;
-  --color-amber-400: #c99b3f;
-  --color-amber-700: #855c12;
-  --color-amber-800: #6c4a0e;
-  --color-amber-900: #54390b;
-  --color-red-50: #fbefec;
-  --color-red-100: #f5d9d2;
-  --color-red-200: #e9b3a6;
-  --color-red-300: #d98a78;
-  --color-red-700: #9c2f1c;
-  --color-red-800: #7f2617;
-  --color-purple-50: #f1eef6;
-  --color-purple-800: #4a3a6b;
+  --color-ok-50: #f0f6ec;
+  --color-ok-100: #dcebd2;
+  --color-ok-200: #bcd8ab;
+  --color-ok-700: #3f6a2a;
+  --color-ok-800: #335622;
+  --color-ok-900: #26411a;
+  --color-warn-50: #fbf5e6;
+  --color-warn-100: #f5e8c4;
+  --color-warn-200: #ead197;
+  --color-warn-300: #dcb867;
+  --color-warn-400: #c99b3f;
+  --color-warn-700: #855c12;
+  --color-warn-800: #6c4a0e;
+  --color-warn-900: #54390b;
+  --color-danger-50: #fbefec;
+  --color-danger-100: #f5d9d2;
+  --color-danger-200: #e9b3a6;
+  --color-danger-300: #d98a78;
+  --color-danger-700: #9c2f1c;
+  --color-danger-800: #7f2617;
+  --color-verified-50: #f1eef6;
+  --color-verified-800: #4a3a6b;
 
   --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
   --font-serif: 'Source Serif 4 Variable', 'Source Serif 4', Georgia, serif;
@@ -69,12 +74,34 @@
   --radius-control: 0.5rem;
   --radius-card: 0.75rem;
   --ease-quiet: cubic-bezier(0.2, 0, 0, 1);
+
+  /* 9D motion (DESIGN.md): small, 150-250 ms, one easing; all of it stops under reduced motion */
+  --animate-fade-in: fade-in 180ms var(--ease-quiet) both;
+  --animate-rise-in: rise-in 220ms var(--ease-quiet) both;
+  --animate-mark-in: mark-in 250ms var(--ease-quiet) both;
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  @keyframes mark-in {
+    from {
+      background-color: var(--color-warn-300);
+    }
+  }
 }
 
 :root {
-  --color-paper: var(--color-slate-50);
-  --color-ink: var(--color-slate-900);
-  --color-focus: var(--color-blue-700);
+  --color-paper: var(--color-ink-50);
+  --color-ink: var(--color-ink-900);
+  --color-focus: var(--color-seal-700);
   color-scheme: light;
 }
 
@@ -85,6 +112,8 @@ body {
 
 body {
   font-family: var(--font-sans);
+  /* figures line up in lists, tables and dates (DESIGN.md) */
+  font-variant-numeric: tabular-nums;
   background: var(--color-paper);
   color: var(--color-ink);
 }

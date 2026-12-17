@@ -19,8 +19,8 @@ export const RETENTION: ReadonlyArray<readonly [string, string]> = [
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-2">
-      <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
-      <div className="flex flex-col gap-2 text-base leading-relaxed text-slate-700">{children}</div>
+      <h2 className="text-xl font-semibold text-ink-900">{title}</h2>
+      <div className="flex flex-col gap-2 text-base leading-relaxed text-ink-700">{children}</div>
     </section>
   )
 }
@@ -30,19 +30,19 @@ export function PrivacyPage() {
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-col gap-6 px-5 py-8">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Link to="/" className="inline-flex min-h-11 items-center font-serif text-2xl font-semibold text-slate-900">
+        <Link to="/" className="inline-flex min-h-11 items-center font-serif text-xl font-semibold text-ink-900">
           AskDesk
         </Link>
         <button
           type="button"
           onClick={() => navigate(-1)}
-          className="inline-flex min-h-11 min-w-11 items-center rounded-lg px-3 text-blue-800 underline"
+          className="inline-flex min-h-11 min-w-11 items-center rounded-lg px-3 text-seal-800 underline"
         >
           Back
         </button>
       </div>
-      <h1 className="text-3xl text-slate-900">Privacy: how AskDesk uses your data</h1>
-      <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+      <h1 className="text-3xl text-ink-900">Privacy: how AskDesk uses your data</h1>
+      <p className="rounded-lg border border-warn-300 bg-warn-50 p-3 text-sm text-warn-900">
         Plain-language notice, not legal advice.
         {REVIEWED_ON && (
           <>
@@ -61,7 +61,7 @@ export function PrivacyPage() {
           <li>Your signed-in devices: browser and system name, first and last use. No location.</li>
           <li>An audit log of important staff and admin actions (publishing, deleting, role changes).</li>
         </ul>
-        <p className="font-medium text-slate-900">
+        <p className="font-medium text-ink-900">
           Please don’t type personal information (phone numbers, roll numbers, addresses) into questions. AskDesk
           doesn’t need it to answer.
         </p>
@@ -79,14 +79,14 @@ export function PrivacyPage() {
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left text-sm">
             <thead>
-              <tr className="border-b border-slate-300">
+              <tr className="border-b border-ink-300">
                 <th scope="col" className="py-2 pr-3 font-semibold">Data</th>
                 <th scope="col" className="py-2 font-semibold">Kept for</th>
               </tr>
             </thead>
             <tbody>
               {RETENTION.map(([what, how]) => (
-                <tr key={what} className="border-b border-slate-200 align-top">
+                <tr key={what} className="border-b border-ink-200 align-top">
                   <td className="py-2 pr-3">{what}</td>
                   <td className="py-2">{how}</td>
                 </tr>

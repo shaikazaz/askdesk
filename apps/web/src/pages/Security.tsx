@@ -10,7 +10,7 @@ import { type FormEvent, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { api, errorMessage, unwrap, type Me } from '../api/client'
 import { ME_KEY, announceSessionChange, isStaff, useMe } from '../auth/session'
-import { Alert, Badge, Button, ConfirmDialog, PageHeading, Spinner, TextField } from '../components/ui'
+import { Alert, Badge, Button, ConfirmDialog, PageHeading, SkeletonRows, Spinner, TextField } from '../components/ui'
 
 const TWO_FA_KEY = ['me', '2fa'] as const
 const DEVICES_KEY = ['me', 'sessions'] as const
@@ -28,21 +28,21 @@ export function BackupCodes({ codes, onDone, doneLabel }: { codes: string[]; onD
   const [saved, setSaved] = useState(false)
   return (
     <section aria-labelledby="backup-title" className="flex flex-col gap-3">
-      <h2 id="backup-title" className="text-lg font-semibold text-slate-900">
+      <h2 id="backup-title" className="text-xl font-semibold text-ink-900">
         Your backup codes
       </h2>
       <Alert kind="warning">
         Write these 10 codes on paper and keep them safe. Each code works once, if you lose your phone. They
-        will not be shown again. Don't save them in chat or email.
+        will not be shown again. Don’t save them in chat or email.
       </Alert>
-      <ol className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 font-mono text-base sm:grid-cols-5" aria-label="Backup codes">
+      <ol className="grid grid-cols-2 gap-2 rounded-lg border border-ink-200 bg-ink-50 p-3 font-mono text-base sm:grid-cols-5" aria-label="Backup codes">
         {codes.map((code) => (
           <li key={code} className="select-all">
             {code}
           </li>
         ))}
       </ol>
-      <label className="flex min-h-11 items-center gap-3 text-slate-800">
+      <label className="flex min-h-11 items-center gap-3 text-ink-800">
         <input type="checkbox" className="size-5" checked={saved} onChange={(e) => setSaved(e.target.checked)} />
         I have written down my backup codes
       </label>
@@ -94,7 +94,7 @@ export function SetupTwoFactorPage() {
       <div className="mx-auto w-full max-w-2xl px-4 py-4">
         <PageHeading>Set up two-factor authentication</PageHeading>
         <Alert kind="success">Two-factor authentication is already on for your account.</Alert>
-        <Link className="mt-3 inline-flex min-h-11 items-center text-blue-800 underline" to="/security">
+        <Link className="mt-3 inline-flex min-h-11 items-center text-seal-800 underline" to="/security">
           Go to Security
         </Link>
       </div>
@@ -106,7 +106,7 @@ export function SetupTwoFactorPage() {
       {me?.two_factor_setup_required && (
         <Alert kind="info">Staff and admins must use two-factor authentication. Set it up to continue.</Alert>
       )}
-      <ol className="my-4 flex list-decimal flex-col gap-2 pl-5 text-slate-700">
+      <ol className="my-4 flex list-decimal flex-col gap-2 pl-5 text-ink-700">
         <li>Install a free authenticator app on your phone (Google Authenticator or Microsoft Authenticator).</li>
         <li>Scan the QR code with the app (or type the key by hand).</li>
         <li>Type the 6-digit code the app shows.</li>
@@ -124,11 +124,11 @@ export function SetupTwoFactorPage() {
             alt="QR code to scan with your authenticator app"
             width={220}
             height={220}
-            className="self-center rounded-lg border border-slate-200 bg-white sm:self-start"
+            className="self-center rounded-lg border border-ink-200 bg-white sm:self-start"
           />
           <div>
-            <p className="text-sm text-slate-600">Can't scan it? Type this key into the app:</p>
-            <p className="mt-1 break-all rounded-lg bg-slate-100 p-3 font-mono text-base" data-testid="totp-secret">
+            <p className="text-sm text-ink-600">Can’t scan it? Type this key into the app:</p>
+            <p className="mt-1 break-all rounded-lg bg-ink-100 p-3 font-mono text-base" data-testid="totp-secret">
               {grouped(setup.data.secret)}
             </p>
           </div>
@@ -186,24 +186,24 @@ export function DevicesPage() {
   return (
     <div className="mx-auto w-full max-w-2xl px-4 py-4">
       <PageHeading>Devices</PageHeading>
-      <p className="mb-4 text-slate-600">
+      <p className="mb-4 text-ink-600">
         Where your account is signed in. You can be signed in on at most 3 devices; signing in on a 4th logs out
         the oldest. Don't recognise one? Log it out and change your password.
       </p>
-      {devices.isPending && <Spinner label="Loading devices" />}
+      {devices.isPending && <SkeletonRows label="Loading devices" />}
       {devices.isError && <Alert>{errorMessage(devices.error)}</Alert>}
       {message && <Alert kind="success">{message}</Alert>}
       {(logOutOne.isError || logOutOthers.isError) && <Alert>{errorMessage(logOutOne.error ?? logOutOthers.error)}</Alert>}
       <ul className="mt-3 flex flex-col gap-2" aria-label="Signed-in devices">
         {devices.data?.map((device) => (
-          <li key={device.id} className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
+          <li key={device.id} className="flex flex-col gap-2 rounded-lg border border-ink-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
-              <p className="flex flex-wrap items-center gap-2 font-medium text-slate-900">
+              <p className="flex flex-wrap items-center gap-2 font-medium text-ink-900">
                 {device.browser} on {device.os}
                 {device.current && <Badge tone="green">This device</Badge>}
               </p>
-              <p className="text-sm text-slate-500">Signed in {when(device.first_seen)}</p>
-              <p className="text-sm text-slate-500">Last active {when(device.last_active)}</p>
+              <p className="text-sm text-ink-500">Signed in {when(device.first_seen)}</p>
+              <p className="text-sm text-ink-500">Last active {when(device.last_active)}</p>
             </div>
             <Button
               variant="secondary"
@@ -259,8 +259,8 @@ function ChangePassword() {
     change.mutate()
   }
   return (
-    <section aria-labelledby="password-title" className="rounded-xl border border-slate-200 bg-white p-4">
-      <h2 id="password-title" className="mb-3 text-lg font-semibold text-slate-900">
+    <section aria-labelledby="password-title" className="rounded-lg border border-ink-200 bg-white p-4">
+      <h2 id="password-title" className="mb-3 text-xl font-semibold text-ink-900">
         Change password
       </h2>
       <form className="flex flex-col gap-3" onSubmit={submit}>
@@ -310,8 +310,8 @@ function TwoFactorSection() {
   }
 
   return (
-    <section aria-labelledby="twofa-title" className="rounded-xl border border-slate-200 bg-white p-4">
-      <h2 id="twofa-title" className="mb-3 text-lg font-semibold text-slate-900">
+    <section aria-labelledby="twofa-title" className="rounded-lg border border-ink-200 bg-white p-4">
+      <h2 id="twofa-title" className="mb-3 text-xl font-semibold text-ink-900">
         Two-factor authentication
       </h2>
       {status.isPending && <Spinner label="Loading" />}
@@ -322,13 +322,13 @@ function TwoFactorSection() {
       ) : (
         status.data && (
           <div className="flex flex-col gap-3">
-            <p className="flex flex-wrap items-center gap-2 text-slate-700">
+            <p className="flex flex-wrap items-center gap-2 text-ink-700">
               Status: {status.data.enabled ? <Badge tone="green">On</Badge> : <Badge tone="amber">Off</Badge>}
-              {status.data.required && <span className="text-sm text-slate-500">(required for staff and admins)</span>}
+              {status.data.required && <span className="text-sm text-ink-500">(required for staff and admins)</span>}
             </p>
             {status.data.enabled ? (
               <>
-                <p className="text-slate-700">Backup codes left: {status.data.backup_codes_left} of 10.</p>
+                <p className="text-ink-700">Backup codes left: {status.data.backup_codes_left} of 10.</p>
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <Button variant="secondary" busy={regenerate.isPending} onClick={() => regenerate.mutate()}>
                     Get new backup codes
@@ -342,10 +342,10 @@ function TwoFactorSection() {
               </>
             ) : (
               <>
-                <p className="text-slate-700">
+                <p className="text-ink-700">
                   Add a code from your phone to every login, so a stolen password is not enough.
                 </p>
-                <Link className="inline-flex min-h-11 items-center self-start rounded-lg bg-blue-800 px-4 font-medium text-white" to="/setup-2fa">
+                <Link className="inline-flex min-h-11 items-center self-start rounded-lg bg-seal-800 px-4 font-medium text-white" to="/setup-2fa">
                   Set up two-factor authentication
                 </Link>
               </>
@@ -393,11 +393,11 @@ function DeleteMyData() {
     if (typed.trim() === DELETE_WORD) remove.mutate()
   }
   return (
-    <section aria-labelledby="delete-title" className="rounded-xl border border-red-200 bg-white p-4">
-      <h2 id="delete-title" className="mb-2 text-lg font-semibold text-red-800">
+    <section aria-labelledby="delete-title" className="rounded-lg border border-danger-200 bg-white p-4">
+      <h2 id="delete-title" className="mb-2 text-xl font-semibold text-danger-800">
         Delete my data
       </h2>
-      <p className="text-slate-700">
+      <p className="text-ink-700">
         This deletes your account and everything you asked: questions and answers, feedback, questions to
         coordinators, signed-in devices and two-factor settings. It can&apos;t be undone. Documents and answers you wrote
         as staff stay, shown as written by &ldquo;Deleted user&rdquo;. You get one last email to confirm.
@@ -414,7 +414,7 @@ function DeleteMyData() {
           Delete my data
         </Button>
       </form>
-      <Link className="mt-2 inline-flex min-h-11 items-center text-sm text-blue-800 underline" to="/privacy">
+      <Link className="mt-2 inline-flex min-h-11 items-center text-sm text-seal-800 underline" to="/privacy">
         How AskDesk uses your data
       </Link>
     </section>
@@ -427,7 +427,7 @@ export function SecurityPage() {
       <PageHeading>Security</PageHeading>
       <TwoFactorSection />
       <ChangePassword />
-      <Link className="inline-flex min-h-11 items-center self-start text-blue-800 underline" to="/devices">
+      <Link className="inline-flex min-h-11 items-center self-start text-seal-800 underline" to="/devices">
         See where you are signed in (Devices)
       </Link>
       <DeleteMyData />

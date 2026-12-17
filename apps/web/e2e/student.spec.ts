@@ -6,7 +6,7 @@ test('a student signs up, confirms the email, logs in, asks and opens a citation
   const email = `student-${uniqueWord()}@e2e.test`
 
   await page.goto('/')
-  await page.getByLabel('Workspace code').fill('e2e')
+  await page.getByLabel('Department code').fill('e2e')
   await page.getByRole('button', { name: 'Continue to log in' }).click()
   await page.getByRole('link', { name: 'New here? Create an account' }).click()
   await expect(page.getByText('Use your @e2e.test email.', { exact: false })).toBeVisible() // ST12

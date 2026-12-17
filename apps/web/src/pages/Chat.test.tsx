@@ -98,10 +98,10 @@ describe('chat page', () => {
     })
     renderAt('/chat')
     const user = await typeAndAsk('When do exams start?')
-    await user.click(await screen.findByRole('button', { name: 'Source 1: Exam rules, 16 Jul 2025, page 3' }))
+    await user.click(await screen.findByRole('button', { name: 'Source 1 from Exam rules, 16 Jul 2025, page 3' }))
     const dialog = await screen.findByRole('dialog', { name: 'Source 1' }) // 9D ST11: no "S1" jargon
     expect(await within(dialog).findByText('End-semester exams start on 5 January 2026.')).toBeInTheDocument()
-    expect(within(dialog).getByText(/16 Jul 2025 · Page 3 · Exams/)).toBeInTheDocument()
+    expect(within(dialog).getByText(/16 Jul 2025, Page 3, Exams/)).toBeInTheDocument()
     expect(within(dialog).getByText('Scanned text, may contain small errors')).toBeInTheDocument()
     const sourceCall = api.calls.find((r) => r.url.includes('/sources/'))!
     expect(new URL(sourceCall.url).searchParams.get('preview_drafts')).toBe('false')
@@ -129,7 +129,7 @@ describe('chat page', () => {
     })
     renderAt('/chat')
     const user = await typeAndAsk('which circulars came in November 2026?')
-    await user.click(await screen.findByRole('button', { name: /Source 2: Document catalog/ }))
+    await user.click(await screen.findByRole('button', { name: /Source 2 from Document catalog/ }))
     const dialog = await screen.findByRole('dialog', { name: 'Source 2' })
     expect(within(dialog).getByText(/Circular 10 · 2026-11-18 · Circular/)).toBeInTheDocument()
     expect(within(dialog).getByText(/The documents you can see/)).toBeInTheDocument()

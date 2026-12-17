@@ -32,7 +32,7 @@ test('a student escalates, staff answer, the student sees the reply and gets an 
     await expectTouchTargets(page)
     await dialog.getByLabel(/Anything else/).fill('I want to join this term.')
     await dialog.getByRole('button', { name: 'Send to a coordinator' }).click()
-    await expect(page.getByRole('dialog', { name: 'Sent to a coordinator' })).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'A coordinator has your question' })).toBeVisible()
   })
 
   await test.step('staff: queue → take → answer', async () => {

@@ -43,13 +43,13 @@ export function UploadDialog({
     <Dialog title={versionOf ? `New version of “${versionOf.title}”` : 'Upload a document'} onClose={onClose}>
       <form onSubmit={submit} className="flex flex-col gap-3">
         {versionOf && (
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-ink-600">
             This becomes a new version. The published version stays live until you publish the new one; title and
             visibility start from the published version.
           </p>
         )}
         <div className="flex flex-col gap-1">
-          <label htmlFor="upload-file" className="text-sm font-medium text-slate-700">
+          <label htmlFor="upload-file" className="text-sm font-medium text-ink-700">
             File (PDF or Word .docx, up to {MAX_UPLOAD_MB} MB)
           </label>
           <input
@@ -57,7 +57,7 @@ export function UploadDialog({
             type="file"
             accept={ACCEPT}
             onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-            className="min-h-11 w-full rounded-lg border border-slate-500 bg-white p-2 text-base file:mr-3 file:min-h-9 file:rounded-md file:border-0 file:bg-blue-100 file:px-3 file:text-blue-900"
+            className="min-h-11 w-full rounded-lg border border-ink-500 bg-white p-2 text-base file:mr-3 file:min-h-9 file:rounded file:border-0 file:bg-seal-100 file:px-3 file:text-seal-900"
           />
         </div>
         <TextField

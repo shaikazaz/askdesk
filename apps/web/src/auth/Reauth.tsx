@@ -48,7 +48,7 @@ function ReauthDialog({ needsCode, onDone }: { needsCode: boolean; onDone: (ok: 
   return (
     <Dialog title="Confirm it's you" onClose={() => onDone(false)} onTop>
       <form className="flex flex-col gap-3" onSubmit={submit}>
-        <p className="text-slate-700">This is a sensitive action. Enter your password again to continue.</p>
+        <p className="text-ink-700">This is a sensitive action. Enter your password again to continue.</p>
         <TextField
           label="Your password"
           type="password"

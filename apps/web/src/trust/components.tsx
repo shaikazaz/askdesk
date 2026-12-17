@@ -4,7 +4,7 @@ import { type FormEvent, type ReactNode, type TextareaHTMLAttributes, useId, use
 import { NavLink } from 'react-router'
 import { errorMessage } from '../api/client'
 import { formatDate } from '../chat/SourceViewer'
-import { Alert, Badge, Button, Dialog, Spinner } from '../components/ui'
+import { Alert, Badge, Button, Dialog, SkeletonRows } from '../components/ui'
 import { useDocuments } from '../documents/api'
 import { VERIFIED_LABEL, VERIFIED_TONE, type Verified, formatWhen } from './api'
 
@@ -19,7 +19,7 @@ export function TextArea({
   const tooLong = max !== undefined && value.trim().length > max
   return (
     <div className="flex flex-col gap-1">
-      <label htmlFor={id} className="text-sm font-medium text-slate-700">
+      <label htmlFor={id} className="text-sm font-medium text-ink-700">
         {label}
       </label>
       <textarea
@@ -28,13 +28,13 @@ export function TextArea({
         value={value}
         aria-describedby={`${id}-help`}
         aria-invalid={tooLong || undefined}
-        className="min-h-11 w-full rounded-lg border border-slate-500 bg-white px-3 py-2 text-base text-slate-900 focus:border-blue-700 focus:outline-2 focus:outline-blue-700"
+        className="min-h-11 w-full rounded-lg border border-ink-500 bg-white px-3 py-2 text-base text-ink-900 focus:border-seal-700 focus:outline-2 focus:outline-seal-700"
         {...props}
       />
-      <p id={`${id}-help`} className="flex justify-between gap-2 text-sm text-slate-500">
+      <p id={`${id}-help`} className="flex justify-between gap-2 text-sm text-ink-500">
         <span>{hint}</span>
         {max !== undefined && (
-          <span className={tooLong ? 'font-semibold text-red-700' : undefined}>
+          <span className={tooLong ? 'font-semibold text-danger-700' : undefined}>
             {value.trim().length}/{max}
           </span>
         )}
@@ -62,8 +62,8 @@ export function FilterChips<T extends string>({
           type="button"
           aria-pressed={value === o.value}
           onClick={() => onChange(o.value)}
-          className={`min-h-11 shrink-0 rounded-full border px-4 text-sm font-medium ${
-            value === o.value ? 'border-blue-800 bg-blue-800 text-white' : 'border-slate-300 bg-white text-slate-700'
+          className={`min-h-11 shrink-0 rounded-lg border px-4 text-sm font-medium ${
+            value === o.value ? 'border-seal-800 bg-seal-800 text-white' : 'border-ink-300 bg-white text-ink-700'
           }`}
         >
           {o.label}
@@ -81,14 +81,14 @@ export function ReviewTabs() {
     { to: '/knowledge-gaps', label: 'Knowledge gaps' },
   ]
   return (
-    <nav aria-label="Review" className="-mx-4 mb-4 flex gap-1 overflow-x-auto border-b border-slate-200 px-4">
+    <nav aria-label="Review" className="-mx-4 mb-4 flex gap-1 overflow-x-auto border-b border-ink-200 px-4">
       {tabs.map((t) => (
         <NavLink
           key={t.to}
           to={t.to}
           className={({ isActive }) =>
             `flex min-h-11 shrink-0 items-center border-b-2 px-3 text-sm font-medium ${
-              isActive ? 'border-blue-800 text-blue-900' : 'border-transparent text-slate-600 hover:text-slate-900'
+              isActive ? 'border-seal-800 text-seal-900' : 'border-transparent text-ink-600 hover:text-ink-900'
             }`
           }
         >
@@ -100,15 +100,11 @@ export function ReviewTabs() {
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-slate-600">{children}</p>
+  return <p className="rounded-lg border border-dashed border-ink-300 p-6 text-center text-ink-600">{children}</p>
 }
 
 export function Loading({ label }: { label: string }) {
-  return (
-    <p className="flex items-center gap-2 text-slate-500">
-      <Spinner /> {label}
-    </p>
-  )
+  return <SkeletonRows label={label} />
 }
 
 // Published documents to choose sources from (SPEC F2: a verified answer relies on them).
@@ -120,22 +116,22 @@ export function SourcePicker({ selected, onChange }: { selected: string[]; onCha
   const shown = (docs.data ?? []).filter((d) => d.title.toLowerCase().includes(filter.trim().toLowerCase()))
   return (
     <fieldset className="flex flex-col gap-2">
-      <legend className="text-sm font-medium text-slate-700">Source documents ({selected.length} chosen)</legend>
+      <legend className="text-sm font-medium text-ink-700">Source documents ({selected.length} chosen)</legend>
       <input
         type="search"
         aria-label="Filter documents"
         placeholder="Filter by title"
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
-        className="min-h-11 w-full rounded-lg border border-slate-500 bg-white px-3 text-base focus:outline-2 focus:outline-blue-700"
+        className="min-h-11 w-full rounded-lg border border-ink-500 bg-white px-3 text-base focus:outline-2 focus:outline-seal-700"
       />
       {docs.isPending && <Loading label="Loading documents…" />}
       {docs.isError && <Alert>{errorMessage(docs.error)}</Alert>}
-      {docs.data && docs.data.length === 0 && <p className="text-sm text-slate-600">No published documents yet.</p>}
+      {docs.data && docs.data.length === 0 && <p className="text-sm text-ink-600">No published documents yet.</p>}
       <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto">
         {shown.map((d) => (
           <li key={d.id}>
-            <label className="flex min-h-11 items-center gap-3 rounded-lg px-2 hover:bg-slate-100">
+            <label className="flex min-h-11 items-center gap-3 rounded-lg px-2 hover:bg-ink-100">
               <input
                 type="checkbox"
                 className="size-5 shrink-0"
@@ -143,11 +139,11 @@ export function SourcePicker({ selected, onChange }: { selected: string[]; onCha
                 onChange={() => toggle(d.id)}
               />
               <span className="min-w-0">
-                <span className="break-anywhere block text-sm font-medium text-slate-800">{d.title}</span>
-                <span className="block text-xs text-slate-500">
+                <span className="break-anywhere block text-sm font-medium text-ink-800">{d.title}</span>
+                <span className="block text-sm text-ink-500">
                   {formatDate(d.doc_date)}
-                  {d.version > 1 && ` · version ${d.version}`}
-                  {d.visibility === 'staff' && ' · staff only'}
+                  {d.version > 1 && `, version ${d.version}`}
+                  {d.visibility === 'staff' && ', staff only'}
                 </span>
               </span>
             </label>
@@ -219,11 +215,11 @@ export function AnswerFormDialog({
           max={ANSWER_MAX}
           value={answer}
           onChange={(e) => setAnswer(e.target.value)}
-          hint={gap ? 'What is missing from the documents?' : 'Only what the chosen documents say.'}
+          hint={gap ? 'What is missing from the documents?' : 'Write only what the chosen documents say.'}
         />
         {!gap && <SourcePicker selected={documentIds} onChange={setDocumentIds} />}
         {error != null && <Alert>{errorMessage(error)}</Alert>}
-        {problem && <p className="text-sm text-slate-600">{problem}</p>}
+        {problem && <p className="text-sm text-ink-600">{problem}</p>}
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button variant="secondary" onClick={onClose}>
             Cancel
@@ -242,7 +238,7 @@ export function VerifiedCard({ item, children }: { item: Verified; children?: Re
   return (
     <article
       aria-label={item.question}
-      className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-4"
+      className="flex flex-col gap-2 rounded-lg border border-ink-200 bg-white p-4"
     >
       <div className="flex flex-wrap items-center gap-2">
         {item.is_knowledge_gap ? (
@@ -252,21 +248,21 @@ export function VerifiedCard({ item, children }: { item: Verified; children?: Re
         )}
         {item.revision > 1 && <Badge>Revision {item.revision}</Badge>}
       </div>
-      <h2 className="font-semibold text-slate-900">{item.question}</h2>
-      {item.answer && <p className="whitespace-pre-wrap break-words text-slate-800">{item.answer}</p>}
+      <h2 className="font-semibold text-ink-900">{item.question}</h2>
+      {item.answer && <p className="whitespace-pre-wrap break-words text-ink-800">{item.answer}</p>}
       {item.review_reason && item.status === 'needs_review' && (
         <Alert kind="warning">{item.review_reason}</Alert>
       )}
       {item.sources.length > 0 && (
         <div>
-          <p className="text-sm font-medium text-slate-700">Sources</p>
-          <ul className="text-sm text-slate-700">
+          <p className="text-sm font-medium text-ink-700">Sources</p>
+          <ul className="text-sm text-ink-700">
             {item.sources.map((s) => (
               <li key={s.document_id}>
-                {s.title} · {formatDate(s.doc_date)}
-                {s.version > 1 && ` · version ${s.version}`}
+                {s.title}, {formatDate(s.doc_date)}
+                {s.version > 1 && `, version ${s.version}`}
                 {s.status !== 'published' && (
-                  <span className="text-amber-800">
+                  <span className="text-warn-800">
                     {' '}
                     ({s.status}
                     {s.published_version_id ? '; approving moves it to the published version' : ''})
@@ -277,13 +273,13 @@ export function VerifiedCard({ item, children }: { item: Verified; children?: Re
           </ul>
         </div>
       )}
-      <p className="text-sm text-slate-500">
-        Proposed by {item.proposed_by_email ?? 'Deleted user'} · {formatWhen(item.created_at)}
-        {item.approved_by_email && item.status === 'approved' && ` · approved by ${item.approved_by_email}`}
-        {item.rejected_by_email && item.status === 'rejected' && ` · rejected by ${item.rejected_by_email}`}
+      <p className="text-sm text-ink-500">
+        Proposed by {item.proposed_by_email ?? 'Deleted user'}, {formatWhen(item.created_at)}
+        {item.approved_by_email && item.status === 'approved' && `, approved by ${item.approved_by_email}`}
+        {item.rejected_by_email && item.status === 'rejected' && `, rejected by ${item.rejected_by_email}`}
       </p>
       {item.reject_reason && item.status === 'rejected' && (
-        <p className="text-sm text-red-800">Reason: {item.reject_reason}</p>
+        <p className="text-sm text-danger-800">Reason: {item.reject_reason}</p>
       )}
       {children && <div className="flex flex-wrap gap-2 pt-1">{children}</div>}
     </article>

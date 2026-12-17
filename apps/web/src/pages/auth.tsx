@@ -17,7 +17,11 @@ import {
   useMe,
   useStartDemo,
 } from '../auth/session'
-import { Alert, Button, Spinner, TextField } from '../components/ui'
+import { Alert, BUTTON_BASE, Button, Dialog, Spinner, TextField, VARIANTS } from '../components/ui'
+import { AnswerMarkdown } from '../chat/AnswerMarkdown'
+import type { Citation } from '../chat/ask'
+import { Highlighted, supportingSentence } from '../chat/SourceViewer'
+import { SourcesList } from './Chat'
 
 const PASSWORD_MIN = 10
 // SPEC A15: the server checks the rest and says exactly why a password is refused.
@@ -26,14 +30,14 @@ const PASSWORD_HINT = `At least ${PASSWORD_MIN} characters. Not a common passwor
 function AuthCard({ title, children }: { title: string; children: ReactNode }) {
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-6 px-5 py-10">
-      <Link to="/" className="inline-flex min-h-11 items-center self-start font-serif text-2xl font-semibold text-slate-900">
+      <Link to="/" className="inline-flex min-h-11 items-center self-start font-serif text-xl font-semibold text-ink-900">
         AskDesk
       </Link>
-      <div className="rounded-xl border border-slate-300 bg-white p-5 sm:p-6">
-        <h1 className="break-anywhere mb-4 text-2xl text-slate-900">{title}</h1>
+      <div className="rounded-lg border border-ink-300 bg-white p-5 sm:p-6">
+        <h1 className="break-anywhere mb-4 text-xl text-ink-900">{title}</h1>
         {children}
       </div>
-      <Link to="/privacy" className="inline-flex min-h-11 items-center self-center text-sm text-slate-600 underline">
+      <Link to="/privacy" className="inline-flex min-h-11 items-center self-center text-sm text-ink-600 underline">
         Privacy: how AskDesk uses your data
       </Link>
     </main>
@@ -59,25 +63,57 @@ function DemoButton() {
 }
 
 // 9D: the start page. One sentence on what AskDesk is, the two ways in (your department's
-// workspace, or the public demo), a real answer as it looks in the chat, then how it works
-// and why an answer can be trusted. The example uses the fictional demo documents.
+// link, or the public demo), a real answer as it looks in the chat, then how it works and
+// why an answer can be trusted. The example is drawn by the chat's own components
+// (AnswerMarkdown, SourcesList) with the demo's real answer and the sentence it came from.
+const EXAMPLE_SOURCE =
+  'Students must reach the examination hall 45 minutes before the exam starts. Students who arrive more than 10 minutes after the start are not allowed to write the exam.'
+const EXAMPLE_ANSWER =
+  'Reach the examination hall 45 minutes before the exam starts [S1]. If you arrive more than 10 minutes after the start, you are not allowed to write the exam [S1].'
+const EXAMPLE_CITATION: Citation = {
+  n: 1,
+  marker: 'S1',
+  chunk_id: null,
+  document_id: null,
+  title: 'Examination Rules 2026 (Revised)',
+  doc_date: '2026-06-15',
+  page: 1,
+  section: '1. Reporting time',
+  is_ocr: false,
+}
+
 function ExampleAnswer() {
+  const [open, setOpen] = useState(false)
   return (
-    <figure aria-label="An example answer" className="flex flex-col gap-3 rounded-xl border border-slate-300 bg-white p-4 shadow-sm sm:p-5">
-      <p className="ml-auto max-w-[85%] rounded-lg bg-slate-900 px-3 py-2 text-base text-slate-50">
+    <figure aria-label="An example answer" className="flex flex-col gap-3 rounded-lg border border-ink-300 bg-white p-4 sm:p-5">
+      <p className="ml-auto max-w-[85%] rounded-lg bg-ink-900 px-3 py-2 text-base text-ink-50">
         When should I reach the exam hall?
       </p>
-      <div className="flex flex-col gap-3 rounded-lg border border-slate-200 p-3">
-        <p className="text-base leading-relaxed text-slate-900">
-          Reach the examination hall 45 minutes before the exam starts. After 10 minutes late you are not allowed in.{' '}
-          <span className="whitespace-nowrap rounded border border-blue-700 px-1 text-sm font-medium text-blue-800">Source 1</span>
-        </p>
-        <div className="border-l-2 border-blue-700 pl-3">
-          <p className="font-serif text-base text-slate-900">Examination Rules 2026 (Revised)</p>
-          <p className="text-sm text-slate-600">15 Jun 2026, page 1. Replaces the rules of 10 Jan 2026</p>
-        </div>
+      <div className="flex flex-col gap-2 rounded-lg border border-ink-200 p-3">
+        <AnswerMarkdown text={EXAMPLE_ANSWER} citations={[EXAMPLE_CITATION]} onOpen={() => setOpen(true)} />
+        <SourcesList citations={[EXAMPLE_CITATION]} onOpen={() => setOpen(true)} />
       </div>
-      <figcaption className="text-sm text-slate-600">From the demo: fictional sample documents.</figcaption>
+      <figcaption className="text-sm text-ink-600">From the demo: fictional sample documents.</figcaption>
+      {open && (
+        <Dialog title="Source 1" onClose={() => setOpen(false)}>
+          <div className="flex flex-col gap-3">
+            <div>
+              <p className="font-serif text-xl text-ink-900">{EXAMPLE_CITATION.title}</p>
+              <p className="text-sm text-ink-600">15 Jun 2026, Page 1, 1. Reporting time</p>
+            </div>
+            <blockquote className="rounded-lg border-l-4 border-seal-700 bg-ink-50 p-3 text-base leading-relaxed text-ink-800">
+              <Highlighted
+                text={EXAMPLE_SOURCE}
+                mark={supportingSentence(EXAMPLE_ANSWER, 1, EXAMPLE_SOURCE)}
+              />
+            </blockquote>
+            <p className="text-sm text-ink-600">The highlighted sentence supports the answer.</p>
+            <Button variant="secondary" onClick={() => setOpen(false)} className="self-end">
+              Close
+            </Button>
+          </div>
+        </Dialog>
+      )}
     </figure>
   )
 }
@@ -98,7 +134,7 @@ export function StartPage() {
   const { data: me, isPending } = useMe()
   const navigate = useNavigate()
   const remembered = lastWorkspace()
-  const [slug, setSlug] = useState(remembered ?? '')
+  const [slug, setSlug] = useState('')
   const [problem, setProblem] = useState('')
 
   if (isPending) {
@@ -114,7 +150,7 @@ export function StartPage() {
     event.preventDefault()
     const clean = slug.trim().toLowerCase()
     if (!isValidSlug(clean)) {
-      setProblem('Enter your workspace code, for example "cse".')
+      setProblem('Enter your department code, for example “cse”.')
       return
     }
     rememberWorkspace(clean)
@@ -125,58 +161,67 @@ export function StartPage() {
     <main className="mx-auto flex w-full max-w-6xl flex-col gap-16 px-5 py-8 sm:px-8 sm:py-12">
       <section className="grid min-h-[calc(100dvh-6rem)] grid-cols-1 items-center gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="flex flex-col gap-6">
-          <h1 className="text-5xl text-slate-900 sm:text-6xl">AskDesk</h1>
-          <p className="max-w-md text-xl leading-relaxed text-slate-700">
+          <h1 className="text-5xl text-ink-900">AskDesk</h1>
+          <p className="max-w-md text-xl leading-relaxed text-ink-700">
             Answers from your college&apos;s official documents, with sources.
           </p>
+          {/* 9D ST11: a returning student opens their department in one tap, no code to type */}
+          {remembered && (
+            <Link
+              to={`/w/${remembered}/login`}
+              className={`${BUTTON_BASE} ${VARIANTS.primary} max-w-md`}
+            >
+              Log in to {remembered.toUpperCase()}
+            </Link>
+          )}
           <form onSubmit={go} className="flex max-w-md flex-col gap-3">
             <TextField
-              label="Workspace code"
-              hint="Your department's short code, for example cse. A link like /w/cse opens it directly."
+              label={remembered ? 'Another department code' : 'Department code'}
+              hint="The short name in your department’s AskDesk link: for askdesk…/w/cse it is cse."
               value={slug}
               autoCapitalize="none"
               autoCorrect="off"
               onChange={(e) => setSlug(e.target.value)}
             />
             {problem && <Alert>{problem}</Alert>}
-            <Button type="submit" className="w-full">
+            <Button type="submit" variant={remembered ? 'secondary' : 'primary'} className="w-full">
               Continue to log in
             </Button>
           </form>
           <div className="flex max-w-md flex-col gap-2">
-            <p className="text-sm text-slate-600">No account? See how it works with public sample documents.</p>
+            <p className="text-sm text-ink-600">No account? See how it works with public sample documents.</p>
             <DemoButton />
           </div>
         </div>
         <ExampleAnswer />
       </section>
 
-      <section aria-labelledby="how" className="flex flex-col gap-6 border-t border-slate-300 pt-10">
-        <h2 id="how" className="text-3xl text-slate-900">How it works</h2>
+      <section aria-labelledby="how" className="flex flex-col gap-6 border-t border-ink-300 pt-10">
+        <h2 id="how" className="text-3xl text-ink-900">How it works</h2>
         <ol className="grid grid-cols-1 gap-6 md:grid-cols-3">
           {STEPS.map(([title, text], i) => (
             <li key={title} className="flex flex-col gap-1">
-              <span className="font-serif text-2xl text-blue-800">{i + 1}</span>
-              <span className="text-lg font-medium text-slate-900">{title}</span>
-              <span className="text-base text-slate-700">{text}</span>
+              <span className="font-serif text-xl text-seal-800">{i + 1}</span>
+              <span className="text-xl font-medium text-ink-900">{title}</span>
+              <span className="text-base text-ink-700">{text}</span>
             </li>
           ))}
         </ol>
       </section>
 
-      <section aria-labelledby="trust" className="flex flex-col gap-6 border-t border-slate-300 pt-10">
-        <h2 id="trust" className="text-3xl text-slate-900">Why you can trust an answer</h2>
+      <section aria-labelledby="trust" className="flex flex-col gap-6 border-t border-ink-300 pt-10">
+        <h2 id="trust" className="text-3xl text-ink-900">Why you can trust an answer</h2>
         <ul className="grid grid-cols-1 gap-6 md:grid-cols-3">
           {TRUST.map(([title, text]) => (
-            <li key={title} className="flex flex-col gap-1 border-l-2 border-blue-700 pl-4">
-              <span className="text-lg font-medium text-slate-900">{title}</span>
-              <span className="text-base text-slate-700">{text}</span>
+            <li key={title} className="flex flex-col gap-1 border-l-2 border-seal-700 pl-4">
+              <span className="text-xl font-medium text-ink-900">{title}</span>
+              <span className="text-base text-ink-700">{text}</span>
             </li>
           ))}
         </ul>
       </section>
 
-      <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-300 pt-6 text-sm text-slate-600">
+      <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-ink-300 pt-6 text-sm text-ink-600">
         <span>AskDesk</span>
         <Link to="/privacy" className="inline-flex min-h-11 items-center underline">
           Privacy: how AskDesk uses your data
@@ -240,7 +285,7 @@ export function LoginPage() {
             verify.mutate()
           }}
         >
-          <p className="text-slate-700">Open your authenticator app and type the 6-digit code for AskDesk.</p>
+          <p className="text-ink-700">Open your authenticator app and type the 6-digit code for AskDesk.</p>
           <TextField
             label="Authentication code"
             autoComplete="one-time-code"
@@ -298,10 +343,10 @@ export function LoginPage() {
         </Button>
       </form>
       <div className="mt-4 flex flex-col gap-1 text-sm">
-        <Link className="inline-flex min-h-11 items-center text-blue-800 underline" to={`/w/${slug}/forgot-password`}>
+        <Link className="inline-flex min-h-11 items-center text-seal-800 underline" to={`/w/${slug}/forgot-password`}>
           Forgot your password?
         </Link>
-        <Link className="inline-flex min-h-11 items-center text-blue-800 underline" to={`/w/${slug}/signup`}>
+        <Link className="inline-flex min-h-11 items-center text-seal-800 underline" to={`/w/${slug}/signup`}>
           New here? Create an account
         </Link>
       </div>
@@ -349,7 +394,7 @@ export function SignupPage() {
     return (
       <AuthCard title="Check your email">
         <Alert kind="success">{signup.data.message}</Alert>
-        <p className="mt-3 text-sm text-slate-600">
+        <p className="mt-3 text-sm text-ink-600">
           Open the link in the email to choose your password. Not there? Check Spam; the link is valid for 24 hours.
         </p>
         <div className="mt-3">
@@ -381,7 +426,7 @@ export function SignupPage() {
           Send the link
         </Button>
       </form>
-      <Link className="mt-4 inline-flex min-h-11 items-center text-sm text-blue-800 underline" to={`/w/${slug}/login`}>
+      <Link className="mt-4 inline-flex min-h-11 items-center text-sm text-seal-800 underline" to={`/w/${slug}/login`}>
         Already have an account? Log in
       </Link>
     </AuthCard>
@@ -413,7 +458,7 @@ export function ForgotPasswordPage() {
           </Button>
         </form>
       )}
-      <Link className="mt-4 inline-flex min-h-11 items-center text-sm text-blue-800 underline" to={`/w/${slug}/login`}>
+      <Link className="mt-4 inline-flex min-h-11 items-center text-sm text-seal-800 underline" to={`/w/${slug}/login`}>
         Back to log in
       </Link>
     </AuthCard>
@@ -460,7 +505,7 @@ export function VerifyEmailPage() {
       <AuthCard title="Confirm your email">
         <div className="flex flex-col gap-3">
           <Alert kind="success">Your email is confirmed and your password is set. You can log in now.</Alert>
-          <Link className="inline-flex min-h-11 items-center justify-center rounded-lg bg-blue-800 px-4 font-medium text-white" to={loginLink()}>
+          <Link className="inline-flex min-h-11 items-center justify-center rounded-lg bg-seal-800 px-4 font-medium text-white" to={loginLink()}>
             Log in
           </Link>
         </div>
@@ -481,7 +526,7 @@ export function VerifyEmailPage() {
           verify.mutate()
         }}
       >
-        <p className="text-slate-700">Last step: choose a password to finish creating your account.</p>
+        <p className="text-ink-700">Last step: choose a password to finish creating your account.</p>
         <TextField
           label="Password"
           type="password"
@@ -530,7 +575,7 @@ export function ResetPasswordPage() {
     return (
       <AuthCard title="Password changed">
         <Alert kind="success">Your password is changed. You were logged out everywhere; log in with the new password.</Alert>
-        <Link className="mt-3 inline-flex min-h-11 items-center text-blue-800 underline" to={loginLink()}>
+        <Link className="mt-3 inline-flex min-h-11 items-center text-seal-800 underline" to={loginLink()}>
           Log in
         </Link>
       </AuthCard>
@@ -581,8 +626,8 @@ export function ResetPasswordPage() {
 export function NotFoundPage() {
   return (
     <AuthCard title="Page not found">
-      <p className="text-slate-600">This page does not exist.</p>
-      <Link className="mt-3 inline-flex min-h-11 items-center text-blue-800 underline" to="/">
+      <p className="text-ink-600">This page does not exist.</p>
+      <Link className="mt-3 inline-flex min-h-11 items-center text-seal-800 underline" to="/">
         Go to the start page
       </Link>
     </AuthCard>

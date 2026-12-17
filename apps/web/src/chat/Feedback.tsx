@@ -15,7 +15,7 @@ export const COMMENT_MAX = 500
 export const REASONS: { value: Reason; label: string }[] = [
   { value: 'wrong', label: 'Wrong' },
   { value: 'outdated', label: 'Outdated' },
-  { value: 'not_my_question', label: 'Not my question' },
+  { value: 'not_my_question', label: 'Answered a different question' },
   { value: 'incomplete', label: 'Incomplete' },
   { value: 'other', label: 'Other' },
 ]
@@ -28,7 +28,7 @@ export function useSendFeedback(messageId: string) {
 }
 
 const THUMB =
-  'flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg border px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-blue-700 disabled:opacity-50'
+  'flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg border px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-seal-700 disabled:opacity-50'
 
 export function FeedbackBar({
   messageId,
@@ -56,14 +56,14 @@ export function FeedbackBar({
     )
 
   return (
-    <div className="flex flex-col gap-2 border-t border-slate-200 pt-2">
+    <div className="flex flex-col gap-2 border-t border-ink-200 pt-2">
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
           aria-pressed={rating === 'up'}
           disabled={send.isPending}
           onClick={up}
-          className={`${THUMB} ${rating === 'up' ? 'border-green-700 bg-green-50 text-green-800' : 'border-slate-500 bg-white text-slate-800 hover:bg-slate-100'}`}
+          className={`${THUMB} ${rating === 'up' ? 'border-ok-700 bg-ok-50 text-ok-800' : 'border-ink-500 bg-white text-ink-800 hover:bg-ink-100'}`}
         >
           <ThumbsUp aria-hidden="true" size={16} strokeWidth={1.75} /> Helpful
         </button>
@@ -72,20 +72,20 @@ export function FeedbackBar({
           aria-pressed={rating === 'down'}
           disabled={send.isPending}
           onClick={() => setAsking(true)}
-          className={`${THUMB} ${rating === 'down' ? 'border-red-700 bg-red-50 text-red-800' : 'border-slate-500 bg-white text-slate-800 hover:bg-slate-100'}`}
+          className={`${THUMB} ${rating === 'down' ? 'border-danger-700 bg-danger-50 text-danger-800' : 'border-ink-500 bg-white text-ink-800 hover:bg-ink-100'}`}
         >
           <ThumbsDown aria-hidden="true" size={16} strokeWidth={1.75} /> Not helpful
         </button>
       </div>
       {rating && !asking && (
-        <p role="status" className="text-sm text-slate-600">
+        <p role="status" className="text-sm text-ink-600">
           Thanks for your feedback.
         </p>
       )}
       {send.isError && !asking && <Alert>{errorMessage(send.error)}</Alert>}
       {offer && canEscalate && !asking && (
         <div className="flex flex-col gap-1">
-          <p className="text-sm text-slate-600">A coordinator can answer this for you.</p>
+          <p className="text-sm text-ink-600">A coordinator can answer this for you.</p>
           <div>
             <Button variant="secondary" onClick={onEscalate}>
               Ask a coordinator
@@ -135,9 +135,9 @@ function ReasonDialog({
     <Dialog title="What was wrong with this answer?" onClose={onClose}>
       <form onSubmit={submit} className="flex flex-col gap-4">
         <fieldset className="flex flex-col gap-1">
-          <legend className="mb-1 text-sm font-medium text-slate-700">Pick one reason</legend>
+          <legend className="mb-1 text-sm font-medium text-ink-700">Pick one reason</legend>
           {REASONS.map((r) => (
-            <label key={r.value} className="flex min-h-11 items-center gap-3 rounded-lg px-2 hover:bg-slate-50">
+            <label key={r.value} className="flex min-h-11 items-center gap-3 rounded-lg px-2 hover:bg-ink-50">
               <input
                 type="radio"
                 name="reason"
@@ -146,7 +146,7 @@ function ReasonDialog({
                 onChange={() => setReason(r.value)}
                 className="size-5"
               />
-              <span className="text-base text-slate-800">{r.label}</span>
+              <span className="text-base text-ink-800">{r.label}</span>
             </label>
           ))}
         </fieldset>
