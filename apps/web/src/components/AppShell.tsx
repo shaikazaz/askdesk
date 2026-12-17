@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 import type { Me } from '../api/client'
 import { hasAccount, isAdmin, isStaff, useLogout, useMe } from '../auth/session'
+import { useUnreadAnswers } from '../trust/api'
 import { Button, Spinner } from './ui'
 
 type Item = { label: string; to?: string; show: (me: Me) => boolean; soon?: boolean }
@@ -29,6 +30,7 @@ const LINK =
   'flex min-h-11 items-center rounded-lg px-3 text-base font-medium focus-visible:outline-2 focus-visible:outline-blue-700'
 
 function Menu({ me, onNavigate }: { me: Me; onNavigate: () => void }) {
+  const unread = useUnreadAnswers(me.id, hasAccount(me)) // 9C C9
   return (
     <ul className="flex flex-col gap-1">
       {MENU.filter((item) => item.show(me)).map((item) =>
@@ -53,6 +55,12 @@ function Menu({ me, onNavigate }: { me: Me; onNavigate: () => void }) {
               }
             >
               {item.label}
+              {item.to === '/my-escalations' && unread > 0 && (
+                <span className="ml-auto rounded-full bg-blue-800 px-2 text-sm font-semibold text-white">
+                  {unread}
+                  <span className="sr-only"> new {unread === 1 ? 'answer' : 'answers'}</span>
+                </span>
+              )}
             </NavLink>
           </li>
         ),

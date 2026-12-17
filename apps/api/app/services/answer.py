@@ -129,6 +129,8 @@ class Outcome:
     error_code: str | None = None
     # Sentences removed by the grounding check (no citation / a number not in its sources).
     checks: dict | None = None
+    # 9C C7: a fallback provider (not the first in the chain) wrote the answer
+    backup_provider: bool = False
     # SPEC D12: the closest documents when nothing was found (title, date, chunk to open)
     suggestions: list[dict] = field(default_factory=list)
 
@@ -237,6 +239,8 @@ async def _finish(ctx: AskContext, outcome: Outcome) -> Event:
     }
     if outcome.checks is not None:
         data["checks"] = outcome.checks
+    if outcome.answer_type == "answer":
+        data["backup_provider"] = outcome.backup_provider
     if outcome.suggestions:
         data["suggestions"] = outcome.suggestions
     if outcome.verified_answer_id is not None:
@@ -533,5 +537,9 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     citations = await annotate_citations(
         ctx.session, ctx.viewer, text, citations, preview=ctx.preview_drafts
     )
-    outcome = Outcome("answer", text, citations=citations, checks=checks, **common)
+    primary = ctx.chain.clients_for(scope)
+    backup = bool(primary) and provider != primary[0].provider
+    outcome = Outcome(
+        "answer", text, citations=citations, checks=checks, backup_provider=backup, **common
+    )
     yield await _finish(ctx, outcome)

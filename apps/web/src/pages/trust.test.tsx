@@ -222,7 +222,9 @@ describe('staff escalation queue', () => {
     expect(await screen.findByRole('link', { name: /Can I change my elective\?/ })).toHaveAttribute('href', '/escalations/e1')
     await userEvent.setup().click(screen.getByRole('button', { name: 'Answered' }))
     expect(await screen.findByText('Old one')).toBeInTheDocument()
-    const statuses = api.calls.filter((r) => r.url.includes('/escalations')).map((r) => new URL(r.url).searchParams.get('status'))
+    const statuses = api.calls
+      .filter((r) => r.url.includes('/escalations') && !r.url.includes('/me/escalations')) // the menu badge reads /me/escalations (9C C9)
+      .map((r) => new URL(r.url).searchParams.get('status'))
     expect(statuses).toEqual(['open', 'answered'])
   })
 

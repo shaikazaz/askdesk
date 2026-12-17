@@ -87,7 +87,9 @@ def clean_question(raw: str, max_chars: int) -> str:
     return question
 
 
-async def _conversation(session, current: CurrentUser, conversation_id, question: str, roll=None):
+async def _conversation(
+    session, current: CurrentUser, conversation_id, question: str, roll=None, *, skip_verified=False
+):
     if conversation_id is None:
         conversation = Conversation(
             workspace_id=current.workspace_id, user_id=current.user.id, title=question[:200]
@@ -112,10 +114,13 @@ async def _conversation(session, current: CurrentUser, conversation_id, question
         .order_by(Message.created_at.desc(), Message.id)
         .limit(20)
     )
+    messages = list(reversed(list(rows.scalars())))
+    if skip_verified and messages and messages[-1].answer_type == "verified":
+        # 9C C8: "Not my question": the rejected verified answer (and the question it was
+        # given for, asked again now) must not steer the follow-up rewrite.
+        messages = messages[:-2] if len(messages) >= 2 else []
     # Rows saved before 9C may hold unmasked text: mask again before it reaches the LLM.
-    history = [
-        Turn(m.role, mask_personal_data(m.content, roll)) for m in reversed(list(rows.scalars()))
-    ]
+    history = [Turn(m.role, mask_personal_data(m.content, roll)) for m in messages]
     return conversation, history
 
 
@@ -153,7 +158,7 @@ async def ask(
     quota = WorkspaceQuota.for_workspace(redis, settings, current.workspace)
     verified_only = await quota.reached()
     conversation, history = await _conversation(
-        session, current, body.conversation_id, question, roll
+        session, current, body.conversation_id, question, roll, skip_verified=body.skip_verified
     )
     conversation.updated_at = utcnow()
     user_message = Message(

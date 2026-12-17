@@ -20,15 +20,21 @@ KOLKATA = ZoneInfo("Asia/Kolkata")
 
 
 class Mailer(Protocol):
-    async def send(self, message: EmailMessage) -> None: ...
+    async def send(self, message: EmailMessage, *, escalation_id: str | None = None) -> bool:
+        """Send or queue. True = already sent (the caller records it); False = queued: the
+        Celery task records escalations.email_sent_at itself once really sent (9C TR9)."""
+        ...
 
 
 class CeleryMailer:
-    async def send(self, message: EmailMessage) -> None:
+    async def send(self, message: EmailMessage, *, escalation_id: str | None = None) -> bool:
         from app.tasks.email import send_email  # imported late: loads the Celery app
 
         # .delay() talks to Redis with a blocking client, so keep it off the event loop.
-        await asyncio.to_thread(send_email.delay, message.to, message.subject, message.text)
+        await asyncio.to_thread(
+            send_email.delay, message.to, message.subject, message.text, escalation_id
+        )
+        return False
 
 
 def make_mailer(settings: Settings) -> Mailer:

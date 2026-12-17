@@ -1,6 +1,7 @@
 // Escalations, verified answers, knowledge gaps and feature flags (SPEC F1-F4) as
 // TanStack Query hooks.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
 import { type Schemas, api, unwrap } from '../api/client'
 
 export type Escalation = Schemas['EscalationOut']
@@ -55,6 +56,39 @@ export function useMyEscalations() {
     queryKey: [...ESCALATIONS_KEY, 'mine'],
     queryFn: () => unwrap(api.GET('/me/escalations', { params: { query: { limit: 100 } } })),
   })
+}
+
+// 9C C9: "My escalations" shows how many coordinator answers the student hasn't opened yet.
+// The newest answer time seen is kept per user on this device (localStorage, no personal
+// data: a user id and a time).
+const SEEN_EVENT = 'askdesk-escalations-seen'
+const seenKey = (userId: string) => `askdesk.escalations.seen.${userId}`
+
+export function markEscalationsSeen(userId: string, answeredAt: (string | null | undefined)[]): void {
+  const newest = answeredAt.filter((x): x is string => !!x).sort().at(-1)
+  if (!newest) return
+  const before = localStorage.getItem(seenKey(userId))
+  if (before && before >= newest) return
+  localStorage.setItem(seenKey(userId), newest)
+  window.dispatchEvent(new Event(SEEN_EVENT))
+}
+
+export function useUnreadAnswers(userId: string | undefined, enabled: boolean): number {
+  const list = useQuery({
+    queryKey: [...ESCALATIONS_KEY, 'mine'],
+    queryFn: () => unwrap(api.GET('/me/escalations', { params: { query: { limit: 100 } } })),
+    enabled: enabled && !!userId,
+    staleTime: 60_000,
+  })
+  const [, rerender] = useState(0)
+  useEffect(() => {
+    const again = () => rerender((n) => n + 1)
+    window.addEventListener(SEEN_EVENT, again)
+    return () => window.removeEventListener(SEEN_EVENT, again)
+  }, [])
+  if (!userId || !list.data) return 0
+  const seen = localStorage.getItem(seenKey(userId)) ?? ''
+  return list.data.filter((e) => e.status === 'answered' && e.answered_at && e.answered_at > seen).length
 }
 
 export function useEscalationQueue(status: EscalationStatus | undefined) {

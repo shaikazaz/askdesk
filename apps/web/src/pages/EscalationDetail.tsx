@@ -89,7 +89,9 @@ export function EscalationDetailPage() {
                 <p className="whitespace-pre-wrap break-words text-slate-900">{e.answer}</p>
               </div>
               <p className="text-sm text-slate-600">
-                {e.email_sent_at ? 'The student was emailed.' : 'The email could not be sent; the student sees the answer in the app.'}
+                {e.email_sent_at
+                  ? 'The student was emailed.'
+                  : 'Email not confirmed yet (AskDesk tries again every hour); the student also sees the answer in My escalations.'}
               </p>
               {propose.isSuccess ? (
                 <Alert kind="success">

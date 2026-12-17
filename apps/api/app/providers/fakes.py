@@ -103,8 +103,9 @@ class FakeEmailSender:
     def __init__(self) -> None:
         self.outbox: list[EmailMessage] = []
 
-    async def send(self, message: EmailMessage) -> None:
+    async def send(self, message: EmailMessage, *, escalation_id: str | None = None) -> bool:
         self.outbox.append(message)
+        return True  # "sent" at once
 
     def sent_to(self, address: str) -> list[EmailMessage]:
         return [m for m in self.outbox if m.to == address]

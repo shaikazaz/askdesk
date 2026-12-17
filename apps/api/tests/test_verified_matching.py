@@ -239,3 +239,20 @@ async def test_a_verified_answer_says_when_it_was_verified(app, member, db_sessi
     use_llm(app, "x")
     _, events = await ask(member, Q)
     assert last(events)["verified"]["verified_on"] == "2026-12-17"
+
+
+async def test_not_my_question_leaves_the_rejected_answer_out_of_the_history(
+    app, member, db_session, ws
+):
+    # 9C C8: the re-ask happens in the same conversation; the rejected verified answer must
+    # not reach the LLM as history.
+    await add_verified(db_session, ws)
+    _, first = await ask(member, Q)
+    assert last(first)["answer_type"] == "verified"
+    llm = use_llm(app, "The lab exam is on 3 November [S1].")
+    _, events = await ask(
+        member, Q, skip_verified=True, conversation_id=last(first)["conversation_id"]
+    )
+    assert last(events)["answer_type"] == "answer"
+    assert len(llm.calls) == 1  # no follow-up rewrite: the history is empty again
+    assert "Verified: 12 November, hall B." not in "\n".join(m["content"] for m in llm.calls[0])

@@ -52,6 +52,8 @@ export type DoneData = {
   // A staff-approved answer served before search (SPEC F3)
   verified?: { id: string; question: string | null; sources?: VerifiedSource[]; verified_on?: string | null }
   suggestions?: Suggestion[]
+  // 9C C7: a fallback AI wrote this answer (the first provider was unavailable)
+  backup_provider?: boolean
 }
 
 export type ErrorData = Partial<DoneData> & { code: string; message: string }

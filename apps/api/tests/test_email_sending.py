@@ -78,8 +78,10 @@ def test_task_sends_through_the_configured_sender_and_masks_the_log(monkeypatch)
 async def test_celery_mailer_queues_the_task(monkeypatch):
     queued = []
     monkeypatch.setattr(email_task.send_email, "delay", lambda *args: queued.append(args))
-    await mail.CeleryMailer().send(MSG)
-    assert queued == [(MSG.to, MSG.subject, MSG.text)]
+    assert await mail.CeleryMailer().send(MSG) is False  # queued, not sent yet
+    assert queued == [(MSG.to, MSG.subject, MSG.text, None)]
+    await mail.CeleryMailer().send(MSG, escalation_id="e1")  # 9C TR9: the task records it
+    assert queued[-1] == (MSG.to, MSG.subject, MSG.text, "e1")
 
 
 def test_mailer_choice_follows_the_email_provider(settings):

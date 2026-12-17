@@ -67,13 +67,13 @@ _MONTH_WORD = (
 _ORDINAL = r"(?:st|nd|rd|th)?"
 # "3 December", "3rd of Dec", "3-5 November" / "3 to 5 November" (both days)
 _DAY_MONTH = re.compile(
-    rf"(?<![\d])(\d{{1,2}}){_ORDINAL}(?:\s*(?:-|–|to|and|&)\s*(\d{{1,2}}){_ORDINAL})?"
+    rf"(?<![\d])(\d{{1,2}}){_ORDINAL}(?:\s*(?:-|\u2013|to|and|&)\s*(\d{{1,2}}){_ORDINAL})?"
     rf"\s+(?:of\s+)?{_MONTH_WORD}(?![a-z])",
     re.I,
 )
 # "December 3", "Dec. 3rd", "November 3-5"
 _MONTH_DAY = re.compile(
-    rf"(?<![a-z]){_MONTH_WORD}\s+(\d{{1,2}}){_ORDINAL}(?:\s*(?:-|–|to)\s*(\d{{1,2}}){_ORDINAL})?"
+    rf"(?<![a-z]){_MONTH_WORD}\s+(\d{{1,2}}){_ORDINAL}(?:\s*(?:-|\u2013|to)\s*(\d{{1,2}}){_ORDINAL})?"
     r"(?![\d])",
     re.I,
 )

@@ -1,15 +1,21 @@
 // A student's own escalations and the coordinators' replies (SPEC F1). The API only ever
 // returns the caller's own.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { errorMessage } from '../api/client'
 import { EscalateDialog } from '../chat/EscalateDialog'
 import { Alert, Badge, Button, PageHeading } from '../components/ui'
-import { ESCALATION_LABEL, ESCALATION_TONE, formatWhen, useMyEscalations } from '../trust/api'
+import { useMe } from '../auth/session'
+import { ESCALATION_LABEL, ESCALATION_TONE, formatWhen, markEscalationsSeen, useMyEscalations } from '../trust/api'
 import { Empty, Loading } from '../trust/components'
 
 export function MyEscalationsPage() {
   const list = useMyEscalations()
   const [asking, setAsking] = useState(false)
+  const { data: me } = useMe()
+  // 9C C9: opening this page reads the new answers (the menu badge goes away)
+  useEffect(() => {
+    if (me && list.data) markEscalationsSeen(me.id, list.data.map((e) => e.answered_at))
+  }, [me, list.data])
   return (
     <div className="mx-auto w-full max-w-3xl px-4 py-4">
       <PageHeading actions={<Button onClick={() => setAsking(true)}>Ask a coordinator</Button>}>

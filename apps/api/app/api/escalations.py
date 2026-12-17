@@ -340,12 +340,13 @@ async def answer_escalation(
     if student is not None and not student.is_guest:
         message = escalation_answered_message(settings, student.email, escalation.question, text)
         try:
-            await get_mailer(request).send(message)
-        except Exception:  # Redis/Celery down: the student still sees it in the app
+            sent = await get_mailer(request).send(message, escalation_id=str(escalation.id))
+        except Exception:  # Redis/Celery down: the hourly job tries again (9C C9)
             log.exception("escalation_email_not_queued", escalation_id=str(escalation.id))
         else:
-            escalation.email_sent_at = utcnow()
-            await session.commit()
+            if sent:  # 9C TR9: a queued email is recorded by the task once really sent
+                escalation.email_sent_at = utcnow()
+                await session.commit()
     seconds = int((escalation.answered_at - escalation.created_at).total_seconds())
     log.info("escalation_answered", escalation_id=str(escalation.id), response_seconds=seconds)
     return await _staff_view(session, escalation, current)

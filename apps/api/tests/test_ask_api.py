@@ -549,3 +549,16 @@ async def test_an_answer_that_starts_with_the_words_not_found_is_kept(app, db_cl
     _, events = await ask(db_client, "When is the DBMS exam?")
     assert last(events)["answer_type"] == "answer"
     assert "12 November 2025" in last(events)["content"]
+
+
+async def test_an_answer_from_the_backup_provider_says_so(app, db_client, member):
+    # 9C C7: the weaker backup model answered: the chat shows a hint
+    groq = FakeLLM(provider="groq", model="gpt-oss", fail_times=5)
+    ollama = FakeLLM([ANSWER], provider="ollama", model="qwen-fake")
+    use_llms(app, groq, ollama)
+    _, events = await ask(db_client, "When is the DBMS exam?")
+    assert last(events)["provider"] == "ollama"
+    assert last(events)["backup_provider"] is True
+    use_llm(app, ANSWER)  # a chain with one provider: never "backup"
+    _, events = await ask(db_client, "When is the DBMS exam?")
+    assert last(events)["backup_provider"] is False

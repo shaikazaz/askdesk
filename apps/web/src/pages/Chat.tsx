@@ -43,6 +43,7 @@ type AssistantMessage = {
   verifiedOnly?: boolean
   suggestions?: Suggestion[] // SPEC D12: closest documents
   standalone?: string | null // 9C C5: the follow-up as AskDesk understood it
+  backup?: boolean // 9C C7: the backup AI answered
 }
 type Message = UserMessage | AssistantMessage
 
@@ -58,6 +59,9 @@ function AnswerBadges({ message }: { message: AssistantMessage }) {
       {message.answerType === 'clarify' && <Badge tone="blue">Please say a bit more</Badge>}
       {ocr && <Badge tone="amber">{OCR_NOTE}</Badge>}
       {message.verifiedOnly && <Badge tone="slate">Today: verified answers only</Badge>}
+      {message.backup && message.answerType === 'answer' && (
+        <Badge tone="amber">Backup AI answered: please check the source</Badge>
+      )}
     </div>
   )
 }
@@ -227,6 +231,7 @@ export function ChatPage() {
             verifiedOn: done.verified?.verified_on ?? null,
             verifiedSources: done.verified?.sources ?? [],
             suggestions: done.suggestions ?? [],
+            backup: done.backup_provider === true,
             streaming: false,
           }))
         } else if (event.type === 'error') {

@@ -322,7 +322,7 @@ async def test_the_answer_is_saved_when_the_email_cant_be_queued(
     app, as_user, db_session, ws, people
 ):
     class BrokenMailer:
-        async def send(self, message):
+        async def send(self, message, **kw):
             raise ConnectionError("redis down")
 
     app.state.mailer = BrokenMailer()
@@ -411,3 +411,96 @@ async def test_members_cant_take_or_answer(as_user, db_session, ws, people):
         f"/escalations/{e.id}/answer", json={"answer": "self"}, headers=csrf(client)
     )
     assert take.status_code == answer.status_code == 403
+
+
+# --- 9C C9 + TR9: the reply email is retried; "emailed" only when really sent -------------
+
+
+class QueueingMailer:
+    """Like Celery: queues and returns False (the task records the send later)."""
+
+    def __init__(self):
+        self.queued = []
+
+    async def send(self, message, *, escalation_id=None):
+        self.queued.append((message.to, escalation_id))
+        return False
+
+
+async def test_a_queued_email_is_not_reported_as_sent(app, as_user, db_session, ws, people):
+    app.state.mailer = QueueingMailer()
+    e = await make_escalation(db_session, ws, people["student"])
+    client = await as_user("staff")
+    body = (
+        await client.post(
+            f"/escalations/{e.id}/answer", json={"answer": "Yes."}, headers=csrf(client)
+        )
+    ).json()
+    assert body["email_sent_at"] is None  # queued only
+    assert app.state.mailer.queued == [("ravi@college.edu", str(e.id))]
+
+
+async def test_the_hourly_job_retries_unsent_reply_emails(db_session, settings, redis, ws, people):
+    from app.providers.fakes import FakeEmailSender
+    from app.services.escalation_mail import retry_unsent
+
+    now = utcnow()
+    old = await make_escalation(
+        db_session, ws, people["student"], status="answered", answer="Yes.",
+        answered_at=now - dt.timedelta(hours=2),
+    )  # fmt: skip
+    fresh = await make_escalation(
+        db_session, ws, people["student"], "fresh?", status="answered", answer="Yes.",
+        answered_at=now - dt.timedelta(minutes=5),
+    )  # fmt: skip
+    done = await make_escalation(
+        db_session, ws, people["student"], "done?", status="answered", answer="Yes.",
+        answered_at=now - dt.timedelta(hours=2), email_sent_at=now,
+    )  # fmt: skip
+    mailer = FakeEmailSender()
+    assert await retry_unsent(db_session, settings, mailer=mailer, redis=redis, now=now) == 1
+    assert [m.to for m in mailer.outbox] == ["ravi@college.edu"]
+    await db_session.refresh(old)
+    assert old.email_sent_at is not None
+    assert fresh.email_sent_at is None and done.email_sent_at == now
+    assert await retry_unsent(db_session, settings, mailer=mailer, redis=redis, now=now) == 0
+
+
+async def test_the_retry_gives_up_after_three_tries(db_session, settings, redis, ws, people):
+    from app.services.escalation_mail import retry_unsent
+
+    await make_escalation(
+        db_session, ws, people["student"], status="answered", answer="Yes.",
+        answered_at=utcnow() - dt.timedelta(hours=2),
+    )  # fmt: skip
+    mailer = QueueingMailer()
+    for _ in range(5):
+        await retry_unsent(db_session, settings, mailer=mailer, redis=redis)
+    assert len(mailer.queued) == 3
+
+
+def test_the_email_task_records_the_send_for_an_escalation(monkeypatch):
+    import uuid as _uuid
+
+    from app.tasks import email as email_task
+
+    marked = []
+
+    async def fake_mark(escalation_id):
+        marked.append(escalation_id)
+
+    monkeypatch.setattr(email_task, "mark_escalation_emailed", fake_mark)
+    from app.providers.fakes import FakeEmailSender
+
+    monkeypatch.setattr(email_task, "get_email_sender", lambda s: FakeEmailSender())
+    eid = str(_uuid.uuid4())
+    email_task.send_email.apply(args=("a@b.edu", "Hi", "Text", eid)).get()
+    assert marked == [_uuid.UUID(eid)]
+    email_task.send_email.apply(args=("a@b.edu", "Hi", "Text")).get()
+    assert len(marked) == 1
+
+
+def test_the_retry_runs_every_hour():
+    from app.worker import celery_app
+
+    assert celery_app.conf.beat_schedule["escalation-emails"]["task"] == "escalations.retry_emails"

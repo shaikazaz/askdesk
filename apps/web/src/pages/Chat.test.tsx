@@ -217,6 +217,16 @@ describe('chat page', () => {
     expect(await screen.findByText(/Answering: .Is tomorrow a holiday for the CSE department\?./)).toBeInTheDocument()
   })
 
+  it('says when the backup AI answered (9C C7)', async () => {
+    mockApi({
+      'GET /me': json(makeMe()),
+      'POST /ask': streamResponse(['meta', META], ['done', done('Yes [S1].', { backup_provider: true })]),
+    })
+    renderAt('/chat')
+    await typeAndAsk('Is there an exam?')
+    expect(await screen.findByText('Backup AI answered: please check the source')).toBeInTheDocument()
+  })
+
   it('shows the "Not found" badge', async () => {
     mockApi({
       'GET /me': json(makeMe()),
