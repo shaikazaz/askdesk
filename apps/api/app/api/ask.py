@@ -147,8 +147,10 @@ async def ask(
     roll = workspace_roll_pattern(current.workspace)
     question = mask_personal_data(question, roll)
     # E5: per-user (guests: per-IP) limits -> 429; daily workspace cap -> verified only.
-    await check_ask_limits(redis, settings, user=current.user, ip=ratelimit.client_ip(request))
-    quota = WorkspaceQuota(redis, current.workspace_id, settings.DAILY_REQUEST_CAP)
+    remaining = await check_ask_limits(
+        redis, settings, user=current.user, ip=ratelimit.client_ip(request)
+    )
+    quota = WorkspaceQuota.for_workspace(redis, settings, current.workspace)
     verified_only = await quota.reached()
     conversation, history = await _conversation(
         session, current, body.conversation_id, question, roll
@@ -176,7 +178,8 @@ async def ask(
         history=history,
         preview_drafts=body.preview_drafts,
         verified_only=verified_only,
-        on_llm_use=quota.consume,
+        on_llm_use=quota.try_consume,
+        remaining_today=remaining,
         verified_matching=await flags.is_enabled(
             session, current.workspace_id, flags.VERIFIED_MATCHING
         ),

@@ -147,22 +147,22 @@ async def test_private_workspace_with_only_gemini_gets_no_provider():
     assert gemini.calls == []
 
 
-async def test_public_demo_workspace_may_fall_back_to_gemini():
-    ollama = FakeLLM(provider="ollama", fail_times=ALWAYS_FAILS)
+async def test_public_demo_workspace_tries_gemini_first_then_falls_back():
+    # 9C Q2: demo guests must not use up the college's Groq quota
+    groq = FakeLLM(["groq answer"], provider="groq")
     gemini = FakeLLM(["demo answer"], provider="gemini")
-    result = await chain(ollama, gemini).complete(MESSAGES, scope=DEMO)
-    assert result.text == "demo answer"
-    items = await collect(
-        chain(FakeLLM(provider="ollama", fail_times=9), gemini).stream(MESSAGES, scope=DEMO)
-    )
-    assert items[0].provider == "gemini"
+    result = await chain(groq, gemini).complete(MESSAGES, scope=DEMO)
+    assert result.text == "demo answer" and groq.calls == []
+    broken = FakeLLM(provider="gemini", fail_times=ALWAYS_FAILS)
+    items = await collect(chain(groq, broken).stream(MESSAGES, scope=DEMO))
+    assert items[0].provider == "groq"
 
 
 def test_clients_for_filters_gemini_only_for_private_workspaces():
     ollama, gemini = FakeLLM(provider="ollama"), FakeLLM(provider="gemini")
     c = chain(ollama, gemini)
     assert c.clients_for(PRIVATE) == [ollama]
-    assert c.clients_for(DEMO) == [ollama, gemini]
+    assert c.clients_for(DEMO) == [gemini, ollama]  # 9C Q2: Gemini first for the demo
 
 
 def test_guard_blocks_gemini_for_private_data_as_a_second_check():

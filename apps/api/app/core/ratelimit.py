@@ -122,6 +122,13 @@ async def add_daily(redis: Redis, name: str, ident: str, *, now: dt.datetime | N
     return count
 
 
+async def undo_daily(
+    redis: Redis, name: str, ident: str, *, now: dt.datetime | None = None
+) -> None:
+    """Take back one add_daily (a call that was refused after counting)."""
+    await redis.decr(_daily_key(name, ident, now))
+
+
 async def daily_count(
     redis: Redis, name: str, ident: str, *, now: dt.datetime | None = None
 ) -> int:

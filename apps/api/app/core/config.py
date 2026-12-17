@@ -128,7 +128,8 @@ class Settings(BaseSettings):
     # Question limits (SPEC E5). Days are counted in Asia/Kolkata.
     QUESTION_MAX_CHARS: int = 500
     MEMBER_ASK_PER_MINUTE: int = 10
-    MEMBER_ASK_PER_DAY: int = 100
+    # 9C Q1 (pending owner approval): Groq's free tier gives ~40 answers a day per model.
+    MEMBER_ASK_PER_DAY: int = 15
     GUEST_ASK_PER_MINUTE: int = 5  # per IP
     GUEST_ASK_PER_DAY: int = 30  # per IP
     # Verified answers (SPEC F3, E5, E6): served for a near-identical question only.
@@ -151,8 +152,13 @@ class Settings(BaseSettings):
     EMAIL_FROM: str = "AskDesk <no-reply@askdesk.local>"
 
     APP_BASE_URL: str = "http://localhost:5173"
-    # LLM questions per workspace per day; after that only verified answers (SPEC E5).
-    DAILY_REQUEST_CAP: int = 500
+    # LLM CALLS per workspace per day (a follow-up rewrite counts too); after that only
+    # verified answers (SPEC E5). 9C Q1-Q2 (pending owner approval): Groq's free tier allows
+    # ~40 answers a day per model and every workspace shares one key, so there is also one
+    # global cap; the public demo has its own, smaller cap.
+    DAILY_REQUEST_CAP: int = 35
+    LLM_GLOBAL_DAILY_CAP: int = 80
+    DEMO_DAILY_CAP: int = 10
 
     # Accounts and sessions (SPEC A2-A8)
     ACCESS_TOKEN_MINUTES: int = 15

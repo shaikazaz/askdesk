@@ -96,9 +96,14 @@ class LLMChain:
         )
 
     def clients_for(self, scope: DataScope) -> list[LLMClient]:
-        """The clients this workspace's data may be sent to, in fallback order."""
+        """The clients this workspace's data may be sent to, in fallback order.
+
+        The public demo tries the demo-only providers (Gemini) FIRST, then the rest in
+        LLM_PROVIDERS order (9C Q2, pending owner approval): demo guests must not use up the
+        college's shared Groq quota."""
         if scope.is_public_demo:
-            return list(self.clients)
+            demo_only = [c for c in self.clients if is_public_demo_only(c)]
+            return demo_only + [c for c in self.clients if not is_public_demo_only(c)]
         return [c for c in self.clients if not is_public_demo_only(c)]
 
     async def _wait(self, attempt: int) -> None:

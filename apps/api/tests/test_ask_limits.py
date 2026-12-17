@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.core import ratelimit
+from app.core.config import Settings
 from app.models import Message
 from app.services.answer import DAILY_CAP_MESSAGE
 from tests.ask_helpers import ask, last, names, use_llm
@@ -55,7 +56,11 @@ async def count_messages(session) -> int:
 
 
 def test_default_limits_match_the_spec(settings):
-    assert (settings.MEMBER_ASK_PER_MINUTE, settings.MEMBER_ASK_PER_DAY) == (10, 100)
+    assert (settings.MEMBER_ASK_PER_MINUTE, settings.MEMBER_ASK_PER_DAY) == (10, 15)  # 9C Q1
+    # the code defaults (a developer's .env may still say DAILY_REQUEST_CAP=500)
+    defaults = {k: f.default for k, f in Settings.model_fields.items()}
+    assert (defaults["DAILY_REQUEST_CAP"], defaults["LLM_GLOBAL_DAILY_CAP"]) == (35, 80)
+    assert defaults["DEMO_DAILY_CAP"] == 10
     assert (settings.GUEST_ASK_PER_MINUTE, settings.GUEST_ASK_PER_DAY) == (5, 30)
     assert settings.QUESTION_MAX_CHARS == 500
 
@@ -205,13 +210,83 @@ async def test_weak_questions_do_not_use_the_cap(app, db_client, db_session, set
     assert await ratelimit.daily_count(redis, "ws-llm", str(ws.id)) == 1
 
 
-async def test_a_follow_up_counts_once(app, db_client, db_session, settings, ws, redis):
+async def test_every_llm_call_counts(app, db_client, db_session, settings, ws, redis):
+    # 9C Q3: the follow-up rewrite is a Groq call too (it counted once per question before)
     await as_member(db_client, db_session, settings, ws)
     use_llm(app, ANSWER, "When is the DBMS exam?", ANSWER)
     _, first = await ask(db_client, Q)
     await ask(db_client, "and again?", conversation_id=last(first)["conversation_id"])
-    # 1 for the first question + 1 for the follow-up (its rewrite and answer count once)
-    assert await ratelimit.daily_count(redis, "ws-llm", str(ws.id)) == 2
+    # 1 for the first answer + 2 for the follow-up (rewrite + answer)
+    assert await ratelimit.daily_count(redis, "ws-llm", str(ws.id)) == 3
+    assert await ratelimit.daily_count(redis, "llm-all", "all") == 3
+
+
+async def test_the_cap_reached_between_rewrite_and_answer_stops_the_answer(
+    app, db_client, db_session, settings, ws, redis
+):
+    await as_member(db_client, db_session, settings, ws)
+    use_llm(app, ANSWER)
+    _, first = await ask(db_client, Q)
+    set_limits(app, DAILY_REQUEST_CAP=2)  # 1 used: the rewrite may run, the answer may not
+    llm = use_llm(app, "When is the DBMS exam?", ANSWER)
+    _, events = await ask(db_client, "and again?", conversation_id=last(first)["conversation_id"])
+    assert len(llm.calls) == 1  # only the rewrite
+    assert (last(events)["code"], last(events)["message"]) == ("daily_cap", DAILY_CAP_MESSAGE)
+    assert await ratelimit.daily_count(redis, "ws-llm", str(ws.id)) == 2  # never above the cap
+
+
+async def test_one_global_cap_for_all_workspaces(
+    app, db_client, db_session, settings, ws, make_client
+):
+    # 9C Q1: every workspace shares one Groq key
+    set_limits(app, LLM_GLOBAL_DAILY_CAP=1)
+    use_llm(app, *[ANSWER] * 3)
+    await as_member(db_client, db_session, settings, ws)
+    _, a = await ask(db_client, Q)
+    other_ws = await make_workspace(db_session)
+    await make_doc_with_chunks(db_session, other_ws, [EXAM])
+    await matching_off(db_session, other_ws)
+    other = make_client()
+    await as_member(other, db_session, settings, other_ws)
+    _, b = await ask(other, Q)
+    assert last(a)["answer_type"] == "answer"
+    assert last(b)["code"] == "daily_cap"
+    assert "used up" in last(b)["message"] and "verified answers still work" in last(b)["message"]
+
+
+async def test_the_demo_has_its_own_smaller_cap(app, make_client, db_session, settings, demo):
+    # 9C Q2
+    set_limits(app, DEMO_DAILY_CAP=1)
+    use_llm(app, *[ANSWER] * 3)
+    client = make_client()
+    guest = await make_guest(db_session, demo)
+    await log_in(client, db_session, settings, guest)
+    _, first = await ask(client, Q)
+    _, second = await ask(client, Q)
+    assert last(first)["answer_type"] == "answer"
+    assert last(second)["code"] == "daily_cap"
+
+
+async def test_two_requests_at_once_never_pass_the_cap(redis, ws):
+    # 9C Q3: INCR-then-compare: of 10 parallel calls with 3 left, exactly 3 are allowed.
+    import asyncio
+
+    from app.services.ask_limits import WorkspaceQuota
+
+    quota = WorkspaceQuota(redis, ws.id, 3, global_cap=100)
+    results = await asyncio.gather(*(quota.try_consume() for _ in range(10)))
+    assert sum(results) == 3
+    assert await quota.used() == 3 and await quota.global_used() == 3
+
+
+async def test_meta_says_how_many_questions_are_left(app, db_client, db_session, settings, ws):
+    set_limits(app, MEMBER_ASK_PER_DAY=15)
+    await as_member(db_client, db_session, settings, ws)
+    use_llm(app, ANSWER, ANSWER)
+    _, events = await ask(db_client, Q)
+    assert events[0][1]["remaining_today"] == 14
+    _, events = await ask(db_client, Q)
+    assert events[0][1]["remaining_today"] == 13
 
 
 async def test_cap_is_per_workspace(app, db_client, db_session, settings, ws, make_client):

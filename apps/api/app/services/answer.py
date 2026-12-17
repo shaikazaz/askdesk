@@ -66,8 +66,8 @@ LLM_DOWN_MESSAGE = "The AI helper is not available right now. Please try again i
 STREAM_BROKEN_MESSAGE = "The answer stopped halfway. Please ask again."
 INTERNAL_MESSAGE = "Something went wrong while answering. Please try again."
 DAILY_CAP_MESSAGE = (
-    "Today's AI answer limit for this workspace has been reached, so only verified answers "
-    "are available until midnight. Please try again tomorrow or ask a coordinator."
+    "Today's AI answers are used up; verified answers still work. "
+    "Please try again tomorrow or ask a coordinator."
 )
 
 
@@ -94,7 +94,8 @@ class AskContext:
     # Daily workspace cap reached (SPEC E5): no LLM call, verified answers only.
     verified_only: bool = False
     started: float = field(default_factory=time.perf_counter)
-    # Called once, right before the first LLM call of this question (daily cap, E5).
+    # Called right before EVERY LLM call (follow-up rewrite, search rewrite, answer): an async
+    # callable that returns False when the daily cap is reached (E5, 9C Q3). None: no cap.
     on_llm_use: Any = None
     # SPEC F3: the workspace flag, and "Not my question" (skip the verified answer).
     verified_matching: bool = False
@@ -106,6 +107,8 @@ class AskContext:
     # SPEC D6: the chain that rewrites a messy question for search (None: no rewrite)
     search_rewrite_chain: LLMChain | None = None
     search_rewriter: Any = None  # a ready rewriter (the eval runner's cached one) wins
+    # Questions this user has left today (None: guests / not counted), sent in meta (ST10).
+    remaining_today: int | None = None
 
 
 @dataclass
@@ -154,6 +157,8 @@ def _rewriter(ctx: AskContext, scope: DataScope):
         return None
 
     async def rewrite(question: str, notes: list[str]):
+        if not await _use_llm(ctx):  # 9C Q3: the search rewrite costs quota too
+            return None
         return await rewrite_for_search(chain, scope, question, notes=notes)
 
     return rewrite
@@ -277,10 +282,12 @@ async def _verified(
     return [Event("token", {"text": match.answer}), await _finish(ctx, outcome)]
 
 
-async def _use_llm(ctx: AskContext) -> None:
-    if ctx.on_llm_use is not None:
-        callback, ctx.on_llm_use = ctx.on_llm_use, None  # once per question
-        await callback()
+async def _use_llm(ctx: AskContext) -> bool:
+    """Count one LLM call against the daily caps (9C Q3). False = cap reached: don't call."""
+    if ctx.on_llm_use is None:
+        return True
+    allowed = await ctx.on_llm_use()
+    return allowed is not False
 
 
 async def answer_events(ctx: AskContext) -> AsyncIterator[Event]:
@@ -304,8 +311,8 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
 
     # D3: follow-up -> standalone question (needs the LLM, so not in verified-only mode)
     history = [] if ctx.verified_only else ctx.history
-    if history:
-        await _use_llm(ctx)
+    if history and not await _use_llm(ctx):
+        ctx.verified_only, history = True, []  # the cap was reached just now
     rewrite = await rewrite_question(
         ctx.chain, scope, history, question, history_limit=s.REWRITE_HISTORY_MESSAGES
     )
@@ -319,6 +326,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             "standalone_question": standalone,
             "prompt_version": s.ANSWER_PROMPT_VERSION,
             "mode": "verified_only" if ctx.verified_only else "normal",
+            "remaining_today": ctx.remaining_today,
         },
     )
     # Search never sees masked personal data (9C P1): "AP*****03" only adds noise.
@@ -407,7 +415,19 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         cited.update(found)
         return [Event("citation", sources[n].citation()) for n in found]
 
-    await _use_llm(ctx)
+    if not await _use_llm(ctx):  # E5: the cap was reached while this question was searched
+        events = (
+            None
+            if ctx.skip_verified
+            else await _verified(ctx, standalone, vector, reason="daily_cap")
+        )
+        if events is None:
+            events = [
+                await _finish(ctx, Outcome("error", DAILY_CAP_MESSAGE, error_code="daily_cap"))
+            ]
+        for event in events:
+            yield event
+        return
     try:
         async for item in ctx.chain.stream(messages, scope=scope, on_usage=usage.append):
             if isinstance(item, StreamStarted):
