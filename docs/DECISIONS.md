@@ -7,6 +7,8 @@ Approve or change each row (details in the sections below). Rows taken while the
 
 | # | Prompt | Decision in short | Owner |
 |---|--------|-------------------|-------|
+| D60 | 9F | Keyword search ignores comparison words (difference, vs, explain, meaning); Ollama findings: small-model misses caught by the number guard; prompt-example change left for the owner's Groq run | ☐ approve ☐ change |
+| D59 | 9F | Longevity: DEMO_TODAY 2026-12-17 for the demo only; images pinned by digest; Dependabot weekly without majors; weekly CI with browser tests; fresh-clone job; MAINTENANCE.md | ☐ approve ☐ change |
 | D58 | 9E | MIT licence; README numbers only from files (pilot 89.5% correct, not 92.9%: no file has that number) | ☐ approve ☐ change |
 | D57 | 9E | first_token_ms, perf_report.py, CI concurrency smoke | ☐ approve ☐ change |
 | D56 | 9E | Demo showcase: 8 fictional circulars, 8 Try-these verified answers, demo cap message, banner, staff tour | ☐ approve ☐ change |
