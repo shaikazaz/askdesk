@@ -43,7 +43,7 @@ Prompt 9E (final features, demo showcase, numbers): done (2026-12-17). Decisions
 - [x] E8 This freeze; every pending decision in the table at the top of DECISIONS.md, newest first
 
 ## Prompt 9D
-Prompt 9D (UI polish with Hallmark + Unslop): done (2026-12-17). Decisions D47-D51 pending owner approval; the owner picks direction A or B in `private/ui/compare.html`.
+Prompt 9D (UI polish with Hallmark + Unslop): done (2026-12-17). Decisions D48-D51 pending owner approval; the owner chose look A on 2026-12-18 (D47).
 - [x] 9C.1 Two directions: A "editorial notice board" (built) and B "modern minimal" (screenshots only), side by side in private/ui/compare.html (D47)
 - [x] 9C.2 DESIGN.md + `@theme` tokens (Tailwind's own colours switched off: ink, seal, ok, warn, danger, verified), self-hosted IBM Plex Sans + Source Serif 4, lucide-react (D48)
 - [x] 9C.0 Not-AI-generated gate: docs/design/NOT-AI-CHECKLIST.md (all points pass), `src/design-gate.test.ts` (banned words, no "!" or emoji, two radii, one shadow, five sizes, no Tailwind colours); serif "A" favicon instead of a chat bubble
