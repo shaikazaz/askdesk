@@ -14,6 +14,7 @@ import uuid
 
 import structlog
 from starlette.datastructures import Headers, MutableHeaders
+from starlette.requests import ClientDisconnect
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.errors import INTERNAL_ERROR_MESSAGE, error_response
@@ -58,6 +59,10 @@ class RequestContextMiddleware:
         started_at = time.perf_counter()
         try:
             await self.app(scope, receive, send_with_header)
+        except ClientDisconnect:
+            # 9G: the tab closed or the phone locked mid-response: normal, not a crash (the
+            # answer saved its own "closed mid-answer" row); nothing more to send
+            log.info("client_disconnected", method=scope["method"], path=scope["path"])
         except Exception:
             log.exception("unhandled_exception", method=scope["method"], path=scope["path"])
             if response_started:

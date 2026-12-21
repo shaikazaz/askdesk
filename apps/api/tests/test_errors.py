@@ -90,3 +90,33 @@ async def test_crash_is_logged_with_request_id(settings, capsys):
     crash = [r for r in records if r.get("event") == "unhandled_exception"]
     assert crash and crash[0]["request_id"] == response.headers["X-Request-ID"]
     assert "RuntimeError" in crash[0]["exception"]  # the trace stays in the server log
+
+
+async def test_a_closed_tab_is_logged_as_info_not_as_a_crash(settings, capsys):
+    # 9G G-AN2: every closed tab mid-answer logged "unhandled_exception" (an error for Sentry)
+    import json
+
+    from starlette.requests import ClientDisconnect
+
+    from app.core.request_context import RequestContextMiddleware
+
+    async def streams_then_loses_the_client(scope, receive, send):
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        raise ClientDisconnect()
+
+    create_app(settings)  # configures the JSON logging
+    capsys.readouterr()
+    middleware = RequestContextMiddleware(streams_then_loses_the_client)
+    scope = {"type": "http", "method": "POST", "path": "/ask", "headers": []}
+
+    async def receive():
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        return None
+
+    await middleware(scope, receive, send)  # no exception for the server
+    records = [json.loads(x) for x in capsys.readouterr().out.splitlines() if x.strip()]
+    events = [r.get("event") for r in records]
+    assert "unhandled_exception" not in events
+    assert "client_disconnected" in events

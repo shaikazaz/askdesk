@@ -17,6 +17,7 @@ provider, model and prompt_version.
 """
 
 import asyncio
+import contextlib
 import datetime as dt
 import time
 import uuid
@@ -24,6 +25,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
 
+import anyio
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -249,7 +251,7 @@ def _ms(ctx: AskContext) -> int:
     return int((time.perf_counter() - ctx.started) * 1000)
 
 
-async def _save(ctx: AskContext, outcome: Outcome) -> Message:
+async def _save(ctx: AskContext, outcome: Outcome, session: AsyncSession | None = None) -> Message:
     message = Message(
         workspace_id=ctx.workspace_id,
         conversation_id=ctx.conversation_id,
@@ -270,8 +272,9 @@ async def _save(ctx: AskContext, outcome: Outcome) -> Message:
     )
     if message.first_token_ms is None:  # shown all at once: the first text came with the end
         message.first_token_ms = message.latency_ms
-    ctx.session.add(message)
-    await ctx.session.commit()
+    session = session or ctx.session
+    session.add(message)
+    await session.commit()
     return message
 
 
@@ -365,15 +368,25 @@ DISCONNECTED_MESSAGE = "The answer stopped because the page was closed. Please a
 
 
 async def _save_disconnected(ctx: AskContext) -> None:
-    """9C2 AN2: the phone locked or the tab closed mid-answer. The quota was used, so the
-    question is saved with an error row (shielded: the request task is being cancelled)."""
+    """9C2 AN2 + 9G G-AN2: the phone locked or the tab closed mid-answer. The quota was used,
+    so the question is saved with an error row. Fully shielded (an anyio cancel scope cancels
+    every later await otherwise) and with a FRESH session: the request's session may be in
+    the middle of something, and it is closed when the request ends (on 18 Dec the save ran
+    in a late finalizer and was lost: conversation de05d20d)."""
     try:
-        await ctx.session.rollback()
-        await asyncio.shield(
-            _save(ctx, Outcome("error", DISCONNECTED_MESSAGE, error_code="client_gone"))
-        )
-    except Exception:  # the connection may already be gone: nothing more to do
-        log.warning("answer_disconnect_not_saved")
+        with anyio.CancelScope(shield=True):
+            with contextlib.suppress(Exception):
+                await ctx.session.rollback()
+            async with AsyncSession(
+                bind=ctx.session.bind,
+                join_transaction_mode="create_savepoint",
+                expire_on_commit=False,
+            ) as fresh:
+                outcome = Outcome("error", DISCONNECTED_MESSAGE, error_code="client_gone")
+                await _save(ctx, outcome, session=fresh)
+        log.info("answer_disconnect_saved")
+    except Exception:  # the database itself is gone: nothing more to do
+        log.warning("answer_disconnect_not_saved", exc_info=True)
 
 
 async def answer_events(ctx: AskContext) -> AsyncIterator[Event]:

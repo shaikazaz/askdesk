@@ -729,3 +729,89 @@ async def test_a_close_call_refusal_offers_the_coordinator(db_client, member, qu
     done = last(events)
     assert done["answer_type"] == "refused"
     assert done.get("offer_coordinator", False) is offer
+
+
+async def test_closing_the_page_mid_answer_saves_an_error_row_through_the_real_request(
+    app, db_client, db_session, member
+):
+    # 9G G-AN2: proven real on 18 Dec (a user row, no assistant row, no "not saved" log). This
+    # drives the real ASGI path: Starlette notices the disconnect and cancels the stream
+    # through an anyio cancel scope, as a closed tab does.
+    import asyncio
+    import contextlib
+    import json
+
+    from starlette.requests import ClientDisconnect
+
+    from app.providers.fakes import FakeLLM
+    from app.services.answer import DISCONNECTED_MESSAGE
+    from tests.auth_helpers import CSRF_COOKIE, CSRF_HEADER
+
+    class SlowLLM(FakeLLM):
+        async def stream(self, messages, **options):
+            async for piece in super().stream(messages, **options):
+                await asyncio.sleep(0.02)
+                yield piece
+
+    workspace_id = member.workspace_id  # read now: the save rolls the request session back
+    use_llms(app, SlowLLM(["The DBMS exam is in hall B on 12 November 2025 [S1]. " * 6]))
+    cookies = "; ".join(f"{k}={v}" for k, v in db_client.cookies.items())
+    headers = [
+        (b"host", b"test"),
+        (b"content-type", b"application/json"),
+        (b"cookie", cookies.encode()),
+        (CSRF_HEADER.lower().encode(), db_client.cookies.get(CSRF_COOKIE).encode()),
+    ]
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.4"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "https",
+        "path": "/ask",
+        "raw_path": b"/ask",
+        "query_string": b"",
+        "root_path": "",
+        "headers": headers,
+        "client": ("127.0.0.1", 50000),
+        "server": ("test", 443),
+    }
+    body_sent, first_token = False, asyncio.Event()
+    statuses: list[int] = []
+
+    async def receive():
+        nonlocal body_sent
+        if not body_sent:
+            body_sent = True
+            return {
+                "type": "http.request",
+                "body": json.dumps({"question": "When is the DBMS exam?"}).encode(),
+            }
+        await asyncio.Event().wait()  # uvicorn (ASGI 2.4): the disconnect shows up in send()
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        if message["type"] == "http.response.start":
+            statuses.append(message["status"])
+        if message["type"] == "http.response.body" and first_token.is_set():
+            raise OSError("client disconnected")  # what uvicorn's send does after a close
+        if message["type"] == "http.response.body" and b"event: token" in message.get("body", b""):
+            first_token.set()
+
+    with contextlib.suppress(OSError, ClientDisconnect):  # the server gets these
+        await asyncio.wait_for(app(scope, receive, send), timeout=20)
+    assert statuses == [200] and first_token.is_set()
+    rows = (
+        (
+            await db_session.execute(
+                select(Message)
+                .where(Message.workspace_id == workspace_id)
+                .order_by(Message.created_at)
+                .execution_options(populate_existing=True)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert [m.role for m in rows] == ["user", "assistant"]
+    assert rows[1].answer_type == "error" and rows[1].content == DISCONNECTED_MESSAGE

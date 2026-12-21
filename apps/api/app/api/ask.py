@@ -13,6 +13,7 @@ import uuid
 from collections.abc import AsyncIterator
 from typing import Annotated
 
+import anyio
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
@@ -70,6 +71,20 @@ class AskIn(BaseModel):
         default=False,
         description='"Not my question": skip the verified answer, use normal search (SPEC F3).',
     )
+
+
+class ClosingStreamingResponse(StreamingResponse):
+    """9G G-AN2: when the client goes away, Starlette stops reading the stream but doesn't
+    close it; Python closed it later (garbage collection), after the request's database
+    session was gone, so the "closed mid-answer" row was never saved. Close it here, inside
+    the request, shielded from the cancellation."""
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            with anyio.CancelScope(shield=True):
+                await self.body_iterator.aclose()  # type: ignore[attr-defined]
 
 
 def sse(event: Event) -> str:
@@ -194,10 +209,15 @@ async def ask(
     )
 
     async def stream() -> AsyncIterator[str]:
-        async for event in answer_events(ctx):
-            yield sse(event)
+        events = answer_events(ctx)
+        try:
+            async for event in events:
+                yield sse(event)
+        finally:
+            with anyio.CancelScope(shield=True):
+                await events.aclose()  # 9G G-AN2: answer_events saves a disconnect now
 
-    return StreamingResponse(stream(), media_type="text/event-stream", headers=SSE_HEADERS)
+    return ClosingStreamingResponse(stream(), media_type="text/event-stream", headers=SSE_HEADERS)
 
 
 class SearchHitOut(BaseModel):
