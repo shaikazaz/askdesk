@@ -45,6 +45,7 @@ type AssistantMessage = {
   notMine?: boolean // "Not my question" was pressed
   verifiedOnly?: boolean
   suggestions?: Suggestion[] // SPEC D12: closest documents
+  offerCoordinator?: boolean // 9G G-E2: a close-call refusal
   standalone?: string | null // 9C C5: the follow-up as AskDesk understood it
   backup?: boolean // 9C C7: the backup AI answered
   removed?: number // 9D ST2: sentences the source check removed
@@ -371,6 +372,7 @@ export function ChatPage() {
             verifiedOn: done.verified?.verified_on ?? null,
             verifiedSources: done.verified?.sources ?? [],
             suggestions: done.suggestions ?? [],
+            offerCoordinator: done.offer_coordinator === true,
             backup: done.backup_provider === true,
             removed: (done.checks?.dropped_uncited ?? 0) + (done.checks?.dropped_ungrounded ?? 0),
             answeredAt: new Date().toISOString(),
@@ -544,7 +546,7 @@ export function ChatPage() {
                   </Button>
                 </div>
               )}
-              {!m.streaming && (m.answerType === 'not_found' || m.answerType === 'personal') && canEscalate && m.messageId && (
+              {!m.streaming && (m.answerType === 'not_found' || m.answerType === 'personal' || (m.answerType === 'refused' && m.offerCoordinator)) && canEscalate && m.messageId && (
                 <div className="flex flex-col gap-1 border-t border-ink-200 pt-2">
                   <p className="text-sm text-ink-600">A coordinator can answer this for you.</p>
                   <div>
@@ -564,7 +566,7 @@ export function ChatPage() {
                 <FeedbackBar
                   messageId={m.messageId}
                   // 9F: a not-found or personal-record answer already offers the button
-                  canEscalate={canEscalate && m.answerType !== 'not_found' && m.answerType !== 'personal'}
+                  canEscalate={canEscalate && m.answerType !== 'not_found' && m.answerType !== 'personal' && !(m.answerType === 'refused' && m.offerCoordinator)}
                   onEscalate={() => setEscalating({ messageId: m.messageId, question: m.asked })}
                 />
               )}

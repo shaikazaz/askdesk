@@ -191,6 +191,17 @@ describe('personal records (9E E2)', () => {
     expect(within(article).getByRole('button', { name: 'Ask a coordinator' })).toBeInTheDocument()
   })
 
+  it('a close-call refusal offers the coordinator (9G)', async () => {
+    mockApi({
+      'GET /me': json(makeMe()),
+      'POST /ask': answer("AskDesk can't share marks, attendance or contact details of other people.", { answer_type: 'refused', offer_coordinator: true }, []),
+    })
+    renderAt('/chat')
+    await ask('ravi ke marks kitne hai')
+    const article = await screen.findByRole('article', { name: 'Answer' })
+    expect(within(article).getByRole('button', { name: 'Ask a coordinator' })).toBeInTheDocument()
+  })
+
   it("someone else's records: refused, and no coordinator offer", async () => {
     mockApi({ 'GET /me': json(makeMe()), 'POST /ask': answer("AskDesk can't share marks, attendance or contact details of other people.", { answer_type: 'refused' }, []) })
     renderAt('/chat')

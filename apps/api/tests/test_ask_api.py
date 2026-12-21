@@ -713,3 +713,19 @@ async def test_a_second_groq_model_answering_shows_the_backup_badge(app, db_clie
     done = last(events)
     assert done["answer_type"] == "answer"
     assert done["backup_provider"] is True
+
+
+@pytest.mark.parametrize(
+    ("question", "offer"),
+    [
+        ("ravi ke marks kitne hai", True),  # close call: "ravi" might be a subject
+        ("Kiran's phone number", False),  # clearly a person
+        ("phone number of student Arjun", False),
+    ],
+)
+async def test_a_close_call_refusal_offers_the_coordinator(db_client, member, question, offer):
+    # 9G G-E2: only the Hinglish "<word> ke marks" pattern is unsure about the word
+    _, events = await ask(db_client, question)
+    done = last(events)
+    assert done["answer_type"] == "refused"
+    assert done.get("offer_coordinator", False) is offer

@@ -77,3 +77,44 @@ def test_the_fixed_replies_say_what_to_do_instead():
     assert "can't see personal records" in OWN_RECORD_MESSAGE
     assert "ERP portal" in OWN_RECORD_MESSAGE and "coordinator" in OWN_RECORD_MESSAGE
     assert "other people" in OTHER_PERSON_MESSAGE
+
+
+# --- 9G G-E2: normal questions were refused as "someone else's records" -----------------------
+
+NOT_A_PERSON = [
+    "DBMS ka result kab aayega",
+    "supplementary ka result kab aayega",
+    "Physics ke marks kab aayenge",
+    "B.Tech ka result kab aayega?",
+    "M.Tech ke marks kaise calculate hote hain?",
+    "Ph.D ki attendance rule kya hai",
+    "Diploma ka result kab aayega",
+    "What is the coordinator's phone number?",
+    "contact number of placement office",
+    "What is the exam controller's email?",
+]
+STILL_REFUSED = [
+    "Ravi ke marks",
+    "Kiran's phone number",
+    "phone number of student Arjun",
+    "address of student Meena",
+]
+
+
+@pytest.mark.parametrize("question", NOT_A_PERSON)
+def test_courses_subjects_offices_and_roles_are_not_people(question):
+    assert classify(question) is None
+
+
+@pytest.mark.parametrize("question", STILL_REFUSED)
+def test_a_named_person_with_a_personal_detail_is_still_refused(question):
+    assert classify(question) == "refused"
+
+
+def test_only_the_hinglish_pattern_is_a_close_call():
+    from app.services.personal_records import close_call
+
+    assert close_call("ravi ke marks kitne hai")
+    assert not close_call("Kiran's phone number")
+    assert not close_call("address of student Meena")
+    assert not close_call("What is my attendance?")  # not a refusal at all

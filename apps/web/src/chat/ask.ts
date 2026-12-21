@@ -59,6 +59,7 @@ export type DoneData = {
   suggestions?: Suggestion[]
   // 9C C7: a fallback AI wrote this answer (the first provider was unavailable)
   backup_provider?: boolean
+  offer_coordinator?: boolean // 9G: a close-call refusal still offers the coordinator
   // sentences the source check removed (9C2 ST2), shown by the chat (9D)
   checks?: { dropped_uncited?: number; dropped_ungrounded?: number; moved_citations?: number }
 }

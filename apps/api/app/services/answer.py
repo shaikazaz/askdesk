@@ -54,6 +54,7 @@ from app.services.grounding import day_months, ground_answer, numbers_in, questi
 from app.services.language import language_note
 from app.services.permissions import Viewer, document_filter
 from app.services.personal_records import classify as classify_personal
+from app.services.personal_records import close_call as personal_close_call
 from app.services.personal_records import reply_for as personal_reply
 from app.services.prompts import answer_messages, format_today, today_in_kolkata
 from app.services.query_rewrite import rewrite_for_search
@@ -160,6 +161,8 @@ class Outcome:
     backup_provider: bool = False
     # SPEC D12: the closest documents when nothing was found (title, date, chunk to open)
     suggestions: list[dict] = field(default_factory=list)
+    # 9G G-E2: a close-call refusal still offers "Ask a coordinator"
+    offer_coordinator: bool = False
 
 
 TRIED_WHEN_WEAK = 5  # hits listed for staff when search was too weak to call the LLM
@@ -299,6 +302,8 @@ async def _finish(ctx: AskContext, outcome: Outcome) -> Event:
         data["backup_provider"] = outcome.backup_provider
     if outcome.suggestions:
         data["suggestions"] = outcome.suggestions
+    if outcome.offer_coordinator:
+        data["offer_coordinator"] = True
     if outcome.verified_answer_id is not None:
         data["verified"] = {
             "id": str(outcome.verified_answer_id),
@@ -465,7 +470,10 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     if record_kind is not None:
         ctx.user_message.standalone_question = question
         yield _meta_event(ctx, question)
-        yield await _finish(ctx, Outcome(record_kind, personal_reply(record_kind)))
+        offer = record_kind == "refused" and personal_close_call(question)
+        yield await _finish(
+            ctx, Outcome(record_kind, personal_reply(record_kind), offer_coordinator=offer)
+        )
         return
 
     # D3: follow-up -> standalone question (needs the LLM, so not in verified-only mode)

@@ -185,12 +185,63 @@ _OTHER_PATTERNS = [
 ]
 
 
+# 9G G-E2: a narrow rule instead of a growing list. A request for someone's record names a
+# person and asks for the record itself; "DBMS ka result kab aayega", "M.Tech ke marks kaise
+# calculate hote hain" and "contact number of placement office" are about the rules, a course
+# or an office.
+# (a) when / how / rule words: the question is about the process, not a record lookup
+_PROCESS_CUE = re.compile(
+    r"\b(?:kab|kaise|kaisa|when|how|rules?|policy|calculat\w*|process|procedure|"
+    r"aaye(?:ga|gi|nge)|aaeg[ai]|aayeg[ai]|declar\w*|publish\w*|releas\w*|announc\w*)\b",
+    re.IGNORECASE,
+)
+# (c) roles and offices: their contact details are public ("the coordinator's phone number")
+_ROLE_OR_OFFICE = {
+    "office",
+    "cell",
+    "desk",
+    "helpdesk",
+    "section",
+    "coordinator",
+    "controller",
+    "incharge",
+    "in-charge",
+    "placement",
+    "placements",
+    "chairman",
+    "chairperson",
+    "secretary",
+    "officer",
+    "counsellor",
+    "counselor",
+    "mentor",
+}
+
+
+def _name_like(question: str, match: re.Match) -> bool:
+    """(b) B.Tech, Ph.D (a dot next to the word) and course codes in capitals (DBMS) are not
+    names; nor is a role or office word, or a word followed by one ("placement office")."""
+    word = match.group("name")
+    start, end = match.span("name")
+    if question[start - 1 : start] == "." or question[end : end + 1] == ".":
+        return False
+    if len(word) >= 2 and word.isupper():
+        return False
+    lower = word.lower()
+    if lower in _NOT_A_PERSON or lower in _ROLE_OR_OFFICE:
+        return False
+    following = question[end:].split()
+    return not (following and following[0].lower().strip("?.,'s") in _ROLE_OR_OFFICE)
+
+
 def _names_a_person(question: str) -> bool:
-    for pattern in _OTHER_PATTERNS:
-        for match in pattern.finditer(question):
-            if match.group("name").lower() not in _NOT_A_PERSON:
-                return True
-    return False
+    if _PROCESS_CUE.search(question):
+        return False
+    return any(
+        _name_like(question, match)
+        for pattern in _OTHER_PATTERNS
+        for match in pattern.finditer(question)
+    )
 
 
 def classify(question: str) -> Literal["personal", "refused"] | None:
@@ -203,6 +254,18 @@ def classify(question: str) -> Literal["personal", "refused"] | None:
     if _OWN_WEAK.search(text) and not _RULE_CUE.search(text):
         return "personal"
     return None
+
+
+def close_call(question: str) -> bool:
+    """9G G-E2: a refusal only the Hinglish "<word> ke marks" pattern made: the word may be a
+    subject or a course, so the chat offers the coordinator button. "Kiran's phone number" and
+    "phone number of student Arjun" are clear (no offer: staff aren't asked for other people's
+    records)."""
+    text = " ".join(question.split())
+    if classify(text) != "refused":
+        return False
+    clear = _OTHER_PATTERNS[:3]  # "X's ...", "phone number of (student) X", "address of X"
+    return not any(_name_like(text, m) for p in clear for m in p.finditer(text))
 
 
 def reply_for(kind: str) -> str:
