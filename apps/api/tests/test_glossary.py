@@ -240,10 +240,13 @@ def test_a_term_right_after_an_expanded_one_is_expanded_too():
     # SE7: the span of the first expansion was shifted twice and covered the next term
     from app.services.glossary import expand
 
-    terms = [("HOD", "Head of Department"), ("CSE", "Computer Science")]
-    out = expand("HOD CSE phone?", terms)
-    assert [t for t, _ in out.used] == ["HOD", "CSE"]
-    assert out.text == "HOD (Head of Department) CSE (Computer Science) phone?"
+    # 9G: an input that really broke the old code (run against it: ML was skipped). The longer
+    # term is expanded first; the shorter one BEFORE it shifted its span twice, so the span
+    # covered the term after it.
+    terms = [("mid-sem", "mid-term exam"), ("OD", "on-duty"), ("ML", "medical leave")]
+    out = expand("OD mid-sem ML?", terms)
+    assert sorted(t for t, _ in out.used) == ["ML", "OD", "mid-sem"]
+    assert out.text == "OD (on-duty) mid-sem (mid-term exam) ML (medical leave)?"
 
 
 def test_the_starter_list_has_the_student_shorthand():

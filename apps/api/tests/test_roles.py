@@ -176,3 +176,33 @@ async def test_the_role_is_read_again_after_the_lock(db_session, admin):
     with _pytest.raises(AppError) as info:
         await _still_admin(db_session, Current)
     assert info.value.status_code == 403
+
+
+async def test_a_demotion_that_lands_while_the_request_waits_for_the_lock_is_seen(
+    as_admin, db_session, ws, admin, monkeypatch
+):
+    # 9G AC6, the real race: the request passed its first role check (admin), then waited for
+    # the workspace lock while another admin's request demoted it and committed.
+    from sqlalchemy import update
+
+    from app.models import User
+
+    member = await make_active_user(db_session, ws)
+    await make_active_user(db_session, ws, role="admin", email="other-admin@college.edu")
+    original = db_session.execute
+
+    async def execute(statement, *args, **kwargs):
+        result = await original(statement, *args, **kwargs)
+        if getattr(statement, "_for_update_arg", None) is not None and "workspaces" in str(
+            statement
+        ):
+            await original(
+                update(User).where(User.id == admin.id).values(role="staff")
+                .execution_options(synchronize_session=False)
+            )  # fmt: skip
+        return result
+
+    monkeypatch.setattr(db_session, "execute", execute)
+    response = await set_role(as_admin, member.id, "staff")
+    assert response.status_code == 403, response.text
+    assert response.json()["error"]["message"] == "You are no longer an admin."

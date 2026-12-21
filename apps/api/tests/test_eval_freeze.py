@@ -50,3 +50,26 @@ def test_windows_line_ends_do_not_change_the_checksum(tmp_path):
     lf.write_bytes(b'{"id": "a"}\n{"id": "b"}\n')
     crlf.write_bytes(b'{"id": "a"}\r\n{"id": "b"}\r\n')
     assert sha256_file(lf) == sha256_file(crlf)
+
+
+def test_freeze_refuses_a_changed_test_file_unless_refreeze(tmp_path, monkeypatch, capsys):
+    # 9G QA3: through freeze.main, with and without --refreeze
+    import json
+
+    from app.evals import freeze
+
+    evals = tmp_path / "evals"
+    evals.mkdir()
+    (evals / "demo_test.jsonl").write_text('{"id": "t-1"}\n', encoding="utf-8")
+    monkeypatch.setattr(freeze, "EVALS_DIR", evals)
+    monkeypatch.setattr(freeze, "PRIVATE_EVAL_DIR", tmp_path / "private")  # no pilot file
+    assert freeze.main([]) == 0  # the first freeze
+    first = json.loads((evals / "frozen.json").read_text(encoding="utf-8"))["demo_test.jsonl"]
+
+    (evals / "demo_test.jsonl").write_text('{"id": "t-1", "changed": true}\n', encoding="utf-8")
+    assert freeze.main([]) == 1  # refused: the checksum stays
+    assert json.loads((evals / "frozen.json").read_text())["demo_test.jsonl"] == first
+    assert "CHANGED since it was frozen" in capsys.readouterr().out
+
+    assert freeze.main(["--refreeze"]) == 0  # on purpose
+    assert json.loads((evals / "frozen.json").read_text())["demo_test.jsonl"] != first

@@ -170,11 +170,17 @@ def test_no_limits_by_default():
 
 
 def test_a_shorter_amount_is_not_a_duplicate_of_a_longer_one():
-    # 9C2 AN8: "fee rs 500" was dropped as "part of" "fee rs 5000"
-    from app.services.context import _key
+    # 9C2 AN8 (9G: through build_context, not a copy of its check): "fee rs 500" was dropped
+    # as "part of" "fee rs 5000", so the answer lost the Rs 500 rule
+    hits = [hit("Late fee Rs 5000 after March"), hit("Late fee Rs 500")]
+    texts = [s.content for s in build_context(hits).sources]
+    assert any("Rs 500" in t and "5000" not in t for t in texts)
+    assert len(texts) == 2
 
-    a, b = _key("Late fee Rs 500"), _key("Late fee Rs 5000 after March")
-    assert f" {a} " not in f" {b} "
+
+def test_a_real_duplicate_is_still_dropped():
+    hits = [hit("Late fee Rs 500 after the due date."), hit("Late fee Rs 500 after the due date.")]
+    assert len(build_context(hits).sources) == 1
 
 
 def test_titles_are_cleaned_in_labels():
