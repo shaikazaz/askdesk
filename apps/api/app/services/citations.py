@@ -13,7 +13,8 @@ from dataclasses import dataclass
 
 from app.services.prompts import NOT_FOUND
 
-_GROUP = re.compile(r"\[\s*(S\s*\d+(?:\s*[,;]\s*S?\s*\d+)*)\s*\]", re.IGNORECASE)
+# 9G: gpt-oss (the Groq model) sometimes writes 【S7】 (full-width brackets); it is the same marker
+_GROUP = re.compile(r"[\[\u3010]\s*(S\s*\d+(?:\s*[,;]\s*S?\s*\d+)*)\s*[\]\u3011]", re.IGNORECASE)
 _NUMBER = re.compile(r"\d+")
 _LEADING_JUNK = " \t\r\n*_\"'`>#"
 _SEPARATORS = re.compile(r"[\s_-]+")

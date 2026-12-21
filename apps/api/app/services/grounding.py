@@ -207,6 +207,63 @@ def checked_results(unit: str, allowed: set[int]) -> set[int]:
     return found
 
 
+# 9G (row 117): an attendance answer worked out in the head ("40 classes mein 30 attend karne
+# honge, to 10 miss kar sakta hai") states numbers no source and no question contains. When a
+# cited source gives a percentage and the student gave a count, the code works out the two
+# numbers itself: must attend = ceil(p% of count), may miss = count - that. Each is accepted
+# only in its own role, so "miss 30" (the attend number turned into a miss number) still fails.
+_SOURCE_PERCENT = re.compile(r"(\d+(?:\.\d+)?)\s*(?:%|percent\b|per\s*cent\b)", re.I)
+_MISS_CUE = re.compile(r"\b(?:miss|skip|bunk|absent|chhod|leave)\w*", re.I)
+_ATTEND_CUE = re.compile(
+    r"\b(?:attend|present|need|must|required|minimum|least|chahiye|zaroori)\w*", re.I
+)
+
+
+def implied_attendance(percent_texts: Iterable[str], counts: set[int]) -> tuple[set[int], set[int]]:
+    """(must attend, may miss) for every percentage in the texts and every count."""
+    import math
+
+    attend: set[int] = set()
+    miss: set[int] = set()
+    for text in percent_texts:
+        for match in _SOURCE_PERCENT.finditer(text):
+            pct = float(match.group(1))
+            if not 0 < pct <= 100:
+                continue
+            for count in counts:
+                need = math.ceil(pct * count / 100 - 1e-9)
+                attend.add(need)
+                miss.add(count - need)
+    return attend, miss
+
+
+def _nearest_cue(unit: str, n: int) -> str | None:
+    """ "miss" or "attend": the cue word closest to any place the unit writes n."""
+    best: tuple[int, str] | None = None
+    for place in re.finditer(rf"(?<![\d.]){n}(?![\d.]\d)", unit):
+        for cue, pattern in (("miss", _MISS_CUE), ("attend", _ATTEND_CUE)):
+            for word in pattern.finditer(unit):
+                gap = (
+                    word.start() - place.end()
+                    if word.start() >= place.end()
+                    else place.start() - word.end()
+                )
+                if best is None or gap < best[0]:
+                    best = (gap, cue)
+    return best[1] if best else None
+
+
+def _role_fits(unit: str, n: int, attend: set[int], miss: set[int]) -> bool:
+    if n in attend and n in miss:
+        return True
+    cue = _nearest_cue(unit, n)
+    if n in attend:
+        return cue != "miss"
+    if n in miss:
+        return cue != "attend"
+    return False
+
+
 NOT_IN_DOCUMENTS = re.compile(r"^\s*\**not in the documents\**\s*:", re.I)
 
 # 9C2 ST1: the question's own counts and percentages ("40 classes held", "72% hai") need no
@@ -296,8 +353,10 @@ def _missing_numbers(
     trusted_dates: set[tuple[int, int]] = frozenset(),
     whole_dates: bool = True,
     worked_out: set[int] | None = None,
+    counts: set[int] = frozenset(),
 ) -> list[int]:
-    """worked_out (9G): filled with the results this unit's checked arithmetic produced."""
+    """worked_out (9G): filled with the results this unit's checked arithmetic produced.
+    counts (9G): the student's own counts, for the attendance numbers (implied_attendance)."""
     allowed: set[int] = set(trusted)
     for n in cited:
         if whole_dates:
@@ -311,6 +370,16 @@ def _missing_numbers(
         allowed |= more
         if worked_out is not None:
             worked_out |= more
+    if counts:
+        attend, miss = implied_attendance((sources[n].content for n in cited), counts)
+        fits = {
+            n
+            for n in _claimed_numbers(unit) - allowed
+            if (n in attend or n in miss) and _role_fits(_MARKER.sub("", unit), n, attend, miss)
+        }
+        allowed |= fits
+        if worked_out is not None:
+            worked_out |= fits
     short_years = {int(m.group(1)) for m in _SHORT_YEAR.finditer(unit)}
     missing = {n for n in _claimed_numbers(unit) if not _supported(n, allowed, short_years)}
     if not whole_dates:
@@ -377,10 +446,11 @@ def ground_answer(
     trusted_numbers: set[int] = frozenset(),
     trusted_dates: set[tuple[int, int]] = frozenset(),
     whole_dates: bool = True,
+    counts: set[int] = frozenset(),
 ) -> Grounded:
     """trusted_numbers / trusted_dates: numbers and (day, month) dates AskDesk itself gave the
     model (the dates it resolved from "tomorrow" or "next week", SPEC D10). They need no
-    source."""
+    source. counts: the question's own counts (9G, the attendance numbers)."""
     text = move_markers_before_stop(text)
     kept_paragraphs: list[tuple[str, list[str], int]] = []
     kept = uncited = ungrounded = moved = 0
@@ -396,7 +466,7 @@ def ground_answer(
     for _, units, paragraph in lines:
         cover = _cited(units[-1], sources)  # later lines of the paragraph overwrite this
         missing_last = _missing_numbers(
-            units[-1], cover, sources, trusted_numbers, trusted_dates, whole_dates
+            units[-1], cover, sources, trusted_numbers, trusted_dates, whole_dates, counts=counts
         )
         covers[paragraph] = [] if missing_last else cover
     carried: set[int] = set()  # results of checked arithmetic in kept sentences (9G)
@@ -425,6 +495,7 @@ def ground_answer(
                 trusted_dates,
                 whole_dates,
                 worked_out=new_results,
+                counts=counts,
             )
             if missing:
                 ungrounded += 1

@@ -142,3 +142,14 @@ def test_not_found_only_as_the_token_or_the_whole_reply(pieces, not_found):
     shown, found = run_gate(pieces)
     assert found is not_found
     assert (shown == "") is not_found
+
+
+def test_full_width_brackets_are_the_same_marker():
+    # 9G Groq chat check: gpt-oss-20b wrote "starts on 25 January 2027【S1】." Without this the
+    # sentence had no marker, was dropped as uncited, and a right answer became "not found".
+    check = check_citations(
+        "Classes start on 25 January 2027【S1】. Fees by 10 Jan【S2, S9】.", {1, 2}
+    )
+    assert check.text == "Classes start on 25 January 2027[S1]. Fees by 10 Jan[S2]."
+    assert check.valid == [1, 2] and check.invalid == [9]
+    assert new_valid_citations("start 【S2】", {1, 2}, set()) == [2]

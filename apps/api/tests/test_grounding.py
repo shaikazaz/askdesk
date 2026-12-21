@@ -462,6 +462,29 @@ def test_a_result_worked_out_in_one_sentence_may_be_used_in_the_next():
     assert ground_answer(made_up, sources, trusted_numbers={40}).kept == 1
 
 
+def test_attendance_numbers_worked_out_in_the_head_are_checked_in_their_role():
+    # 9G row 117 on Groq: the model's answer was right ("10") but showed no arithmetic, so 30
+    # and 10 were "from nowhere" and the student got "not found". The code now works out
+    # attend = ceil(75% of 40) = 30 and miss = 40 - 30 = 10 itself, and checks each number's role.
+    sources = {1: src(1, "Students need a minimum of 75% attendance in every course.")}
+    real = "40 classes mein 30 attend karne honge, to 10 miss kar sakta hai. [S1]"
+    out = ground_answer(real, sources, trusted_numbers={40}, counts={40})
+    assert out.kept == 1 and "10 miss" in out.text
+    english = "You must attend at least 30 of the 40 classes, so you can miss 10 [S1]."
+    assert ground_answer(english, sources, trusted_numbers={40}, counts={40}).kept == 1
+    # the known mistake: the attend number said as the miss number
+    assert ground_answer("You can miss 30 classes [S1].", sources, counts={40}).kept == 0
+    assert ground_answer("30 classes miss kar sakta hai [S1].", sources, counts={40}).kept == 0
+    assert ground_answer("You must attend 10 classes [S1].", sources, counts={40}).kept == 0
+    # rounding: 75% of 45 = 33.75 -> attend 34, miss 11 (never 12)
+    assert ground_answer("You can miss 11 classes [S1].", sources, counts={45}).kept == 1
+    assert ground_answer("You can miss 12 classes [S1].", sources, counts={45}).kept == 0
+    # no count from the student, or no percentage in the cited source: nothing is implied
+    assert ground_answer("You can miss 10 classes [S1].", sources).kept == 0
+    no_pct = {1: src(1, "Attendance is taken in every class.")}
+    assert ground_answer("You can miss 10 classes [S1].", no_pct, counts={40}).kept == 0
+
+
 def test_one_not_in_the_documents_line_is_allowed():
     # ST2: say what is missing instead of silently dropping it
     sources = {1: src(1, "The late fee is Rs 500.")}

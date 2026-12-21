@@ -748,12 +748,14 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     if s.GROUNDING_WHOLE_DATES and not found.date_notes:
         resolved = ""
     # 9C2 ST1: counts and percentages the student wrote ("40 classes held") need no source
+    counts = question_counts(standalone)
     grounded = ground_answer(
         check.text,
         sources,
-        trusted_numbers=numbers_in(resolved) | question_counts(standalone),
+        trusted_numbers=numbers_in(resolved) | counts,
         trusted_dates=day_months(resolved),
         whole_dates=s.GROUNDING_WHOLE_DATES,
+        counts=counts,  # 9G row 117: "40 held" + "75%" -> attend 30 / miss 10, each in its role
     )
     checks = {
         "dropped_uncited": grounded.dropped_uncited,

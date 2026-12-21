@@ -853,3 +853,28 @@ async def test_the_students_own_count_is_trusted_in_a_worked_answer(
     done = last(events)
     assert done["answer_type"] == "answer", done["content"]
     assert "30 classes" in done["content"]
+
+
+async def test_row_117_an_answer_worked_out_in_the_head_reaches_the_student(
+    app, db_client, db_session, member
+):
+    # 9G Groq row 117: gpt-oss-20b answered right without showing the arithmetic, and the
+    # number guard turned it into "not found"; "miss 30" (the known mistake) stays blocked
+    from app.models import Workspace
+
+    ws = await db_session.get(Workspace, member.workspace_id)
+    await make_doc_with_chunks(
+        db_session,
+        ws,
+        ["A student must attend at least 75% of the classes held in each course."],
+        title="Attendance policy",
+    )
+    app.state.settings = app.state.settings.model_copy(update={"SEARCH_MIN_SIMILARITY": 0.05})
+    use_llm(app, "40 classes mein 30 attend karne honge, to 10 miss kar sakta hai. [S1]")
+    _, events = await ask(db_client, "40 classes hui, kitni miss kar sakta?")
+    done = last(events)
+    assert done["answer_type"] == "answer", done["content"]
+    assert "10 miss" in done["content"]
+    use_llm(app, "Aap 30 classes miss kar sakte ho [S1].")
+    _, events = await ask(db_client, "40 classes hui, kitni miss kar sakta?")
+    assert last(events)["answer_type"] == "not_found"
