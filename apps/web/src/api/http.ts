@@ -59,6 +59,10 @@ function withCsrf(request: Request): Request {
 // One refresh at a time: every caller during a refresh gets the same promise.
 export function refreshSession(): Promise<boolean> {
   if (refreshing) return refreshing
+  // The csrf cookie is set together with the refresh cookie and lives as long. Without it
+  // there is no session to refresh, and the server would refuse the request anyway (403
+  // csrf_failed): a visitor who is not logged in sends nothing.
+  if (!readCookie(CSRF_COOKIE)) return Promise.resolve(false)
   refreshing = (async () => {
     try {
       // 9C2 WE2: one refresh at a time across ALL tabs (Web Locks). Two tabs sending the same

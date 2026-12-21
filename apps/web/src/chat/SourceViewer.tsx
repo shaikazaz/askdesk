@@ -100,6 +100,19 @@ export function SourceViewer({
     retry: false,
     enabled: !catalog,
   })
+  // Review P-FE3: every hook runs before the early return below (Rules of Hooks), so the same
+  // viewer can show a catalog citation and then a chunk citation without a crash.
+  const page = useQuery({
+    queryKey: ['source-page', chunkId, previewDrafts],
+    queryFn: () =>
+      unwrap(
+        api.GET('/sources/{chunk_id}/page', {
+          params: { path: { chunk_id: chunkId ?? '' }, query: { preview_drafts: previewDrafts } },
+        }),
+      ),
+    retry: false,
+    enabled: wholePage && !catalog,
+  })
   if (catalog) {
     return (
       <Dialog title={heading} onClose={onClose}>
@@ -120,17 +133,6 @@ export function SourceViewer({
   }
   const data = source.data
   const place = placeLabel(data ?? citation)
-  const page = useQuery({
-    queryKey: ['source-page', chunkId, previewDrafts],
-    queryFn: () =>
-      unwrap(
-        api.GET('/sources/{chunk_id}/page', {
-          params: { path: { chunk_id: chunkId ?? '' }, query: { preview_drafts: previewDrafts } },
-        }),
-      ),
-    retry: false,
-    enabled: wholePage && !!chunkId,
-  })
   const text = wholePage && page.data ? page.data.content : data?.content ?? ''
   const mark = data ? supportingSentence(answer, citation.n, data.content) : null
   return (

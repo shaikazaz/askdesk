@@ -133,6 +133,18 @@ describe('single-flight refresh', () => {
     expect(ended).toHaveBeenCalled()
   })
 
+  it('a visitor without a session cookie sends no refresh (review P-FE1)', async () => {
+    clearCookie('csrf_token')
+    const server = fakeServer()
+    const ended = vi.fn()
+    onSessionEnded(ended)
+    const response = await apiFetch(`${ORIGIN}/api/me`)
+    expect(response.status).toBe(401)
+    expect(server.refreshCalls).toBe(0)
+    expect(server.seen.map((r) => new URL(r.url).pathname)).toEqual(['/api/me'])
+    expect(ended).toHaveBeenCalled()
+  })
+
   it('a network error during refresh counts as a refused refresh', async () => {
     vi.stubGlobal(
       'fetch',

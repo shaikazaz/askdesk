@@ -39,7 +39,9 @@ export function EscalateDialog({
 
   if (create.isSuccess) {
     return (
-      <Dialog title="A coordinator has your question" onClose={onClose}>
+      // Review P-FE4: its own key, so the dialog opens fresh and focus moves into it (the
+      // Submit button that had focus is gone).
+      <Dialog key="sent" title="A coordinator has your question" onClose={onClose}>
         <Alert kind="success">
           A coordinator will answer you. You will get an email, and the reply also shows in{' '}
           <Link to="/my-escalations" className="font-semibold underline">

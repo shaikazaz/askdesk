@@ -420,4 +420,24 @@ describe('the chat survives a reload (9C2 ST5)', () => {
     clearSavedChats()
     expect(sessionStorage.getItem('askdesk.chat.user-1')).toBeNull()
   })
+
+  it("another tab logs in as someone else: this tab drops the old user's chat (review P-FE2)", async () => {
+    let who = 'user-1'
+    mockApi({
+      'GET /me': () => json(makeMe({ id: who }))(),
+      'POST /ask': streamResponse(['meta', META], ['done', done('The exam is on Monday [S1].')]),
+    })
+    renderAt('/chat')
+    await typeAndAsk('When is the exam?')
+    expect(await screen.findByText(/The exam is on Monday/)).toBeInTheDocument()
+
+    // A shared lab PC: another student logs in from a second tab.
+    who = 'user-2'
+    const other = new BroadcastChannel('askdesk-session')
+    other.postMessage('changed')
+    await waitFor(() => expect(screen.queryByText('When is the exam?')).toBeNull())
+    expect(screen.queryByText(/The exam is on Monday/)).toBeNull()
+    expect(sessionStorage.getItem('askdesk.chat.user-2') ?? '').not.toContain('When is the exam?')
+    other.close()
+  }, 20_000)
 })

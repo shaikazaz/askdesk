@@ -123,6 +123,9 @@ describe('chat: ask a coordinator and Not my question', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Send to a coordinator' }))
     expect(await screen.findByRole('dialog', { name: 'A coordinator has your question' })).toHaveTextContent('My questions to coordinators')
     expect(await bodies(api.calls, '/escalations')).toEqual([{ message_id: 'msg-9', note: 'Exam is next week' }])
+    // Review P-FE4: focus moves into the "sent" dialog (the Submit button that had it is gone).
+    const sent = screen.getByRole('dialog', { name: 'A coordinator has your question' })
+    await waitFor(() => expect(sent.contains(document.activeElement)).toBe(true))
   })
 
   it('a thumbs-down on a not-found answer does not add a second coordinator button (9F)', async () => {

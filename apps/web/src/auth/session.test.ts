@@ -1,13 +1,19 @@
 // 9C2 WE2 + WE6: one refresh at a time across tabs; logout in one tab clears the others.
-import { describe, expect, it, vi, afterEach } from 'vitest'
+import { describe, expect, it, vi, afterEach, beforeEach } from 'vitest'
 import { refreshSession, resetHttpStateForTests } from '../api/http'
 
 afterEach(() => {
   vi.unstubAllGlobals()
   resetHttpStateForTests()
+  document.cookie = 'csrf_token=; path=/; expires=Thu, 01 Jan 1970 00:00:00 GMT'
 })
 
 describe('refresh across tabs', () => {
+  // A logged-in browser has the csrf cookie (set together with the refresh cookie).
+  beforeEach(() => {
+    document.cookie = 'csrf_token=tok; path=/'
+  })
+
   it('runs inside a Web Lock when the browser has one', async () => {
     const names: string[] = []
     const request = vi.fn(async (name: string, run: () => Promise<Response>) => {

@@ -174,5 +174,7 @@ export function RequireAuth({ allow }: { allow?: (me: Me) => boolean }) {
     return <Navigate to="/setup-2fa" replace />
   }
   if (allow && !allow(me)) return <Navigate to="/chat" replace />
-  return <AppShell me={me} />
+  // Keyed by the user: when another tab logs in as someone else, every page starts fresh
+  // instead of keeping the previous user's chat in its state (review P-FE2).
+  return <AppShell key={me.id} me={me} />
 }
