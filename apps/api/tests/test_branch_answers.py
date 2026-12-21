@@ -151,11 +151,22 @@ async def test_the_asker_branch_is_boosted_but_only_a_little(
     assert block.index("Circular 40") < block.index("General notice")
 
 
-def test_the_boost_moves_a_document_at_most_a_few_places():
+def test_other_branch_hits_get_reserved_slots_when_the_asker_has_no_rule_of_their_own():
+    # 9G G-E1, final form (after the Ollama check): with no top hit written for the asker's
+    # branch, the best other-branch hits get the LAST two context slots (never hidden)
     from app.services.profiles import ranked_by_fit
 
-    # fused order: "other" first, then seven "everyone", then a "match"
-    fits = ["other"] + ["everyone"] * 7 + ["match"]
-    order = ranked_by_fit(list(range(len(fits))), lambda i: fits[i])
-    assert order.index(0) <= 3  # the best other-branch hit stays near the top
-    assert order.index(8) >= 5  # a weak match is not pulled from the bottom to the top
+    fits = ["other", "everyone", "other"] + ["everyone"] * 9
+    order = ranked_by_fit(list(range(len(fits))), lambda i: fits[i], top_n=8, reserve=2)
+    assert order[:8][-2:] == [0, 2]  # the two other-branch hits in the last two slots
+    assert order[:6] == [1, 3, 4, 5, 6, 7]  # everyone first, in the search's order
+
+
+def test_the_askers_own_rule_keeps_the_old_order():
+    # an ECE student with an ECE circular among the top hits: the ME version of the same rule
+    # goes last as before (showing it next to the ECE one confused the small model, dev-113/114)
+    from app.services.profiles import ranked_by_fit
+
+    fits = ["other", "everyone", "match"] + ["everyone"] * 9
+    order = ranked_by_fit(list(range(len(fits))), lambda i: fits[i], top_n=8)
+    assert order[0] == 2 and order[-1] == 0

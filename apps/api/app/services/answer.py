@@ -565,14 +565,15 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         rewriter=_rewriter(ctx, scope),
     )
     result = found.result
-    # 9E E1 + 9G G-E1: never hide a document because of the branch, only boost: the asker's
-    # branch moves up a few places, another branch's down a few, inside the search's own order
-    # (profiles.ranked_by_fit). A branch named in the question wins.
+    # 9E E1 + 9G G-E1: never hide a document because of the branch: the asker's branch and
+    # "everyone" first, the best other-branch hits in the last reserved context slots,
+    # labelled (profiles.ranked_by_fit). A branch named in the question wins.
     options = profiles.options_of(ctx.workspace.settings)
     asker = profiles.with_question(ctx.profile, standalone, options)
     ranked = profiles.ranked_by_fit(
         list(result.candidates),
         lambda h: profiles.fit(profiles.applies_of(getattr(h.document, "applies_to", None)), asker),
+        top_n=s.SEARCH_TOP_N,
     )
     catalog_tokens = count_tokens(found.catalog_text) if found.catalog_text else 0
     context = build_context(

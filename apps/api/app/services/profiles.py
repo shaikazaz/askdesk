@@ -163,19 +163,34 @@ def fit(applies: AppliesTo, profile: Profile) -> Literal["match", "everyone", "u
 
 RANK = {"match": 0, "everyone": 1, "unknown": 1, "other": 2}
 
-# 9G G-E1: a bounded boost, not a filter (D54: "boost and label, never hide"). The search's own
-# order stays; a document written for the asker moves up at most BOOST places, one for another
-# branch moves down at most BOOST places. Before, every other-branch chunk went after every
-# other chunk, so with 8+ general chunks a relevant rule for another branch never reached the
-# answer.
-BOOST = 3
-SHIFT = {"match": -BOOST, "everyone": 0, "unknown": 0, "other": BOOST}
+# 9G G-E1: never hide a rule for another branch (D54: "boost and label, never hide"). Before,
+# every other-branch chunk went after every other chunk and the context kept only 8, so with
+# 8+ general chunks a relevant rule for another branch never reached the answer. Now the best
+# other-branch hits get the last RESERVE slots of the context, unless a top hit is written for
+# the asker's branch. (A bounded boost, then reserved slots for every question, were tried
+# first: with the asker's own ECE rule present, the ME version next to it made the small local
+# model mix the branches up on the demo rows dev-113/114, 2 of 2 runs each.)
+RESERVE = 2
 
 
-def ranked_by_fit[T](hits: list[T], fit_of: Callable[[T], str]) -> list[T]:
-    """hits in the search's order (best first), re-ranked by a bounded branch boost."""
-    keyed = [(i + SHIFT[fit_of(hit)], i, hit) for i, hit in enumerate(hits)]
-    return [hit for _, _, hit in sorted(keyed, key=lambda k: (k[0], k[1]))]
+def ranked_by_fit[T](
+    hits: list[T], fit_of: Callable[[T], str], top_n: int = 8, reserve: int = RESERVE
+) -> list[T]:
+    """hits in the search's order (best first): the asker's branch first, then everyone (and
+    unknown), then other branches; the best `reserve` other-branch hits are moved up to end
+    the first `top_n` places, so they always reach the context."""
+    fits = [fit_of(h) for h in hits]
+    order = sorted(range(len(hits)), key=lambda i: (RANK[fits[i]], i))
+    if "match" in fits[:top_n]:
+        # the asker has a rule of their own among the top hits: other branches' versions of
+        # it go last, as before (shown next to it, they confused the small model)
+        return [hits[i] for i in order]
+    others = [i for i in order if fits[i] == "other"][:reserve]
+    if not others:
+        return [hits[i] for i in order]
+    rest = [i for i in order if i not in others]
+    head = rest[: max(0, top_n - len(others))]
+    return [hits[i] for i in head + others + rest[len(head) :]]
 
 
 # Programme codes that are also everyday words ("tell ME", "IT is"): only in capitals.
