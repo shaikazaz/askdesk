@@ -4,7 +4,7 @@
 # - runs as a normal user (Trivy DS-0002), pip removed (the app runs from /opt/venv by uv)
 # - the fictional demo documents are inside, for `python -m app.seed_demo`
 
-FROM python:3.13-slim AS build
+FROM python:3.13.18-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS build
 COPY --from=ghcr.io/astral-sh/uv:0.13.6 /uv /bin/
 # Optional extra CA certificates (infra/certs, see its README); empty folder = no change.
 COPY --from=certs . /usr/local/share/ca-certificates/extra/
@@ -19,7 +19,7 @@ WORKDIR /app
 COPY pyproject.toml uv.lock .python-version ./
 RUN uv sync --frozen --no-dev --no-install-project
 
-FROM python:3.13-slim
+FROM python:3.13.18-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
 # Debian security updates, Tesseract OCR (SPEC C6); pip removed (not used at runtime)
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \

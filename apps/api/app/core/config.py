@@ -131,7 +131,9 @@ class Settings(BaseSettings):
     # SPEC J1: the reverse proxy in front of the API (Caddy). X-Forwarded-For is trusted only
     # from these addresses or networks; empty = no proxy (dev). Required in production.
     TRUSTED_PROXY_IPS: Annotated[list[str], NoDecode] = []
-    SEARCH_REWRITE_GROQ_MODEL: str = "qwen/qwen3.8-27b"  # its own Groq daily quota
+    # the same model as the last GROQ_MODELS entry: it SHARES that daily counter (ModelBudget
+    # counts per model), so search rewrites use part of qwen's budget for answers
+    SEARCH_REWRITE_GROQ_MODEL: str = "qwen/qwen3.8-27b"
     SEARCH_REWRITE_TIMEOUT_SECONDS: float = 20
     # SPEC D12: closest documents shown after "not found" need at least this similarity
     SUGGEST_MIN_SIMILARITY: float = Field(default=0.40, ge=0, le=1)

@@ -48,7 +48,7 @@ test('every Try-these button answers at once from a verified answer', async ({ p
 
 test('the staff tour opens from the start page without an account', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('link', { name: /a tour of the staff screens/ }).click()
+  await page.getByRole('link', { name: /^Tour of the staff screens$/ }).click()
   await expect(page).toHaveURL(/\/demo\/staff-tour$/)
   await expect(page.getByRole('heading', { level: 1, name: 'What coordinators see' })).toBeVisible()
   const first = page.getByRole('img').first()

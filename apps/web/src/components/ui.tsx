@@ -143,7 +143,7 @@ export function Badge({
   tone = 'slate',
   children,
 }: {
-  tone?: 'slate' | 'green' | 'amber' | 'red' | 'blue' | 'purple'
+  tone?: 'slate' | 'green' | 'amber' | 'red' | 'blue' | 'purple' | 'draft'
   children: ReactNode
 }) {
   // 9D: a badge reads like a small rubber stamp on paper (a ruled border, the ink of its
@@ -155,6 +155,7 @@ export function Badge({
     red: 'border-danger-700 text-danger-800',
     blue: 'border-seal-700 text-seal-800',
     purple: 'border-verified-800 text-verified-800',
+    draft: 'border-dashed border-draft-700 text-draft-700', // 9G: not verified's purple
   }[tone]
   return (
     <span className={`inline-flex items-center rounded border px-2 text-sm font-medium ${styles}`}>

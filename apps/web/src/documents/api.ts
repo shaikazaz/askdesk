@@ -15,9 +15,9 @@ export const STATUS_LABEL: Record<DocStatus, string> = {
   unpublished: 'Unpublished',
 }
 
-export const STATUS_TONE: Record<DocStatus, 'blue' | 'purple' | 'red' | 'green' | 'slate'> = {
+export const STATUS_TONE: Record<DocStatus, 'blue' | 'draft' | 'red' | 'green' | 'slate'> = {
   processing: 'blue',
-  draft: 'purple',
+  draft: 'draft',
   failed: 'red',
   published: 'green',
   replaced: 'slate',

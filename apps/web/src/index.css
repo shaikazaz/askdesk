@@ -3,6 +3,8 @@
 /* answered: 26a focus ring uses --color-seal-700 (7:1 on paper) · 40 fields drawn in ink-500 · 67 no uppercase labels · 27 spinners stop under reduced motion · 70 false positive: the escalate dialog shows "Sent" only after POST /escalations succeeds, and the other match is a field hint, not a success message · F1 straight quotes kept in UI strings the tests match */
 /* Hallmark · waive 39b · the Source 1 chip is inline in the answer sentence; a ::before layer gives it a 44 px tap area, and the Sources list under the answer has full-size buttons · a 44 px chip would break the line of the answer that shows the sources */
 /* Hallmark · waive 26b · Reauth.tsx has no button or input of its own: its Cancel and Confirm are the shared Button (components/ui.tsx: active: and disabled: classes) · enter your password again to continue: the Confirm button already shows pressed and busy states */
+/* Hallmark · dropped onConfirm={() => remove.mutate(undefined, { onSuccess: () => navigate('/documents', { replace: true }), onSettled: () => setPending(null), }) } · 9G WE11: the same delete; it now also forgets the deleted document's data once the page has closed (before, the open page fetched it again: a 404 and an error flash) */
+/* Hallmark · reworded "log in to cse" to "Log in to <the college's name>" · 9D: the login heading names the college, not its code */
 /* Hallmark · dropped onOpen={setOpen} · replaced by openSource(c, answer), which also hands the answer text to the source viewer so it can highlight the supporting sentence (9D ST6) */
 @import 'tailwindcss';
 @import '@fontsource/ibm-plex-sans/latin-400.css';
@@ -67,12 +69,13 @@
   --color-danger-800: #7f2617;
   --color-verified-50: #f1eef6;
   --color-verified-800: #4a3a6b;
+  /* 9G: drafts get their own neutral (warm grey), not the purple of verified answers */
+  --color-draft-700: #57524b;
 
   --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
   --font-serif: 'Source Serif 4 Variable', 'Source Serif 4', Georgia, serif;
 
   --radius-control: 0.5rem;
-  --radius-card: 0.75rem;
   --ease-quiet: cubic-bezier(0.2, 0, 0, 1);
 
   /* 9D motion (DESIGN.md): small, 150-250 ms, one easing; all of it stops under reduced motion */

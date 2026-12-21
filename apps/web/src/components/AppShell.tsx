@@ -29,7 +29,7 @@ export const MENU: Item[] = [
 const SETUP_ALLOWED = new Set(['/setup-2fa', '/devices', '/security'])
 
 const LINK =
-  'flex min-h-11 items-center rounded-lg px-3 text-base font-medium focus-visible:outline-2 focus-visible:outline-seal-700'
+  'flex min-h-11 items-center rounded-lg px-3 text-base font-medium transition-colors focus-visible:outline-2 focus-visible:outline-seal-700'
 
 function Menu({ me, onNavigate }: { me: Me; onNavigate: () => void }) {
   const unread = useUnreadAnswers(me.id, hasAccount(me)) // 9C C9
@@ -39,7 +39,6 @@ function Menu({ me, onNavigate }: { me: Me; onNavigate: () => void }) {
         item.soon ? (
           <li key={item.label}>
             <span
-              aria-disabled="true"
               className={`${LINK} cursor-not-allowed justify-between text-ink-500`}
               title="Coming soon"
             >
@@ -53,7 +52,7 @@ function Menu({ me, onNavigate }: { me: Me; onNavigate: () => void }) {
               to={item.to!}
               onClick={onNavigate}
               className={({ isActive }) =>
-                `${LINK} ${isActive ? 'bg-seal-100 text-seal-900' : 'text-ink-700 hover:bg-ink-100'}`
+                `${LINK} ${isActive ? 'bg-seal-100 text-seal-900' : 'text-ink-700 hover:bg-ink-100 active:bg-ink-200'}`
               }
             >
               {item.label}

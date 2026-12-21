@@ -1237,3 +1237,8 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 ## P9G: no real college text in tracked files
 **What:** the pilot college's name, letterheads, circular excerpts and email domain were in test fixtures, code comments and docs. They are replaced with fictional "AskDesk Demo College" / "Demo Nagar" text of the same shape (OCR misspellings included, so the letterhead tests still test the same thing), and `@student.example.edu`. `test_repo_hygiene.py::test_no_real_college_name_in_tracked_files` fails CI on "SRM"/"srmap" in any tracked text file (allowlist: the two tests that search FOR those words).
 **Still to do before going public (owner):** the old commits keep the old text (git history); see the 🔔 list.
+
+## P9E E7 + E8 (written in 9G; they were missing)
+**E7, the repo is ready to be public:** README with only sourced numbers (since 9G every number links to its report and `test_repo_hygiene.py` checks it), an MIT licence (D58, pending the owner), and tests that nothing from private/ is tracked and (9G) that the pilot college's name is in no tracked file.
+**E8, the feature freeze:** from 17 Dec 2026 only deploy, reliability, fixes and docs; every pending decision is in one table at the top of DECISIONS.md, newest first, so the owner can approve them in one sitting.
+**Interview Q:** *Why freeze features before deploying?* Every new feature is new risk and new tests; a freeze lets the last rounds find and fix bugs in a stable product.

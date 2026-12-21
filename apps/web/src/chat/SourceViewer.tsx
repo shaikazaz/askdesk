@@ -144,7 +144,7 @@ export function SourceViewer({
           </p>
           <div className="mt-1 flex flex-wrap gap-1">
             {(data?.is_ocr ?? citation.is_ocr) && <Badge tone="amber">{OCR_NOTE}</Badge>}
-            {data?.status === 'draft' && <Badge tone="purple">Draft preview</Badge>}
+            {data?.status === 'draft' && <Badge tone="draft">Draft preview</Badge>}
           </div>
         </div>
         {source.isPending && (

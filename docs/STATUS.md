@@ -51,7 +51,7 @@ Prompt 9D (UI polish with Hallmark + Unslop): done (2026-12-17). Decisions D48-D
 - [x] 9C.4 Staff screens: same components, card lists stack on phones, fields at 3:1, Indian dates everywhere, commas instead of dot-joined meta
 - [x] 9C.4a Motion: dialogs fade and rise, supporting sentence flashes once, press scale, newest streamed chunk fades in, skeleton rows, check marks; nothing moves under reduced motion (Playwright)
 - [x] 9C.4b ST2, ST6 (`GET /sources/{chunk_id}/page`), ST7, ST8, ST9, ST11 ("Source 1", "My questions to coordinators", one-tap department link, "Department code", "Search the documents instead"), ST14, WE4, WE5 (+ e2e), DO12, What's new (`GET /whats-new`) (D49)
-- [x] 9C.5 Hallmark sloplint 14 FAIL → 0 FAIL, 0 WARN (3 waivers on record); Unslop audit of start, chat, login, documents: every sign fixed; axe in e2e (D50); Lighthouse mobile start page 92 / 100 / 96 / 91; before/after screenshots of 17 pages in private/ui/
+- [x] 9C.5 Hallmark sloplint 14 FAIL → 0 FAIL, 0 WARN (9D's saved file still said 22 WARN; the final run in 9G, saved as private/ui/sloplint-final.txt, says exactly: "0 FAIL, 0 WARN, 2 WAIVED across 51 file(s) and 4 URL(s)"; waivers 39b and 26b, D66); Unslop audit of start, chat, login, documents: every sign fixed (evidence: docs/design/UNSLOP-AUDIT.md, 9G); axe in e2e (D50); Lighthouse mobile start page 92 / 100 / 96 / 91; before/after screenshots of 17 pages in private/ui/
 - [x] Tests (local): web 196 passed + 2 skipped, typecheck clean; API touched files pass; ruff clean. Full Playwright runs in CI
 
 ## Prompt 9C2
@@ -63,7 +63,7 @@ Prompt 9C2 (deep-review fixes, round 2): done (2026-12-17), CI green (runs 50052
 - [x] Trust loop: TR1-TR6, TR8, TR10 (TR9 in 9C); TR7 was only partly fixed here (direct escalations) and finished in 9G (previews and re-asks no longer counted)
 - [x] Accounts: AC3-AC8
 - [x] Web: WE1-WE3, WE6-WE11; student: ST4, ST5, ST7, ST10; 12 student questions as eval rows (demo dev; pilot rows private)
-- [x] Tests/CI: QA3, QA4, QA6 (QA5 not needed: no flaky E2E left)
+- [x] Tests/CI: QA3, QA4, QA6; QA5 done later by the no-skip rule (3d2c1b7: the e2e 2FA limit and Retry-After waits)
 
 ## Prompt 9C
 Prompt 9C (fixes from the whole-project review): done (2026-12-17), CI green. Decisions D37-D42 pending owner approval; human checks in the 9C REPORT.

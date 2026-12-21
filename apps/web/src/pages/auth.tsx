@@ -192,7 +192,7 @@ export function StartPage() {
             <p className="text-sm text-ink-600">No account? See how it works with public sample documents.</p>
             <DemoButton />
             <Link to="/demo/staff-tour" className="inline-flex min-h-11 items-center self-start text-sm text-seal-800 underline">
-              What coordinators see: a tour of the staff screens
+              Tour of the staff screens
             </Link>
           </div>
         </div>

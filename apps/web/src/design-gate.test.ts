@@ -85,6 +85,13 @@ describe('look (9D 9C.0, DESIGN.md)', () => {
   const classes = (re: RegExp) =>
     [...new Set(SOURCES.flatMap(({ text }) => [...text.matchAll(re)].map((m) => m[0])))].sort()
 
+  it('a draft is not shown in the verified colour, and no unused radius token (9G)', () => {
+    const css = readFileSync(`${SRC}/index.css`, 'utf-8')
+    expect(css).not.toMatch(/--radius-card/)
+    const badgeTones = readFileSync(`${SRC}/documents/api.ts`, 'utf-8')
+    expect(badgeTones).toMatch(/draft: 'draft'/)
+  })
+
   it('two corner sizes: 4 px (rounded) and 8 px (rounded-lg); a circle only for the spinner', () => {
     const allowed = ['rounded', 'rounded-bl', 'rounded-br', 'rounded-full', 'rounded-lg', 'rounded-t-lg']
     expect(classes(/\brounded(?:-[a-z0-9]+)*\b/g).filter((c) => !allowed.includes(c))).toEqual([])

@@ -25,7 +25,7 @@ serif document titles, "Source 1" slips, the highlighted sentence that supports 
 | Text secondary | `ink-600` / `ink-700` | `#5a5145` / `#453e35` | meta, labels |
 | Accent (ink green) | `seal-700` / `seal-800` | `#1c533c` / `#164531` | primary button, links, focus ring, selection |
 | Accent tint | `seal-50` / `seal-100` | `#eef5f0` / `#d8eadf` | active nav row, soft fills |
-| Meaning | `ok-*`, `warn-*`, `danger-*`, `verified-*` | toned to paper | status only: published, warning/draft, error, verified |
+| Meaning | `ok-*`, `warn-*`, `danger-*`, `verified-*`, `draft-700` | toned to paper | status only: published, warning, error, verified; a draft is a dashed warm-grey badge (`draft-700`, 9G), never verified's purple |
 
 Rules: one accent; colours carry meaning only; no gradients, glows or coloured shadows.
 Text on paper meets WCAG AA (body 4.5:1, large text and field edges 3:1). Theme colour

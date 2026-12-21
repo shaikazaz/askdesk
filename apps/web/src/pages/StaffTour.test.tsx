@@ -41,6 +41,6 @@ describe('staff tour', () => {
   it('the start page links to it', async () => {
     mockApi({})
     renderAt('/')
-    expect(await screen.findByRole('link', { name: /a tour of the staff screens/ })).toHaveAttribute('href', '/demo/staff-tour')
+    expect(await screen.findByRole('link', { name: /^Tour of the staff screens$/ })).toHaveAttribute('href', '/demo/staff-tour')
   })
 })

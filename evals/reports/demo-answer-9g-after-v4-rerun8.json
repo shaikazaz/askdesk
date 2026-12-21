@@ -1,0 +1,365 @@
+{
+ "set": "demo",
+ "mode": "answer",
+ "label": "9g-after-v4-rerun8",
+ "created": "2026-12-21T17:22:13+00:00",
+ "options": {
+  "ANSWER_PROMPT_VERSION": "answer-v4",
+  "LLM_PROVIDERS": "ollama"
+ },
+ "split": "dev",
+ "view": "member",
+ "sample_per_category": null,
+ "rows_from": null,
+ "stopped": "",
+ "summary": {
+  "typo": {
+   "rows": 1,
+   "correct": 100.0,
+   "right_page": 0.0,
+   "not_found": 0,
+   "clarify": 0,
+   "lang_ok": "-",
+   "llm_calls": 1,
+   "tokens": 2605
+  },
+  "hinglish": {
+   "rows": 1,
+   "correct": 0.0,
+   "right_page": 100.0,
+   "not_found": 0,
+   "clarify": 0,
+   "lang_ok": "1/1",
+   "llm_calls": 1,
+   "tokens": 2180
+  },
+  "date_reasoning": {
+   "rows": 1,
+   "correct": 0.0,
+   "right_page": 0.0,
+   "not_found": 1,
+   "clarify": 0,
+   "lang_ok": "-",
+   "llm_calls": 1,
+   "tokens": 2176
+  },
+  "replaced_version": {
+   "rows": 1,
+   "correct": 0.0,
+   "right_page": 0.0,
+   "not_found": 1,
+   "clarify": 0,
+   "lang_ok": "-",
+   "llm_calls": 1,
+   "tokens": 2078
+  },
+  "condition": {
+   "rows": 4,
+   "correct": 25.0,
+   "right_page": 100.0,
+   "not_found": 0,
+   "clarify": 0,
+   "lang_ok": "-",
+   "llm_calls": 4,
+   "tokens": 10505
+  },
+  "ALL": {
+   "rows": 8,
+   "correct": 25.0,
+   "right_page": 62.5,
+   "not_found": 2,
+   "clarify": 0,
+   "lang_ok": "1/1",
+   "llm_calls": 8,
+   "tokens": 19544
+  }
+ },
+ "records": [
+  {
+   "id": "dev-018",
+   "category": "typo",
+   "question": "is college closed on gandhi jayanthi",
+   "answer_type": "answer",
+   "correct": true,
+   "right_page": false,
+   "lang_ok": null,
+   "content": "Yes, the college is closed on Gandhi Jayanti, which is on 2 October 2026, Saturday [S1].",
+   "citations": [
+    {
+     "marker": "S1",
+     "title": "List of Holidays 2027",
+     "page": 1
+    }
+   ],
+   "latency_ms": 15799,
+   "model": "qwen2.5:3b",
+   "llm_called": true,
+   "tokens": 2605,
+   "prompt_version": "answer-v4",
+   "split": "dev",
+   "sources": [
+    {
+     "marker": "S1",
+     "title": "List of Holidays 2027",
+     "page": 1,
+     "text": "Demo Nagar - 500 000 (fictional)\nADC/Reg. Off/Circular/21/2026–27 Date: 01.12.2026\nSub: List of Holidays for the Calendar Year 2027 – Reg. The following days are declared holidays for the students and staff of the College in the\ncalendar year 2027. Second Saturdays and Sundays are holidays as usual.\nS. No.: 1., Occasion: New Year's Day, Date: 01.01.2027, Day: Friday\nS. No.: 2., Occasion: Sankranti, Date: 14.01.2027, Day: Thursday\nS. No.: 3., Occasion: Republic Day, Date: 26.01.2027, Day: Tuesday\nS. No.: 4., Occasion: Holi, Date: 22.03.2027, Day: Monday\nS. No.: 5., Occasion: Good Friday, Date: 26.03.2027, Day: Friday\nS. No.: 6., Occasion: Ugadi, Date: 08.04.2027, Day: Thursday\nS. No.: 7., Occasion: Independence Day, Date: 15.08.2027, Day: Sunday\nS. No.: 8., Occasion: Gandhi Jayanti, Date: 02.10.2027, Day: Saturday\nS. No.: 9., Occasion: Dussehra, Date: 09.10.2027, Day: Saturday\nS. No.: 10., Occasion: Deepavali, Date: 29.10.2027, Day: Friday\nS. No.: 11., Occasion: Christmas, Date: 25.12.2027, Day: Saturday\nIf a holiday is moved by the Government, a separate circular will be issued."
+    }
+   ],
+   "checks": {
+    "dropped_uncited": 0,
+    "dropped_ungrounded": 0,
+    "moved_citations": 0,
+    "date_warnings": 0
+   }
+  },
+  {
+   "id": "dev-074",
+   "category": "condition",
+   "question": "Is the reading hall open until 10 PM every day?",
+   "answer_type": "answer",
+   "correct": true,
+   "right_page": true,
+   "lang_ok": null,
+   "content": "changed by Library Rules [S1] and [S2] dated 01 Feb 2026. It states that the reading hall stays open until 10:00 PM during the end-semester exam weeks [S1].",
+   "citations": [
+    {
+     "marker": "S1",
+     "title": "Library Rules",
+     "page": 1
+    },
+    {
+     "marker": "S2",
+     "title": "Library Rules",
+     "page": 1
+    }
+   ],
+   "latency_ms": 9016,
+   "model": "qwen2.5:3b",
+   "llm_called": true,
+   "tokens": 2396,
+   "prompt_version": "answer-v4",
+   "split": "dev",
+   "sources": [
+    {
+     "marker": "S1",
+     "title": "Library Rules",
+     "page": 1,
+     "text": "The central library is open from 8:00 AM to 8:00 PM, Monday to Saturday. It is closed\non Sundays and college holidays. During the end-semester exam weeks the reading hall\nstays open until 10:00 PM."
+    },
+    {
+     "marker": "S2",
+     "title": "Library Rules",
+     "page": 1,
+     "text": "Keep silence in the reading hall. Food is not allowed inside the library. Show your\ncollege ID card at the entrance every time you enter."
+    }
+   ],
+   "checks": {
+    "dropped_uncited": 0,
+    "dropped_ungrounded": 0,
+    "moved_citations": 0,
+    "date_warnings": 0
+   }
+  },
+  {
+   "id": "dev-076",
+   "category": "condition",
+   "question": "Do I need to pay the whole odd semester fee by 31 July if I chose instalments?",
+   "answer_type": "answer",
+   "correct": false,
+   "right_page": true,
+   "lang_ok": null,
+   "content": "No late fee is charged on an approved instalment [S2].",
+   "citations": [
+    {
+     "marker": "S2",
+     "title": "Fee Payment: Questions and Answers",
+     "page": 1
+    }
+   ],
+   "latency_ms": 11502,
+   "model": "qwen2.5:3b",
+   "llm_called": true,
+   "tokens": 2541,
+   "prompt_version": "answer-v4",
+   "split": "dev",
+   "sources": [
+    {
+     "marker": "S2",
+     "title": "Fee Payment: Questions and Answers",
+     "page": 1,
+     "text": "Yes. Students can ask the Accounts Office to pay in two instalments. The first half\nis due on the normal date and the second half within 45 days after it. No late fee is\ncharged on an approved instalment."
+    }
+   ],
+   "checks": {
+    "dropped_uncited": 0,
+    "dropped_ungrounded": 1,
+    "moved_citations": 0,
+    "date_warnings": 0
+   }
+  },
+  {
+   "id": "dev-079",
+   "category": "date_reasoning",
+   "question": "I borrowed a library book on 1 March 2026. By which date must I return it?",
+   "answer_type": "not_found",
+   "correct": false,
+   "right_page": false,
+   "lang_ok": null,
+   "content": "I couldn't find this in the published documents. Try asking with other words, or ask a coordinator. Searched 11 published documents; the newest is Corrigendum to the List of Holidays 2027 (10 Dec 2026).",
+   "citations": [],
+   "latency_ms": 3708,
+   "model": "qwen2.5:3b",
+   "llm_called": true,
+   "tokens": 2176,
+   "prompt_version": "answer-v4",
+   "split": "dev",
+   "sources": [],
+   "checks": null
+  },
+  {
+   "id": "dev-091",
+   "category": "replaced_version",
+   "question": "Do I still have only 7 days to apply for revaluation?",
+   "answer_type": "not_found",
+   "correct": false,
+   "right_page": false,
+   "lang_ok": null,
+   "content": "I couldn't find this in the published documents. Try asking with other words, or ask a coordinator. Searched 11 published documents; the newest is Corrigendum to the List of Holidays 2027 (10 Dec 2026).",
+   "citations": [],
+   "latency_ms": 7341,
+   "model": "qwen2.5:3b",
+   "llm_called": true,
+   "tokens": 2078,
+   "prompt_version": "answer-v4",
+   "split": "dev",
+   "sources": [],
+   "checks": {
+    "dropped_uncited": 0,
+    "dropped_ungrounded": 1,
+    "moved_citations": 0
+   }
+  },
+  {
+   "id": "dev-109",
+   "category": "hinglish",
+   "question": "library kitne baje tak khuli hai?",
+   "answer_type": "answer",
+   "correct": false,
+   "right_page": true,
+   "lang_ok": true,
+   "content": "Library kitne baje tak khuli hai [S1]?",
+   "citations": [
+    {
+     "marker": "S1",
+     "title": "Library Rules",
+     "page": 1
+    }
+   ],
+   "latency_ms": 8973,
+   "model": "qwen2.5:3b",
+   "llm_called": true,
+   "tokens": 2180,
+   "prompt_version": "answer-v4",
+   "split": "dev",
+   "sources": [
+    {
+     "marker": "S1",
+     "title": "Library Rules",
+     "page": 1,
+     "text": "The central library is open from 8:00 AM to 8:00 PM, Monday to Saturday. It is closed\non Sundays and college holidays. During the end-semester exam weeks the reading hall\nstays open until 10:00 PM."
+    }
+   ],
+   "checks": {
+    "dropped_uncited": 1,
+    "dropped_ungrounded": 0,
+    "moved_citations": 0,
+    "date_warnings": 0
+   }
+  },
+  {
+   "id": "dev-113",
+   "category": "condition",
+   "question": "When are the lab exams?",
+   "answer_type": "answer",
+   "correct": false,
+   "right_page": true,
+   "lang_ok": null,
+   "content": "The lab exams are on 21 December 2026 for the Electronic Devices and Circuits Lab, and on 22 December 2026 for the Digital Logic Design Lab [S1].\n\nSource 1 is for ECE students.",
+   "citations": [
+    {
+     "marker": "S1",
+     "title": "Laboratory End Examinations - B.Tech ECE",
+     "page": 1
+    }
+   ],
+   "latency_ms": 5185,
+   "model": "qwen2.5:3b",
+   "llm_called": true,
+   "tokens": 2783,
+   "prompt_version": "answer-v4",
+   "split": "dev",
+   "sources": [
+    {
+     "marker": "S1",
+     "title": "Laboratory End Examinations - B.Tech ECE",
+     "page": 1,
+     "text": "Demo Nagar - 500 000 (fictional)\nADC/Reg. Off/Circular/24/2026–27 Date: 10.12.2026\nSub: Laboratory End Examinations, Odd Semester AY 2026–2027 – B.Tech ECE – Reg. The Laboratory End Examinations of the Odd Semester for the students of B.Tech\nElectronics and Communication Engineering (ECE) will be held as per the schedule below. This circular applies only to ECE students; other branches will receive their own schedule.\nS. No.: 1., Laboratory: Electronic Devices and Circuits Lab, Date: 21.12.2026, Day: Monday, Session: FN\nS. No.: 2., Laboratory: Digital Logic Design Lab, Date: 22.12.2026, Day: Tuesday, Session: FN\nS. No.: 3., Laboratory: Signals and Systems Lab, Date: 23.12.2026, Day: Wednesday, Session: AN\nS. No.: 4., Laboratory: Microprocessors and Interfacing Lab, Date: 24.12.2026, Day: Thursday, Session: FN\n1. Sessions: Forenoon (FN) 09:30 AM to 12:30 PM; Afternoon (AN) 02:00 PM to 05:00 PM. 2. Students must bring their laboratory record, signed by the lab in-charge. Students without a\nsigned record will not be allowed to write the examination. 3. Students who are absent for a laboratory examination will appear in the supplementary\nexamination window."
+    }
+   ],
+   "checks": {
+    "dropped_uncited": 0,
+    "dropped_ungrounded": 0,
+    "moved_citations": 0,
+    "date_warnings": 0
+   }
+  },
+  {
+   "id": "dev-114",
+   "category": "condition",
+   "question": "When are the lab exams?",
+   "answer_type": "answer",
+   "correct": false,
+   "right_page": true,
+   "lang_ok": null,
+   "content": "The lab exams are on 21 December 2026 for Mechanical Engineering (ME) students [S1] and on 21 December 2026 for Electronics and Communication Engineering (ECE) students [S3].\n\nSource 1 is for ME students.\nSource 3 is for ECE students, not ME.",
+   "citations": [
+    {
+     "marker": "S1",
+     "title": "Laboratory End Examinations - B.Tech ME",
+     "page": 1
+    },
+    {
+     "marker": "S3",
+     "title": "Laboratory End Examinations - B.Tech ECE",
+     "page": 1
+    }
+   ],
+   "latency_ms": 9770,
+   "model": "qwen2.5:3b",
+   "llm_called": true,
+   "tokens": 2785,
+   "prompt_version": "answer-v4",
+   "split": "dev",
+   "sources": [
+    {
+     "marker": "S1",
+     "title": "Laboratory End Examinations - B.Tech ME",
+     "page": 1,
+     "text": "Demo Nagar - 500 000 (fictional)\nADC/Reg. Off/Circular/25/2026–27 Date: 10.12.2026\nSub: Laboratory End Examinations, Odd Semester AY 2026–2027 – B.Tech ME – Reg. The Laboratory End Examinations of the Odd Semester for the students of B.Tech\nMechanical Engineering (ME) will be held as per the schedule below. This circular applies\nonly to ME students; other branches will receive their own schedule.\nS. No.: 1., Laboratory: Workshop Practice, Date: 21.12.2026, Day: Monday, Session: AN\nS. No.: 2., Laboratory: Fluid Mechanics Lab, Date: 22.12.2026, Day: Tuesday, Session: FN\nS. No.: 3., Laboratory: Thermal Engineering Lab, Date: 23.12.2026, Day: Wednesday, Session: FN\n1. Sessions: Forenoon (FN) 09:30 AM to 12:30 PM; Afternoon (AN) 02:00 PM to 05:00 PM. 2. Students must bring their laboratory record, signed by the lab in-charge. Students without a\nsigned record will not be allowed to write the examination. 3. Students who are absent for a laboratory examination will appear in the supplementary\nexamination window."
+    },
+    {
+     "marker": "S3",
+     "title": "Laboratory End Examinations - B.Tech ECE",
+     "page": 1,
+     "text": "Demo Nagar - 500 000 (fictional)\nADC/Reg. Off/Circular/24/2026–27 Date: 10.12.2026\nSub: Laboratory End Examinations, Odd Semester AY 2026–2027 – B.Tech ECE – Reg. The Laboratory End Examinations of the Odd Semester for the students of B.Tech\nElectronics and Communication Engineering (ECE) will be held as per the schedule below. This circular applies only to ECE students; other branches will receive their own schedule.\nS. No.: 1., Laboratory: Electronic Devices and Circuits Lab, Date: 21.12.2026, Day: Monday, Session: FN\nS. No.: 2., Laboratory: Digital Logic Design Lab, Date: 22.12.2026, Day: Tuesday, Session: FN\nS. No.: 3., Laboratory: Signals and Systems Lab, Date: 23.12.2026, Day: Wednesday, Session: AN\nS. No.: 4., Laboratory: Microprocessors and Interfacing Lab, Date: 24.12.2026, Day: Thursday, Session: FN\n1. Sessions: Forenoon (FN) 09:30 AM to 12:30 PM; Afternoon (AN) 02:00 PM to 05:00 PM. 2. Students must bring their laboratory record, signed by the lab in-charge. Students without a\nsigned record will not be allowed to write the examination. 3. Students who are absent for a laboratory examination will appear in the supplementary\nexamination window."
+    }
+   ],
+   "checks": {
+    "dropped_uncited": 0,
+    "dropped_ungrounded": 0,
+    "moved_citations": 0,
+    "date_warnings": 0
+   }
+  }
+ ]
+}
