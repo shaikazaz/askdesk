@@ -196,6 +196,21 @@ describe('document detail', () => {
     expect(api.calls.filter((r) => r.method === 'DELETE')).toHaveLength(1)
   })
 
+  it('after a delete the deleted document is not fetched again (9C2 WE11)', async () => {
+    const doc = makeDoc({ status: 'published' })
+    const api = detailApi(doc, { 'DELETE /documents/doc-1': () => new Response(null, { status: 204 }) })
+    renderAt('/documents/doc-1')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Delete' }))
+    const before = api.calls.length
+    await user.click(within(screen.getByRole('dialog', { name: 'Delete this document?' })).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(window.location.pathname).toBe('/documents'))
+    await new Promise((r) => setTimeout(r, 100))
+    const after = api.calls.slice(before).map((r) => `${r.method} ${new URL(r.url).pathname}`)
+    expect(after.filter((c) => c.startsWith('GET') && c.includes('/documents/doc-1'))).toEqual([])
+    expect(screen.queryByRole('alert')).toBeNull() // no error flash
+  })
+
   it('unpublish asks first', async () => {
     const doc = makeDoc({ status: 'published' })
     const api = detailApi(doc, { 'POST /documents/doc-1/unpublish': json({ ...doc, status: 'unpublished' }) })

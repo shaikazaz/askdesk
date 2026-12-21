@@ -1,5 +1,5 @@
 // Staff document API calls (SPEC B1-B7) as TanStack Query hooks.
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type DocStatus, type DocumentOut, api, unwrap } from '../api/client'
 
 export const DOCS_KEY = ['documents'] as const
@@ -145,14 +145,19 @@ export function useDeleteDoc(id: string) {
   return useMutation({
     mutationFn: () => unwrap(api.DELETE('/documents/{document_id}', { params: { path: { document_id: id } } })),
     onSuccess: () => {
-      // 9C2 WE11: forget the deleted document's own queries first (refetching them gave a 404
-      // and an error flash), and don't wait for the list refetch before leaving the page.
-      queryClient.removeQueries({ queryKey: [...DOCS_KEY, 'one', id] })
-      queryClient.removeQueries({ queryKey: [...DOCS_KEY, 'chunks', id] })
+      // 9C2 WE11: don't wait for the list refetch before leaving the page. The deleted
+      // document's own data is forgotten by forgetDeletedDoc AFTER the page has navigated away
+      // (9G: removed while the page was still open, it was fetched again at once: a 404 and an
+      // error flash).
       void queryClient.invalidateQueries({ queryKey: [...DOCS_KEY, 'list'] })
-      void queryClient.invalidateQueries({ queryKey: [...DOCS_KEY, 'versions'] })
     },
   })
+}
+
+export function forgetDeletedDoc(queryClient: QueryClient, id: string) {
+  queryClient.removeQueries({ queryKey: [...DOCS_KEY, 'one', id] })
+  queryClient.removeQueries({ queryKey: [...DOCS_KEY, 'chunks', id] })
+  void queryClient.invalidateQueries({ queryKey: [...DOCS_KEY, 'versions'] }) // stale only now
 }
 
 export function formatSize(bytes: number): string {

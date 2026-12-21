@@ -127,6 +127,28 @@ describe('2FA setup (staff must)', () => {
     expect(await enable[0].json()).toEqual({ code: CODE })
   })
 
+  it('leaving the backup codes by the menu does not send staff back to the setup (9C2 WE9)', async () => {
+    let enabled = false
+    mockApi({
+      'GET /me': () => json(enabled ? { ...NEW_STAFF, two_factor_enabled: true, two_factor_setup_required: false } : NEW_STAFF)(),
+      'POST /me/2fa/setup': json({ secret: 'ABCDABCDABCDABCD', otpauth_uri: 'otpauth://x', qr_svg: 'data:image/svg+xml,x' }),
+      'POST /me/2fa/enable': () => {
+        enabled = true
+        return json({ backup_codes: ['abcde-fghjk'] })()
+      },
+      'GET /documents': json([]),
+    })
+    renderAt('/setup-2fa')
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: 'Show the QR code' }))
+    await user.type(await screen.findByLabelText('6-digit code'), CODE)
+    await user.click(screen.getByRole('button', { name: 'Turn on two-factor authentication' }))
+    await screen.findByRole('list', { name: 'Backup codes' })
+    await user.click(within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: 'Documents' }))
+    expect(await screen.findByRole('heading', { name: 'Documents' })).toBeInTheDocument()
+    expect(window.location.pathname).toBe('/documents')
+  }, 15_000)
+
   it('a wrong first code shows the message and keeps the QR code', async () => {
     mockApi({
       'GET /me': json(NEW_STAFF),

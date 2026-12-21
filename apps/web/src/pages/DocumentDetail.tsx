@@ -2,7 +2,8 @@
 // publish, new version, unpublish, delete (each with a confirm dialog), and the draft
 // preview (the chunks students would search). Buttons only appear when the action is
 // allowed in the current status; the server checks again (409 for a wrong change).
-import { type ReactNode, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { type DocumentOut, errorMessage } from '../api/client'
@@ -14,6 +15,7 @@ import {
   formatSize,
   useChunks,
   useDeleteDoc,
+  forgetDeletedDoc,
   useDocAction,
   useDocument,
   useUpdateDoc,
@@ -203,6 +205,17 @@ export function DocumentDetailPage() {
   const versions = useVersions(query.data?.version_group_id)
   const action = useDocAction(documentId)
   const remove = useDeleteDoc(documentId)
+  const queryClient = useQueryClient()
+  // 9G WE11: forget a deleted document's data only when this page has closed; removed while
+  // it was still shown (the router keeps it during the navigation), it was fetched again at
+  // once: a 404 and an error flash.
+  const deleted = useRef(false)
+  useEffect(
+    () => () => {
+      if (deleted.current) forgetDeletedDoc(queryClient, documentId)
+    },
+    [queryClient, documentId],
+  )
   const [pending, setPending] = useState<Pending>(null)
   const [newVersion, setNewVersion] = useState(false)
 
@@ -359,7 +372,10 @@ export function DocumentDetailPage() {
           busy={remove.isPending}
           onConfirm={() =>
             remove.mutate(undefined, {
-              onSuccess: () => navigate('/documents', { replace: true }),
+              onSuccess: () => {
+                deleted.current = true // 9G WE11: forgotten once this page has closed
+                navigate('/documents', { replace: true })
+              },
               onSettled: () => setPending(null),
             })
           }

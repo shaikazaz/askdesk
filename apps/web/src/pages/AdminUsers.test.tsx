@@ -72,6 +72,29 @@ describe('admin users page', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('A workspace needs at least one admin.')
   })
 
+  it('demoting yourself updates your own menu at once (9C2 WE8)', async () => {
+    let role: 'admin' | 'staff' = 'admin'
+    const api = mockApi({
+      'GET /me': () => json(makeMe({ ...ADMIN, role }))(),
+      'GET /admin/users': json([
+        user({ id: 'admin-1', email: 'admin@college.edu', role: 'admin' }),
+        user({ id: 'u9', email: 'other@college.edu', role: 'admin' }),
+      ]),
+      'PATCH /admin/users/admin-1': () => {
+        role = 'staff'
+        return json(user({ id: 'admin-1', email: 'admin@college.edu', role: 'staff' }))()
+      },
+    })
+    renderAt('/admin/users')
+    const u = userEvent.setup()
+    await u.selectOptions(await screen.findByLabelText('Role of admin@college.edu'), 'staff')
+    const before = api.calls.filter((r) => r.method === 'GET' && new URL(r.url).pathname.endsWith('/me')).length
+    await u.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Change role' }))
+    await waitFor(() =>
+      expect(api.calls.filter((r) => r.method === 'GET' && new URL(r.url).pathname.endsWith('/me')).length).toBeGreaterThan(before),
+    )
+  })
+
   it('staff cannot open the page', async () => {
     mockApi({ 'GET /me': json(makeMe({ role: 'staff' })) })
     renderAt('/admin/users')

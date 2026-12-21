@@ -38,3 +38,31 @@ describe('session changes reach other tabs', () => {
     other.close()
   })
 })
+
+describe('the receiving tab', () => {
+  it('forgets cached answers and saved chats when another tab logs out (9C2 WE6)', async () => {
+    const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
+    const { renderHook } = await import('@testing-library/react')
+    const { createElement } = await import('react')
+    const { ME_KEY, useSessionEndedHandler } = await import('./session')
+    const queryClient = new QueryClient()
+    queryClient.setQueryData(['documents', 'list'], ['a private list'])
+    queryClient
+      .getQueryCache()
+      .build(queryClient, { queryKey: ['workspace-public', 'cse'], meta: { public: true } })
+      .setData({ name: 'CSE' })
+    queryClient.setQueryData(ME_KEY, { id: 'u1' })
+    sessionStorage.setItem('askdesk.chat.u1', '{"messages":[]}')
+    const wrapper = ({ children }: { children: React.ReactNode }) =>
+      createElement(QueryClientProvider, { client: queryClient }, children)
+    renderHook(() => useSessionEndedHandler(), { wrapper })
+
+    const other = new BroadcastChannel('askdesk-session')
+    other.postMessage('changed')
+    await vi.waitFor(() => expect(queryClient.getQueryData(['documents', 'list'])).toBeUndefined())
+    expect(queryClient.getQueryData(['workspace-public', 'cse'])).toEqual({ name: 'CSE' }) // public stays
+    expect(queryClient.getQueryState(ME_KEY)?.isInvalidated).toBe(true) // asks the server again
+    expect(sessionStorage.getItem('askdesk.chat.u1')).toBeNull()
+    other.close()
+  })
+})
