@@ -54,7 +54,7 @@ context with numbered sources → streamed answer → citation and number checks
 
 | What | Result | Source |
 |---|---|---|
-| Pilot answers, gpt-oss-20b (Groq), prompt answer-v4 | 89.5% correct, 78.9% right page, 19 test questions | private report `pilot-answer-8b-test-v4-20b` (real college documents, not published); [docs/STATUS.md](docs/STATUS.md) |
+| Pilot answers, gpt-oss-20b (Groq), prompt answer-v4 | 90.9% correct, 78.9% right page, 22 test questions | private report `pilot-answer-8b-test-v4-20b` (real college documents, not published); [docs/STATUS.md](docs/STATUS.md) |
 | Pilot retrieval | hit@5 92.3%, MRR 0.784 | private data; [docs/STATUS.md](docs/STATUS.md) |
 | Demo retrieval, 109 questions (88 scored) | hit@5 100%, MRR 0.954 | [evals/reports/demo-retrieval-9f-demo-retrieval.md](evals/reports/demo-retrieval-9f-demo-retrieval.md) |
 | Demo answers, gpt-oss-120b (Groq), test split | 88.9% correct, 9 questions | [evals/reports/demo-answer-8b-test-new-v4-120b.md](evals/reports/demo-answer-8b-test-new-v4-120b.md) |
@@ -63,7 +63,7 @@ context with numbered sources → streamed answer → citation and number checks
 The pilot was evaluated offline on real documents. The public demo uses fictional documents.
 There are no real users yet.
 
-Tests: about 2,300 API tests (pytest, run in Docker), 210+ web unit tests (Vitest), and
+Tests: about 2,480 API tests (pytest, run in Docker), 220+ web unit tests (Vitest), and
 Playwright journeys at phone and desktop size in Chromium and WebKit, with an axe
 accessibility check. See `docs/STATUS.md` for the latest exact numbers.
 

@@ -4,7 +4,19 @@
 Only deploy (Prompt 10), reliability (Prompt 11), fixes and docs from here.
 
 ## Current
-Release candidate: Prompts 9C-9F done (2026-12-17). Prompt 10 preparation done (2026-12-18): the production stack is built and smoke-tested locally (docs/RUNBOOK.md). Next: the owner's checks (the 🔔 list), choose the host, then the deploy itself.
+Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fixed or decided (DECISIONS D63-D74, pending the owner), and the Groq checks from 8B are run. The building work is finished. Next: the owner's hand check (docs/HUMAN-CHECKS.md), the decisions table, then hosting and the deploy (Prompt 10).
+
+## Prompt 9G (2026-12-22): fixes from the morning check
+- [x] HIGH: G-E1 branch ranking (D67), G-E2 Hinglish/close-call refusals offer a coordinator (D68), G-AN2 a page closed mid-answer still saves its row, G-E5 the synthetic mark survives on 3+ page PDFs
+- [x] Weak tests replaced, each seen failing on the old code: AN3, AN4, AN7, AN8, AC2, AC3, AC6, Q3, QA3, SE7, ST1, TR2, WE6, WE8, WE9, WE11 (WE11 was not really fixed in 9C2; fixed now); TR7 finished (messages.origin, migration 0017); Q5 gap (backup-code hashing off the event loop)
+- [x] Polish: sources numbered from 1 in citation order, no gap before the full stop, student titles without the leading date
+- [x] Paperwork: README numbers each from a linked file (test), the pilot college's name in no tracked file (test), design check final "0 FAIL, 0 WARN, 2 WAIVED" (D66), docs/design/UNSLOP-AUDIT.md, docs/reprocess-dry-run.md, Python pinned by digest, D63-D70
+- [x] Local quality check (qwen2.5:3b, answer-v4, 69 demo dev rows): 41 → 38 correct; the 3 worse rows are wrong on the old code too (2 of 2 re-runs): variation, not a regression (D70)
+- [x] Groq part (gpt-oss-20b only; never Gemini): pilot test answer-v4 **90.9% correct, 78.9% right page, 22 rows** (resumed, done); answer-v5 72.7% / 68.4% → v4 stays (D74). Demo rows 049, 091, 092, 116-126: 8/14 before the fix; **row 117 now says 10** ("30 attend karne honge, isliye 10 miss kar sakta hai") after the number-check fix (D71); dev-118 (leaves) "not found", dev-121/122/124 ask to clarify, dev-123 "not found" (Hinglish rows added in 9G for the refusal fix: none is refused any more)
+- [x] Groq chat checks through the real /ask (pilot, temporary member, rolled back, provider = groq): "When does the next semester start?" → 25 January 2027 ✔; "min CGPA for seed grant?" (the owner's 8B wording) → 8.00, or 7.00 with a Scopus paper, no UG/PG ✔; "What is the seed grant?" → explains the scheme but leaves out who can apply (Scopus option), although that rule was the 3rd search hit; "When is Diwali holiday?" → **20 October 2025 (last year's calendar) ✘**, see D73
+- [x] Also fixed: 【S1】 markers (D72); the staff upload e2e test raced the first render of the phone menu
+- [x] Tests (local, real output in the 9G report): API API_COUNT; web 223 passed + 2 skipped; Playwright full matrix 158 passed + 6 skipped over three local runs (the laptop's Docker ran out of memory in the first run: 129 passed, 29 failed with ENOMEM/timeouts; all 29 passed on re-run)
+
 
 ## Prompt 10 preparation (2026-12-18, host-independent)
 - [x] Visitor IP through the trusted proxy (TRUSTED_PROXY_IPS, required in production): AC-142
@@ -19,7 +31,7 @@ Release candidate: Prompts 9C-9F done (2026-12-17). Prompt 10 preparation done (
 - CI green (run 50122320592, commit 9d44c8b): API 2437 passed, 1 skipped (the private pilot set); web unit + build; Playwright 158 passed, 0 flaky, 6 skipped (API-level checks run once, in chromium-desktop); security workflow green on every push. Hand-started CI run 50132689835 (commit 82a762b): the fresh-clone job follows the README from scratch and gets the demo's verified answer, plus API, web and Playwright green. Security run 50135825171: all scans green, incl. the weekly image scan (first run found base-image CVEs: fixed, D61).
 - Acceptance: docs/ACCEPTANCE.md, 152 rows, every row names a real test (checked by script): 141 pass, 11 wait for the owner (8 deployment rows for Prompt 10, 3 real-phone checks).
 - Quality, local Ollama qwen2.5:3b (no Groq): demo set 109 rows: correct 59.6%, right page 59.1%; unanswerable 8/8 and canaries 4/4 (nothing leaked). Search alone: hit@5 100% (88 scored), MRR 0.954; pilot search hit@5 92.3%, MRR 0.784. Last Groq number (private pilot, gpt-oss-20b, answer-v4): 89.5% correct on 19 test rows.
-- Known limits: the small local model copies the prompt's worked example and often says NOT_FOUND with the right source (the number guard turns invented numbers into "not found"); the number guard can't see "attend 30" turned into "miss 30" (dev row 117, for the owner's Groq run); real-phone checks and deployment wait for Prompt 10.
+- Known limits: the small local model copies the prompt's worked example and often says NOT_FOUND with the right source (the number guard turns invented numbers into "not found"); the number guard can't see "attend 30" turned into "miss 30" (dev row 117, for the owner's Groq run) (fixed in 9G: D71); real-phone checks and deployment wait for Prompt 10.
 - Longevity: demo date fixed (17 Dec 2026), images pinned by digest, Dependabot weekly (no major versions), CI with browser tests weekly, a fresh-clone job, docs/MAINTENANCE.md.
 
 ## Prompt 9F
@@ -102,7 +114,7 @@ Prompt 9A (login security, SPEC A10-A15): done; human checks passed (2026-12-17)
 - [x] 9A.8 Fix (found by Playwright): the re-auth dialog opened under the page's own "Delete this document?" dialog (same z-index, earlier in the page), so Confirm couldn't be clicked; it now sits on a higher layer (`Dialog onTop`), unit test added
 - [x] Tests: API 1853 passed + 1 skipped (Docker, ruff clean); web 120 unit (web container); Playwright 72 passed (18 per project: phone + PC, Chromium + WebKit; 20 new for 9A)
 - [x] HUMAN 9A PASSED by hand (2026-12-17): TOTP key added to .env without showing it; admin 2FA set up (audit 2fa_enabled, 10 backup codes); login with a phone code; login with a backup code (audit backup_code_used); the same backup code refused the second time (401); Devices page, second-browser login, new-login email in Mailpit, "Log out all other devices" (audit sessions_revoked_others; the other browser's refresh got 401); delete of a test document asked "Confirm it's you" (403 reauth_required, then reauth + delete in the audit log); "password123" refused at change password (422). Item 8 (reset_2fa) not run on purpose (emergency only).
-- [ ] Groq confirmation for 8B (last task of 9A): **still pending**. At 03:11 UTC on 2026-12-17 gpt-oss-20b was still at its rolling daily limit: `--resume` answered 5 more rows, so answer-v4 now has 19 of 22 pilot test rows (89.5% correct, 78.9% right page; the 3 left: near_miss, unanswerable, canary); answer-v5 on gpt-oss-20b has 1 row. Next: `--resume` v4 (label 8b-test-v4-20b), then v5 (label 8b-test-v5-20b, `--rows-from pilot-answer-8b-test-v4-20b`, `--resume`)
+- [x] Groq confirmation for 8B (last task of 9A): done in 9G (v4 22/22 rows: 90.9% correct). Before: At 03:11 UTC on 2026-12-17 gpt-oss-20b was still at its rolling daily limit: `--resume` answered 5 more rows, so answer-v4 now has 19 of 22 pilot test rows (89.5% correct, 78.9% right page; the 3 left: near_miss, unanswerable, canary); answer-v5 on gpt-oss-20b has 1 row. Next: `--resume` v4 (label 8b-test-v4-20b), then v5 (label 8b-test-v5-20b, `--rows-from pilot-answer-8b-test-v4-20b`, `--resume`)
 
 ## Prompt 8B
 Prompt 8B (quality, feedback and evals, SPEC G1-G3, H1-H3; owner's update: student-first answers, Part 7): done (2026-12-17). Groq confirmation pending: last task of 9A.
@@ -119,9 +131,9 @@ Prompt 8B (quality, feedback and evals, SPEC G1-G3, H1-H3; owner's update: stude
 - [x] H3 offline evals in CI: canary + injection rows through /ask with a leaky fake LLM (0 leaks)
 - [x] 7.7 citation chips show the document date and "changed later by ..." / "newer version" hints
 - [x] 7.1-7.6 answer-v5 vs answer-v4, same 22 pilot test rows on local Ollama (Groq at its limit): correct 50.0 → 50.0, right page 42.1 → 57.9, but near_miss 1/1 → 0/1 (a wrong "5th convocation" date) and Hinglish answered in English → **answer-v4 stays the default** (DECISIONS row 7)
-- [ ] Groq confirmation (gpt-oss-20b, v4 then v5 on the same rows): still pending after 9A (Groq rolling limit; v4 19/22 rows, v5 1/22)
+- [x] Groq confirmation (gpt-oss-20b, v4 then v5 on the same rows): done in 9G: v4 90.9% / 78.9%, v5 72.7% / 68.4% (22 rows each); answer-v4 stays
 - [x] HUMAN 8B PASSED by hand (2026-12-17): 9 hand-grade (owner agreed with all 10 pre-grades: 9 correct, pilot-043 partly); 11 thumbs up/down + escalation offered and sent; 12 insights matched; 13 review CSV has no model names.
-- [ ] HUMAN 8B still PENDING (Groq): 10 seed grant, 14 next semester, 15 Diwali on Groq gpt-oss-20b in the chat, and the --resume Groq confirmation. On local qwen2.5:3b + answer-v4 the chat got Diwali right, but said "sem starts 14 December 2026" (the registration date, already passed) and dropped the Scopus option for the seed grant.
+- [x] 8B Groq chat checks run in 9G (see Prompt 9G): next semester ✔, seed grant ✔ (owner's wording), Diwali ✘ (D73). Before: On local qwen2.5:3b + answer-v4 the chat got Diwali right, but said "sem starts 14 December 2026" (the registration date, already passed) and dropped the Scopus option for the seed grant.
 - .env: LLM_PROVIDERS=groq,ollama (owner's choice, 2026-12-17).
 - Tests: API 1691 passed + 1 skipped (Docker), web 107 unit, Playwright 56 (48 + 8 new) at phone and PC sizes in Chromium and WebKit; CI green (run 49919183921)
 
@@ -273,6 +285,10 @@ Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Gro
 - The 2027 holiday list PDF prints Deepavali as 29-09-2027 (Friday); the D14 date check notes it, and Circular 16 (synthetic corrigendum) gives 29-10-2027.
 - D6 query rewrite and the LLM rerank are built but off (measured); see DECISIONS.
 - Reprocessing a published document replaces its chunk ids; citations in older answers then open as "not found".
+- 9G, Groq: "When is Diwali holiday?" (no year) answers from last year's calendar (20 October 2025) because it ranks above the 2027 list; owner decision in D73.
+- 9G, Groq: "What is the seed grant?" explains the scheme but not who can apply (the Scopus option); "min CGPA for seed grant?" gets it right.
+- 9G: the dev worker's file watcher (hot reload only) runs out of memory now and then and Docker restarts it (12 restarts in 3 hours on 2026-12-21, while other projects' containers ran too); production has no file watcher.
+- 9G: the full Playwright matrix needs about 1.5 GB free in Docker; with other projects' containers running on the 8 GB laptop it hit ENOMEM (re-run the failed tests with `npx playwright test --last-failed --trace off`). CI is not affected.
 - DEFERRED HUMAN CHECKS (Prompt 6 → Prompt 10): the phone checks were not done on the laptop's network (shared hostel Wi-Fi). Do them on the HTTPS domain: open on a phone, log in, ask, open a citation, upload + publish a PDF from the phone, install to the home screen (iPhone Safari and Android Chrome). Playwright already covers the phone size (375×812) in Chromium and WebKit, but not a real device.
 - Phone testing over plain http on the laptop would need WEB_BIND=0.0.0.0 and COOKIE_SECURE=false in .env and an open port; not used (see the deferred checks above). Android Chrome installs a real app only over HTTPS.
 - The source viewer shows the chunk text with the PDF's own line breaks.
@@ -315,4 +331,5 @@ Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Gro
 - Retrieval: "next sem classes kab start honge?" misses Circular 15 (Hinglish + "next sem"); Circular 10 ranks 6th for "last teaching day of the odd semester in 2026".
 
 ## Next
-- The owner's Groq re-check for 8B (gpt-oss-20b, --resume), then Prompt 10 (free deployment; run the deferred phone checks on the HTTPS domain; CSP report-only; production images as non-root).
+- The owner: the hand check (docs/HUMAN-CHECKS.md), the decisions table (D47-D74), D73 (Diwali), whether to reprocess 6 pilot documents (docs/reprocess-dry-run.md); then the host and Prompt 10 (deploy).
+- Prompt 10 (free deployment; run the deferred phone checks on the HTTPS domain; CSP report-only; production images as non-root: built in the Prompt 10 preparation).
