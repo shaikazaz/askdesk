@@ -18,7 +18,8 @@ from app.evals.judge import (
 from app.providers.fakes import FakeLLM
 
 # A seed-grant chunk as it is stored (OCR line wraps included); fictional college (9G).
-SEED_TEXT = """1.1) Support will be extended to full-time registered UG and PG students at AskDesk Demo College
+SEED_TEXT = """1.1) Support will be extended to full-time registered UG and PG students at \
+AskDesk Demo College
 1.2) A student must have a minimum CGPA of 8.00 (without any backlog) at time of
 application,
 Must have a minimum CGPA of 7.00 (without any backlog) and published at least

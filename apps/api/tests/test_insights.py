@@ -222,7 +222,9 @@ async def review_world(db_session, world):
             s,
             ws,
             world["member"],
-            question=f"Question {i}: call me on 9876543210 or ravi@student.example.edu, AP22110010001"
+            question=(
+                f"Question {i}: call me on 9876543210 or ravi@student.example.edu, AP22110010001"
+            )
             if i == 0
             else f"Question {i}?",
             content='=HYPERLINK("http://evil.example","x") [S1]' if i == 1 else f"Answer {i} [S1].",
@@ -281,9 +283,8 @@ async def test_the_review_csv_is_blind_masked_and_safe(
     assert "9876543210" not in text and "ravi@" not in text and "AP22110010001" not in text
     masked = [r for r in rows if r["question"].startswith("Question 0")]
     if masked:
-        assert (
-            "98******10" in masked[0]["question"] and "r***@student.example.edu" in masked[0]["question"]
-        )
+        assert "98******10" in masked[0]["question"]
+        assert "r***@student.example.edu" in masked[0]["question"]
     for r in rows:
         assert not re.match(r"^[=+\-@]", r["answer"])
 

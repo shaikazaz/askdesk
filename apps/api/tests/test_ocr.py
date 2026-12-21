@@ -175,8 +175,8 @@ def test_make_ocr_follows_settings(monkeypatch):
 
 # --- letterhead, junk lines and OCR section names (human check, 2026-12-16) ----------------
 
-# How Tesseract read a letterhead page (fictional names since 9G, same shape): the clause-number column first, then the
-# letterhead (misread differently on each page), then the body.
+# How Tesseract read a letterhead page (fictional names since 9G, same shape): the
+# clause-number column first, then the letterhead (misread differently on each page), then the body.
 LETTERHEAD_VARIANTS = [
     "—————Demm Nagnr",
     "——_——demo Nagar",

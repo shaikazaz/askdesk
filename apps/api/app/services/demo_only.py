@@ -3,8 +3,8 @@
 The owner's pilot data (real college circulars) must never go online by accident: in
 production the API refuses to start while a non-demo workspace exists, unless
 ALLOW_PRIVATE_WORKSPACES=true says it is meant to. Documents marked as synthetic test
-documents (the owner's generator of college-style test documents writes "SYNTHETIC TEST DOCUMENT" on them) can't be
-published in production, and staff see a warning in development.
+documents (the owner's generator of college-style test documents writes "SYNTHETIC TEST
+DOCUMENT" on them) can't be published in production, and staff see a warning in development.
 """
 
 import uuid
