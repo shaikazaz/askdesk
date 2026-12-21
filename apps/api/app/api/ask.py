@@ -176,13 +176,16 @@ async def ask(
         session, current, body.conversation_id, question, roll, skip_verified=body.skip_verified
     )
     conversation.updated_at = utcnow()
+    # Review P-BE1: previewing drafts is a staff option. The permission filter already ignores
+    # it for members and guests; the "preview" label (left out of Insights) must ignore it too.
+    preview = body.preview_drafts and Viewer.of(current).is_staff
     user_message = Message(
         workspace_id=current.workspace_id,
         conversation_id=conversation.id,
         role="user",
         content=question,
         created_at=utcnow(),
-        origin=message_origin(body.preview_drafts, body.skip_verified),  # 9G TR7
+        origin=message_origin(preview, body.skip_verified),  # 9G TR7
     )
     session.add(user_message)
     await session.commit()
@@ -197,7 +200,7 @@ async def ask(
         conversation=conversation,
         user_message=user_message,
         history=history,
-        preview_drafts=body.preview_drafts,
+        preview_drafts=preview,
         verified_only=verified_only,
         on_llm_use=quota.try_consume,
         remaining_today=remaining,

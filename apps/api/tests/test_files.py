@@ -151,7 +151,30 @@ def test_broken_pdf_is_unreadable_not_a_crash():
         ("", "upload"),
         (None, "upload"),
         ("a" * 300 + ".pdf", "a" * 255),
+        ("notes\x00.pdf", "notes.pdf"),  # review P-BE2: Postgres refuses NUL (was a 500)
+        ("line\nbreak\x7f.pdf", "linebreak.pdf"),
     ],
 )
 def test_file_names_lose_their_folders(raw, clean):
     assert clean_filename(raw) == clean
+
+
+def _docx_with_damaged_page_count() -> bytes:
+    """A real DOCX whose docProps/app.xml entry fails its CRC check when read."""
+    src = zipfile.ZipFile(io.BytesIO(DOCX))
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
+        for item in src.infolist():
+            if item.filename != "docProps/app.xml":
+                z.writestr(item.filename, src.read(item.filename))
+        z.writestr("docProps/app.xml", b"<Properties><Pages>3</Pages></Properties>")
+    data = bytearray(out.getvalue())
+    at = data.index(b"<Pages>3")
+    data[at + 7] = ord("4")  # the stored bytes no longer match the CRC
+    return bytes(data)
+
+
+def test_a_docx_with_a_damaged_entry_is_refused_not_a_crash():
+    # Review P-BE2: zipfile raised BadZipFile ("Bad CRC-32") and the upload answered 500
+    error = rejected(_docx_with_damaged_page_count(), "notes.docx")
+    assert (error.status_code, error.code) == (422, "unreadable_file")

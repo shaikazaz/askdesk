@@ -391,3 +391,23 @@ async def test_previews_and_not_my_question_reasks_are_not_counted(db_client, db
     assert (data["questions"], data["answers"], data["not_found"]) == (1, 1, 1)
     rows = (await db_session.execute(select(Message.role, Message.origin))).all()
     assert sorted(o or "" for _, o in rows) == ["", "", "preview", "preview", "reask", "reask"]
+
+
+async def test_a_member_cannot_hide_a_question_from_insights_with_preview_drafts(
+    db_client, db_session, settings
+):
+    # Review P-BE1: preview_drafts is a staff option; for a member the search already ignores
+    # it, and now the "preview" label (left out of Insights) ignores it too.
+    from tests.ask_helpers import ask
+
+    ws = await make_workspace(db_session)
+    member = await make_active_user(db_session, ws)
+    staff = await make_active_user(db_session, ws, role="staff")
+    await log_in(db_client, db_session, settings, member)
+    await ask(db_client, "When is the hostel day?", preview_drafts=True)
+    rows = (await db_session.execute(select(Message.role, Message.origin))).all()
+    assert [o for _, o in rows] == [None, None]
+    db_client.cookies.clear()
+    await log_in(db_client, db_session, settings, staff)
+    data = (await db_client.get("/insights")).json()
+    assert data["questions"] == 1

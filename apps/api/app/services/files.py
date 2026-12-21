@@ -8,6 +8,7 @@ import hashlib
 import io
 import re
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import PurePosixPath, PureWindowsPath
 
@@ -67,8 +68,10 @@ def _looks_like_docx(data: bytes) -> bool:
 
 
 def clean_filename(name: str | None) -> str:
-    """Only the last part of the name (no folders), at most 255 characters."""
-    base = PureWindowsPath(PurePosixPath(name or "").name).name.strip()
+    """Only the last part of the name (no folders), at most 255 characters, no control
+    characters (review P-BE2: a NUL in the name made Postgres refuse the row: a 500)."""
+    base = PureWindowsPath(PurePosixPath(name or "").name).name
+    base = "".join(ch for ch in base if ch >= " " and ch != "\x7f").strip()
     return (base or "upload")[:255]
 
 
@@ -89,6 +92,11 @@ def count_pages(data: bytes, kind: str) -> int | None:
             app_xml = z.read("docProps/app.xml")
     except KeyError:
         return None
+    except (zipfile.BadZipFile, zlib.error, EOFError, ValueError) as exc:
+        # review P-BE2: a damaged entry (bad CRC, broken compression) was a 500
+        raise FileRejected(
+            422, "unreadable_file", "We couldn't read this DOCX. It may be damaged."
+        ) from exc
     found = _PAGES.search(app_xml)
     return int(found.group(1)) if found else None
 
