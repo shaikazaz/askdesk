@@ -1,6 +1,6 @@
 // Staff upload → processing → draft → publish, from a phone or a PC.
 import { expect, test } from '@playwright/test'
-import { STAFF_EMAIL, expectNoSideScroll, expectTouchTargets, logIn, uniqueWord } from './helpers'
+import { STAFF_EMAIL, expectNoSideScroll, expectTouchTargets, logIn, openMenu, uniqueWord } from './helpers'
 import { makePdf } from './pdf'
 
 test('staff upload a PDF and publish it', async ({ page }) => {
@@ -8,10 +8,8 @@ test('staff upload a PDF and publish it', async ({ page }) => {
   const title = `Hostel rules ${word}`
   await logIn(page, STAFF_EMAIL)
 
-  if (await page.getByRole('button', { name: 'Menu' }).isVisible()) {
-    await page.getByRole('button', { name: 'Menu' }).click()
-  }
-  await page.getByRole('link', { name: 'Documents' }).first().click()
+  // 9G: the shared helper waits for the menu bar; a one-off isVisible() raced the first render
+  await openMenu(page, 'Documents')
   await expect(page.getByRole('heading', { name: 'Documents' })).toBeVisible()
   await expectTouchTargets(page)
   await expectNoSideScroll(page)
