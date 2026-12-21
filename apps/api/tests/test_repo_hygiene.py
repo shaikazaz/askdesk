@@ -62,3 +62,24 @@ def test_no_real_college_name_in_tracked_files():
             if _COLLEGE.search(line) and not line.lstrip().startswith(lock_hashes):
                 found.append(f"{path}:{n}")
     assert found == [], found
+
+
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+_LINK = re.compile(r"\]\(([^)]+)\)")
+
+
+def test_every_number_in_the_readme_results_comes_from_the_cited_file():
+    # 9G: the README said "94 questions, MRR 1.0" after the report it cited had changed
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    table = readme.split("## Results", 1)[1].split("\n\n", 2)[1]
+    rows = [r for r in table.splitlines() if r.startswith("| ") and not r.startswith("| What")]
+    assert rows
+    for row in rows:
+        _what, result, source = (c.strip() for c in row.strip("|").split("|"))
+        files = _LINK.findall(source)
+        assert files, f"no linked source file: {row}"
+        text = " ".join((ROOT / f).read_text(encoding="utf-8") for f in files)
+        found = {float(n) for n in _NUMBER.findall(text)}
+        for number in _NUMBER.findall(result):
+            value = float(number)
+            assert value in found or any(abs(value - f) < 0.051 for f in found), (number, row)

@@ -54,10 +54,11 @@ context with numbered sources → streamed answer → citation and number checks
 
 | What | Result | Source |
 |---|---|---|
-| Pilot answers, gpt-oss-20b (Groq), prompt answer-v4 | 89.5% correct, 78.9% right page, 19 test questions | private report `pilot-answer-8b-test-v4-20b` (25 real college documents, not published) |
-| Pilot retrieval | hit@5 92.7%, MRR 0.775 | `docs/STATUS.md` (Prompt 8B), private data |
-| Demo retrieval, all 94 questions | hit@5 100%, MRR 1.0 | `evals/reports/demo-retrieval-v2.md` |
-| Demo answers, gpt-oss-120b, test split | 88.9% correct, 9 questions | `evals/reports/demo-answer-8b-test-new-v4-120b.md` |
+| Pilot answers, gpt-oss-20b (Groq), prompt answer-v4 | 89.5% correct, 78.9% right page, 19 test questions | private report `pilot-answer-8b-test-v4-20b` (real college documents, not published); [docs/STATUS.md](docs/STATUS.md) |
+| Pilot retrieval | hit@5 92.3%, MRR 0.784 | private data; [docs/STATUS.md](docs/STATUS.md) |
+| Demo retrieval, 109 questions (88 scored) | hit@5 100%, MRR 0.954 | [evals/reports/demo-retrieval-9f-demo-retrieval.md](evals/reports/demo-retrieval-9f-demo-retrieval.md) |
+| Demo answers, gpt-oss-120b (Groq), test split | 88.9% correct, 9 questions | [evals/reports/demo-answer-8b-test-new-v4-120b.md](evals/reports/demo-answer-8b-test-new-v4-120b.md) |
+| Demo answers, small local model qwen2.5:3b (laptop), dev split | 55.1% correct, 69 questions | [evals/reports/demo-answer-9g-after2-v4.md](evals/reports/demo-answer-9g-after2-v4.md) |
 
 The pilot was evaluated offline on real documents. The public demo uses fictional documents.
 There are no real users yet.
