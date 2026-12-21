@@ -13,6 +13,7 @@ rule is for.
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -161,6 +162,20 @@ def fit(applies: AppliesTo, profile: Profile) -> Literal["match", "everyone", "u
 
 
 RANK = {"match": 0, "everyone": 1, "unknown": 1, "other": 2}
+
+# 9G G-E1: a bounded boost, not a filter (D54: "boost and label, never hide"). The search's own
+# order stays; a document written for the asker moves up at most BOOST places, one for another
+# branch moves down at most BOOST places. Before, every other-branch chunk went after every
+# other chunk, so with 8+ general chunks a relevant rule for another branch never reached the
+# answer.
+BOOST = 3
+SHIFT = {"match": -BOOST, "everyone": 0, "unknown": 0, "other": BOOST}
+
+
+def ranked_by_fit[T](hits: list[T], fit_of: Callable[[T], str]) -> list[T]:
+    """hits in the search's order (best first), re-ranked by a bounded branch boost."""
+    keyed = [(i + SHIFT[fit_of(hit)], i, hit) for i, hit in enumerate(hits)]
+    return [hit for _, _, hit in sorted(keyed, key=lambda k: (k[0], k[1]))]
 
 
 # Programme codes that are also everyday words ("tell ME", "IT is"): only in capitals.

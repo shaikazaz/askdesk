@@ -100,3 +100,62 @@ async def test_documents_for_everyone_have_no_note(app, db_client, db_session, s
     assert done["answer_type"] == "answer"
     assert "is for" not in done["content"]
     assert done["citations"][0]["applies_to"] is None
+
+
+# --- 9G G-E1: a real boost, not a filter -----------------------------------------------------
+
+CSE_RULE = "The CSE project review for final year students is on 5 March 2027 in lab 4."
+GENERAL = [
+    f"General notice {n}: the project review schedule and the final year timetable "
+    f"for all students are on the notice board, item {n}."
+    for n in range(10)
+]
+
+
+@pytest.fixture
+async def big_ws(db_session):
+    """10+ documents: ten for everyone that share words with the question, and one CSE-only
+    document that answers it (the old sort put all ten first and kept only 8)."""
+    workspace = await make_workspace(db_session)
+    workspace.settings = {"profile_options": {"programmes": ["CSE", "ECE", "ME"]}}
+    for n, text in enumerate(GENERAL):
+        await make_doc_with_chunks(db_session, workspace, [text], title=f"General notice {n}")
+    cse = await make_doc_with_chunks(
+        db_session, workspace, [CSE_RULE], title="Circular 40: CSE project review"
+    )
+    cse.applies_to = {"programmes": ["CSE"]}
+    await db_session.flush()
+    return workspace
+
+
+async def test_a_relevant_rule_for_another_branch_still_reaches_the_answer(
+    app, db_client, db_session, settings, big_ws
+):
+    await _member(db_client, db_session, settings, big_ws, {"programme": "ECE", "year": 4})
+    llm = use_llm(app, "The CSE project review is on 5 March 2027 [S1].")
+    # no branch named in the question: the asker's own (ECE) branch decides the boost
+    await ask(db_client, "When is the project review for final year students?")
+    block = _sources_block(llm)
+    assert "Circular 40: CSE project review" in block  # in the context, not hidden
+    assert "for CSE students only" in block  # and labelled
+
+
+async def test_the_asker_branch_is_boosted_but_only_a_little(
+    app, db_client, db_session, settings, big_ws
+):
+    # a CSE student: their circular comes first
+    await _member(db_client, db_session, settings, big_ws, {"programme": "CSE", "year": 4})
+    llm = use_llm(app, "The review is on 5 March 2027 [S1].")
+    await ask(db_client, "When is the project review?")
+    block = _sources_block(llm)
+    assert block.index("Circular 40") < block.index("General notice")
+
+
+def test_the_boost_moves_a_document_at_most_a_few_places():
+    from app.services.profiles import ranked_by_fit
+
+    # fused order: "other" first, then seven "everyone", then a "match"
+    fits = ["other"] + ["everyone"] * 7 + ["match"]
+    order = ranked_by_fit(list(range(len(fits))), lambda i: fits[i])
+    assert order.index(0) <= 3  # the best other-branch hit stays near the top
+    assert order.index(8) >= 5  # a weak match is not pulled from the bottom to the top
