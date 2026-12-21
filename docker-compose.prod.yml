@@ -1,14 +1,23 @@
 # Production stack for one small Linux server (SPEC J1-J3, Prompt 10 prep). Only the public
 # DEMO workspace goes online (9E E5: the app refuses private workspaces in production).
 #
-#   cp .env.example .env    then fill in the real values yourself (docs/RUNBOOK.md, step 3)
-#   scripts/deploy.sh v1.0.0
+#   python3 apps/api/scripts/make_env.py --example infra/deploy/env.production.example
+#   (then fill in the real values yourself: docs/RUNBOOK.md, step 3)
+#   infra/deploy/deploy.sh v1.0.0
 #
 # What runs: Caddy (HTTPS, the web app, /api -> api), the API, one Celery worker with Beat,
 # PostgreSQL + pgvector, Redis (append-only file), Ollama for the bge-m3 embeddings only
 # (answers come from Groq). Only Caddy is reachable from outside (ports 80 and 443).
 # Every image is pinned (tests/test_ci_files.py); the app images are built on the server.
 name: askdesk-prod
+
+# Review P-OPS1: Docker keeps container logs forever by default; on a small disk they would
+# fill it (then Postgres stops). Each service keeps at most 3 files of 10 MB.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
 
 x-api-env: &api_env
   ENV: production
@@ -23,6 +32,7 @@ services:
   postgres:
     image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
     restart: unless-stopped
+    logging: *logging
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-askdesk}
       POSTGRES_DB: ${POSTGRES_DB:-askdesk}
@@ -40,6 +50,7 @@ services:
   redis:
     image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     restart: unless-stopped
+    logging: *logging
     # 9C2 QA8: queued jobs, lockouts and daily caps survive a restart; never evicts keys
     command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction", "--save", "", "--appendonly", "yes", "--appendfsync", "everysec"]
     volumes:
@@ -55,6 +66,7 @@ services:
   ollama:
     image: ollama/ollama@sha256:fd07cd63f1f4bd2243d7d85d1b1b0ab89404ce29f21ad87128bf5e75426c93d8
     restart: unless-stopped
+    logging: *logging
     environment:
       OLLAMA_KEEP_ALIVE: 24h  # keep bge-m3 loaded: a cold start slows the first question
       OLLAMA_MAX_LOADED_MODELS: "1"
@@ -72,6 +84,7 @@ services:
         demo: ./demo_docs
     image: askdesk-api:${ASKDESK_VERSION:-local}
     restart: unless-stopped
+    logging: *logging
     env_file: .env
     environment: *api_env
     volumes:
@@ -94,6 +107,7 @@ services:
     build: *api_build
     image: askdesk-api:${ASKDESK_VERSION:-local}
     restart: unless-stopped
+    logging: *logging
     env_file: .env
     environment: *api_env
     # Celery Beat runs inside this one worker (retention schedule, SPEC I4; DECISIONS D34)
@@ -117,6 +131,7 @@ services:
         deploy: ./docs/deploy
     image: askdesk-web:${ASKDESK_VERSION:-local}
     restart: unless-stopped
+    logging: *logging
     environment:
       ASKDESK_DOMAIN: ${ASKDESK_DOMAIN:?set ASKDESK_DOMAIN in .env, e.g. askdesk.duckdns.org}
       CSP_MODE: ${CSP_MODE:-report-only}

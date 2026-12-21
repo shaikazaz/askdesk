@@ -14,7 +14,8 @@ often, and how to bring the demo back from nothing.
    its release notes first.
 3. **Groq models.** If the logs say `llm_model_off_for_today ... reason=model_gone`, Groq
    retired a model. Remove it from `GROQ_MODELS` in the server's `.env` (or add the
-   replacement Groq recommends) and restart the api: `docker compose up -d api`. Until then the
+   replacement Groq recommends) and restart the api with the `$C` commands of
+   docs/RUNBOOK.md ("Every day"): `$C up -d api worker`. Until then the
    chain skips it by itself and answers with the next model; verified answers and the demo's
    Try-these buttons never need a model.
 4. **Certificates.** Caddy renews HTTPS certificates on its own. Check that the demo opens
@@ -34,16 +35,17 @@ time). To move the demo to a new year, write new demo circulars
 
 ## Bring the demo back from zero (a new server)
 
-1. Install Docker and Git; clone the repository.
-2. `uv run --directory apps/api python scripts/make_env.py` writes `.env` with fresh secrets.
-   Set `ENV=production`, the domain and the provider keys yourself (see `.env.example` and
-   `docs/deploy/`). Keep `ALLOW_PRIVATE_WORKSPACES=false`: the public server hosts only the demo.
-3. `docker compose up -d --build`.
-4. `docker compose exec api sh -c "python -m app.seed --demo-only && python -m app.seed_demo"`
-   creates the demo workspace, loads the 13 fictional documents and the 8 Try-these answers.
-5. `docker compose exec api python scripts/smoke_demo.py` must print `ok`.
-6. Optional: regenerate the staff-tour screenshots with
-   `docker compose --profile e2e run --rm --no-deps playwright npm run tour:shots`.
+Follow docs/RUNBOOK.md, "First deploy", steps 1-7, with the production files only
+(`docker-compose.prod.yml`, `infra/deploy/`). Never start the dev `docker-compose.yml` on a
+server: it runs development servers with code reload and no HTTPS (review P-OPS2).
+In short: install Docker, clone, `python3 apps/api/scripts/make_env.py --example
+infra/deploy/env.production.example`, fill in `.env` (keep `ALLOW_PRIVATE_WORKSPACES=false`),
+`infra/deploy/deploy.sh <tag>`, then `infra/deploy/first-run.sh` (embedding model, the demo
+workspace with its 13 fictional documents and 8 Try-these answers, and a check that the demo
+answers).
+
+Optional, on the laptop (dev stack): regenerate the staff-tour screenshots with
+`docker compose --profile e2e run --rm --no-deps playwright npm run tour:shots`.
 
 ## If every AI provider is gone
 

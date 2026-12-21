@@ -86,6 +86,7 @@ needs a restore from backup (Prompt 11).
 
 ## Every day / when something looks wrong
 ```bash
+export ASKDESK_VERSION="$(cat .deployed-version)"  # else compose looks for askdesk-api:local
 C="docker compose -f docker-compose.prod.yml"
 $C ps                                   # all "healthy" / "Up"?
 $C logs --tail 100 api worker web       # JSON logs; no question text, no emails (masked)

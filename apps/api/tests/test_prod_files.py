@@ -52,6 +52,16 @@ def test_every_service_restarts_has_a_memory_limit_and_no_code_mounts():
 
 
 @needs_repo
+def test_every_service_rotates_its_logs():
+    # Review P-OPS1: without a limit the json-file logs grow until the disk is full.
+    for name, service in _compose()["services"].items():
+        logging = service.get("logging") or {}
+        assert logging.get("driver") == "json-file", name
+        assert logging.get("options", {}).get("max-size") == "10m", name
+        assert logging.get("options", {}).get("max-file") == "3", name
+
+
+@needs_repo
 def test_the_api_trusts_exactly_caddys_fixed_address():
     compose = _compose()
     services = compose["services"]
@@ -153,7 +163,10 @@ def test_the_production_example_is_refused_while_a_placeholder_is_left():
 @pytest.mark.parametrize("script", ["deploy.sh", "rollback.sh", "first-run.sh"])
 def test_the_deploy_scripts_are_valid_bash_and_stop_on_errors(script):
     path = ROOT / "infra/deploy" / script
-    assert subprocess.run([shutil.which("bash") or "bash", "-n", str(path)], check=False)  # noqa: S603 (our own file).returncode == 0
+    # Review P-QA1: `.returncode == 0` used to sit inside the noqa comment, so the assert only
+    # checked that a CompletedProcess object exists (always true) and a broken script passed.
+    syntax = subprocess.run([shutil.which("bash") or "bash", "-n", str(path)], check=False)  # noqa: S603
+    assert syntax.returncode == 0, f"{script} has a bash syntax error"
     text = path.read_text(encoding="utf-8")
     assert text.startswith("#!/usr/bin/env bash") and "set -euo pipefail" in text
     assert "\r\n" not in text  # LF only: the server runs them
