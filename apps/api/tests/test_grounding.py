@@ -445,6 +445,23 @@ def test_shown_arithmetic_is_checked_by_code():
     assert ground_answer(answer, sources).kept == 0  # 40 from nowhere: not grounded
 
 
+def test_a_result_worked_out_in_one_sentence_may_be_used_in_the_next():
+    # 9G (row 117 "must say 10"): the model writes the steps as two sentences; the second
+    # used 30, worked out (and checked) in the first, and was dropped
+    sources = {1: src(1, "Students need a minimum of 75% attendance in every course.")}
+    answer = (
+        "You must attend 75% of 40 = 30 classes [S1]. So you can miss 40 - 30 = 10 classes [S1]."
+    )
+    out = ground_answer(answer, sources, trusted_numbers={40})
+    assert out.kept == 2 and "10 classes" in out.text
+    # a result from a DROPPED sentence is not carried
+    wrong = "You must attend 75% of 40 = 32 classes [S1]. So you can miss 40 - 32 = 8 classes [S1]."
+    assert ground_answer(wrong, sources, trusted_numbers={40}).kept == 0
+    # a number never worked out stays unsupported
+    made_up = "You must attend 75% of 40 = 30 classes [S1]. So you can miss 12 classes [S1]."
+    assert ground_answer(made_up, sources, trusted_numbers={40}).kept == 1
+
+
 def test_one_not_in_the_documents_line_is_allowed():
     # ST2: say what is missing instead of silently dropping it
     sources = {1: src(1, "The late fee is Rs 500.")}

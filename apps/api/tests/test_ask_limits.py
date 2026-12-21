@@ -355,3 +355,116 @@ async def test_daily_keys_hold_no_raw_identifiers(redis):
     assert keys and all("203.0.113.9" not in k for k in keys)
     ttls = [await redis.ttl(k) for k in keys]
     assert all(0 < t <= 2 * 86400 for t in ttls)
+
+
+# --- 9G TR2: both daily-cap paths obey "verified matching off" --------------------------------
+
+
+async def test_cap_reached_with_matching_off_serves_no_verified_answer(
+    app, db_client, db_session, settings, ws
+):
+    await add_verified(db_session, ws)  # matching is off in this module's workspace
+    set_limits(app, DAILY_REQUEST_CAP=0)
+    await as_member(db_client, db_session, settings, ws)
+    _, events = await ask(db_client, Q)
+    assert (last(events)["answer_type"], last(events)["code"]) == ("error", "daily_cap")
+
+
+@pytest.mark.parametrize("matching", [False, True])
+async def test_cap_reached_during_the_search_obeys_matching(
+    app, db_client, db_session, settings, ws, monkeypatch, matching
+):
+    # the second path: the cap was free when the question came in, gone when the LLM is due
+    from sqlalchemy import update
+
+    from app.models import FeatureFlag
+    from app.services import ask_limits
+
+    await add_verified(db_session, ws)
+    if matching:
+        await db_session.execute(
+            update(FeatureFlag).where(FeatureFlag.workspace_id == ws.id).values(enabled=True)
+        )
+
+    async def not_yet(self) -> bool:
+        return False
+
+    monkeypatch.setattr(ask_limits.WorkspaceQuota, "reached", not_yet)
+    set_limits(app, DAILY_REQUEST_CAP=0)
+    await as_member(db_client, db_session, settings, ws)
+    llm = use_llm(app, "x [S1].")
+    _, events = await ask(db_client, Q)
+    done = last(events)
+    if matching:
+        assert done["answer_type"] == "verified"
+    else:
+        assert (done["answer_type"], done["code"]) == ("error", "daily_cap")
+    assert llm.calls == []
+
+
+async def test_the_search_rewrite_counts_toward_the_quota(
+    app, db_client, db_session, settings, ws, redis
+):
+    # 9G Q3: the D6 search rewrite is an LLM call too (only the follow-up rewrite was tested)
+    from app.providers.chain import LLMChain
+    from app.providers.fakes import FakeLLM
+
+    set_limits(app, QUERY_REWRITE=True, QUERY_REWRITE_SKIP_CLEAN=False)
+    set_limits(app, QUERY_REWRITE_ONLY_IF_UNSURE=False)
+    rewriter = FakeLLM(['{"query": "DBMS exam date", "variants": []}'], provider="ollama")
+    app.state.search_rewrite_chain = LLMChain([rewriter], retries=0, backoff_seconds=0)
+    await as_member(db_client, db_session, settings, ws)
+    use_llm(app, ANSWER)
+    await ask(db_client, Q)
+    assert len(rewriter.calls) == 1
+    assert await ratelimit.daily_count(redis, "ws-llm", str(ws.id)) == 2  # rewrite + answer
+
+
+async def test_the_follow_up_rewrite_asks_for_low_reasoning(
+    app, db_client, db_session, settings, ws
+):
+    # 9G Q3: gpt-oss spent all 120 tokens "thinking" and returned nothing without it
+    from app.providers.fakes import FakeLLM
+    from tests.ask_helpers import use_llms
+
+    class Spy(FakeLLM):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, **kw)
+            self.options: list[dict] = []
+
+        async def complete(self, messages, **options):
+            self.options.append(options)
+            return await super().complete(messages, **options)
+
+    spy = Spy([ANSWER, "When is the DBMS exam?", ANSWER], provider="groq")
+    use_llms(app, spy)
+    await as_member(db_client, db_session, settings, ws)
+    _, first = await ask(db_client, Q)
+    await ask(db_client, "and again?", conversation_id=last(first)["conversation_id"])
+    assert [o.get("reasoning_effort") for o in spy.options] == ["low"]  # the one rewrite
+
+
+async def test_the_follow_up_rewrite_gets_its_short_timeout(
+    app, db_client, db_session, settings, ws
+):
+    # 9G AN4: the rewrite's own timeout reaches the provider (a slow rewrite must not hold the
+    # spinner for the full answer timeout)
+    from app.providers.fakes import FakeLLM
+    from tests.ask_helpers import use_llms
+
+    class Spy(FakeLLM):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, **kw)
+            self.options: list[dict] = []
+
+        async def complete(self, messages, **options):
+            self.options.append(options)
+            return await super().complete(messages, **options)
+
+    set_limits(app, REWRITE_TIMEOUT_SECONDS=7.5)
+    spy = Spy([ANSWER, "When is the DBMS exam?", ANSWER], provider="groq")
+    use_llms(app, spy)
+    await as_member(db_client, db_session, settings, ws)
+    _, first = await ask(db_client, Q)
+    await ask(db_client, "and again?", conversation_id=last(first)["conversation_id"])
+    assert [o.get("timeout") for o in spy.options] == [7.5]

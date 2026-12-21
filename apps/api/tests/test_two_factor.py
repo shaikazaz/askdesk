@@ -654,3 +654,49 @@ async def test_new_backup_codes_lock_the_user_row(
     await log_in(db_client, db_session, settings, staff)
     response = await db_client.post("/me/2fa/backup-codes", headers=csrf(db_client))
     assert response.status_code == 200 and locked == [staff.id]
+
+
+async def test_turning_2fa_off_locks_the_user_row_too(
+    db_client, db_session, settings, ws, monkeypatch
+):
+    # 9G AC3, the disable path (only "new backup codes" was tested)
+    from app.services import twofactor as tf
+
+    member = await make_active_user(db_session, ws, two_factor=True)
+    locked = []
+    real = tf.lock_user
+
+    async def spy(session, user):
+        locked.append(user.id)
+        return await real(session, user)
+
+    monkeypatch.setattr(tf, "lock_user", spy)
+    await log_in(db_client, db_session, settings, member)
+    response = await db_client.post("/me/2fa/disable", headers=csrf(db_client))
+    assert response.status_code == 204, response.text
+    assert locked == [member.id]
+
+
+async def test_a_password_reset_that_lands_during_the_code_check_wins(
+    db_client, db_session, staff, monkeypatch
+):
+    # 9G AC2, the race in 2FA verify: the pending login passed the first version check, then
+    # a password reset (new session_version) committed while verify waited for the row lock
+    from sqlalchemy import update
+
+    from app.services import twofactor as tf
+
+    assert (await password_step(db_client)).status_code == 200
+    real = tf.lock_user
+
+    async def reset_meanwhile(session, user):
+        await session.execute(
+            update(User).where(User.id == user.id)
+            .values(session_version=User.session_version + 1)
+            .execution_options(synchronize_session=False)
+        )  # fmt: skip
+        return await real(session, user)
+
+    monkeypatch.setattr(tf, "lock_user", reset_meanwhile)
+    response = await code_step(db_client, totp_code())
+    assert (response.status_code, response.json()["error"]["code"]) == (401, "two_factor_expired")

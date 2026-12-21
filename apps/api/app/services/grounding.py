@@ -295,7 +295,9 @@ def _missing_numbers(
     trusted: set[int] = frozenset(),
     trusted_dates: set[tuple[int, int]] = frozenset(),
     whole_dates: bool = True,
+    worked_out: set[int] | None = None,
 ) -> list[int]:
+    """worked_out (9G): filled with the results this unit's checked arithmetic produced."""
     allowed: set[int] = set(trusted)
     for n in cited:
         if whole_dates:
@@ -307,6 +309,8 @@ def _missing_numbers(
         if not more:
             break
         allowed |= more
+        if worked_out is not None:
+            worked_out |= more
     short_years = {int(m.group(1)) for m in _SHORT_YEAR.finditer(unit)}
     missing = {n for n in _claimed_numbers(unit) if not _supported(n, allowed, short_years)}
     if not whole_dates:
@@ -395,6 +399,7 @@ def ground_answer(
             units[-1], cover, sources, trusted_numbers, trusted_dates, whole_dates
         )
         covers[paragraph] = [] if missing_last else cover
+    carried: set[int] = set()  # results of checked arithmetic in kept sentences (9G)
     for kind, units, paragraph in lines:
         cover = covers[paragraph]
         kept_units = []
@@ -411,13 +416,21 @@ def ground_answer(
             if not cited:
                 uncited += 1
                 continue
+            new_results: set[int] = set()
             missing = _missing_numbers(
-                unit, cited, sources, trusted_numbers, trusted_dates, whole_dates
+                unit,
+                cited,
+                sources,
+                set(trusted_numbers) | carried,
+                trusted_dates,
+                whole_dates,
+                worked_out=new_results,
             )
             if missing:
                 ungrounded += 1
                 unsupported.extend(missing)
                 continue
+            carried |= new_results  # 9G: a later sentence may use a checked result
             kept_units.append(unit)
             kept += 1
         if kept_units:

@@ -815,3 +815,41 @@ async def test_closing_the_page_mid_answer_saves_an_error_row_through_the_real_r
     )
     assert [m.role for m in rows] == ["user", "assistant"]
     assert rows[1].answer_type == "error" and rows[1].content == DISCONNECTED_MESSAGE
+
+
+async def test_a_provider_that_fails_before_showing_anything_falls_back_cleanly(
+    app, db_client, member
+):
+    # 9G AN7 at the /ask level: the wiring (still_hidden) and the reset for the next provider
+    first = FakeLLM(
+        ["NOT_FOUND and more"], provider="groq", stream_chunk_size=6, fail_after_pieces=1
+    )  # "NOT_FO" is held back by the gate: the reader saw nothing
+    use_llms(app, first, FakeLLM([ANSWER], provider="ollama"))
+    _, events = await ask(db_client, "When is the DBMS exam?")
+    done = last(events)
+    assert (done["answer_type"], done["provider"]) == ("answer", "ollama")
+    assert done["content"] == ANSWER  # nothing of the first attempt is left
+    assert "NOT_FO" not in shown_text(events)
+
+
+async def test_the_students_own_count_is_trusted_in_a_worked_answer(
+    app, db_client, db_session, member
+):
+    # 9G ST1 at the /ask level: "40" is only in the question; 30 and 10 are worked out
+    from app.models import Workspace
+
+    ws = await db_session.get(Workspace, member.workspace_id)
+    await make_doc_with_chunks(
+        db_session,
+        ws,
+        ["A student must attend at least 75% of the classes held in each course."],
+        title="Attendance policy",
+    )
+    worked = "You must attend 75% of 40 = 30 classes [S1]."
+    use_llm(app, worked)
+    # like the e2e stack: fake embeddings have low similarities (this tests the number guard)
+    app.state.settings = app.state.settings.model_copy(update={"SEARCH_MIN_SIMILARITY": 0.05})
+    _, events = await ask(db_client, "40 classes held, how many can I miss?")
+    done = last(events)
+    assert done["answer_type"] == "answer", done["content"]
+    assert "30 classes" in done["content"]

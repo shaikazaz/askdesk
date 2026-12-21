@@ -94,3 +94,13 @@ def test_factory_builds_ollama_from_settings():
     built = get_embedder(settings)
     assert isinstance(built, OllamaEmbedder)
     assert (built.model, built.dim, built.batch_size) == ("bge-m3", 1024, 8)
+
+
+@pytest.mark.parametrize("body", [b"[1, 2]", b"null", b'"text"'])
+async def test_an_error_body_that_is_not_an_object_is_still_an_embedding_error(body):
+    # 9G AN3: the Ollama embedder had the same .get()-on-a-list crash as the chat client
+    def handler(request):
+        return httpx.Response(400, content=body, headers={"content-type": "application/json"})
+
+    with pytest.raises(EmbeddingError):
+        await embedder(handler).embed(["a"])
