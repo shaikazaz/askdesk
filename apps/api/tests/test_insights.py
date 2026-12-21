@@ -6,6 +6,7 @@ import io
 import re
 
 import pytest
+from sqlalchemy import select
 
 from app.models import Escalation, Feedback, Message
 from app.services.insights import content_words, group_gaps
@@ -364,3 +365,30 @@ async def test_the_insights_screen_masks_personal_data(db_client, db_session, se
     assert row["question"] == "AP*****03 here, call 98******10: fee?"
     assert row["comment"] == "my email is x***@gmail.com"
     assert data["knowledge_gaps"][0]["question"] == row["question"]
+
+
+async def test_previews_and_not_my_question_reasks_are_not_counted(
+    db_client, db_session, settings
+):
+    # 9G TR7 (only partly fixed in 9C2): a staff draft preview and a "Not my question" re-ask
+    # are not student questions; they skewed every rate
+    from tests.ask_helpers import ask, last
+
+    ws = await make_workspace(db_session)
+    member = await make_active_user(db_session, ws)
+    staff = await make_active_user(db_session, ws, role="staff")
+    await log_in(db_client, db_session, settings, member)
+    _, first = await ask(db_client, "When is the hostel day?")
+    await ask(
+        db_client,
+        "When is the hostel day?",
+        skip_verified=True,
+        conversation_id=last(first)["conversation_id"],
+    )  # "Not my question"
+    db_client.cookies.clear()
+    await log_in(db_client, db_session, settings, staff)
+    await ask(db_client, "Does the new draft answer this?", preview_drafts=True)
+    data = (await db_client.get("/insights")).json()
+    assert (data["questions"], data["answers"], data["not_found"]) == (1, 1, 1)
+    rows = (await db_session.execute(select(Message.role, Message.origin))).all()
+    assert sorted(o or "" for _, o in rows) == ["", "", "preview", "preview", "reask", "reask"]

@@ -42,6 +42,9 @@ class Message(UUIDPk, WorkspaceScoped, CreatedAt, Base):
     role: Mapped[str] = mapped_column(String(10))
     content: Mapped[str] = mapped_column(Text)
     standalone_question: Mapped[str | None] = mapped_column(Text)  # SPEC D3 rewrite
+    # 9G TR7: "preview" (staff draft preview) or "reask" ("Not my question"): not counted
+    # in the Insights numbers
+    origin: Mapped[str | None] = mapped_column(String(10))
     # Saved with every assistant answer (SPEC E4).
     answer_type: Mapped[str | None] = mapped_column(String(20))
     citations: Mapped[list[Any]] = mapped_column(server_default=text("'[]'::jsonb"))

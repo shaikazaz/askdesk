@@ -28,7 +28,7 @@ from app.models import Conversation, Message
 from app.providers.base import Embedder, EmbeddingError
 from app.providers.chain import LLMChain
 from app.services import flags, profiles
-from app.services.answer import AskContext, Event, answer_events
+from app.services.answer import AskContext, Event, answer_events, message_origin
 from app.services.ask_limits import WorkspaceQuota, check_ask_limits
 from app.services.permissions import Viewer
 from app.services.rewrite import Turn
@@ -182,6 +182,7 @@ async def ask(
         role="user",
         content=question,
         created_at=utcnow(),
+        origin=message_origin(body.preview_drafts, body.skip_verified),  # 9G TR7
     )
     session.add(user_message)
     await session.commit()

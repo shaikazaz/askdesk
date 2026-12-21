@@ -60,7 +60,7 @@ Prompt 9C2 (deep-review fixes, round 2): done (2026-12-17), CI green (runs 50052
 - [x] Answers: AN1-AN11, ST1 (question counts + code-checked arithmetic), ST2 (one "Not in the documents" line), ST3; grounding eval on local Ollama: correct 50.0 → 54.5 with answer-v4; answer-v6 not adopted (D46)
 - [x] Documents: DO1-DO8, DO10, DO11 (+ QA8 stuck-document sweep); dry run of what reprocessing would change: in the REPORT
 - [x] Search: SE1-SE8, ST13 glossary terms, kal/25th/bare weekday, QA7 real concurrency test
-- [x] Trust loop: TR1-TR8, TR10 (TR9 in 9C)
+- [x] Trust loop: TR1-TR6, TR8, TR10 (TR9 in 9C); TR7 was only partly fixed here (direct escalations) and finished in 9G (previews and re-asks no longer counted)
 - [x] Accounts: AC3-AC8
 - [x] Web: WE1-WE3, WE6-WE11; student: ST4, ST5, ST7, ST10; 12 student questions as eval rows (demo dev; pilot rows private)
 - [x] Tests/CI: QA3, QA4, QA6 (QA5 not needed: no flaky E2E left)

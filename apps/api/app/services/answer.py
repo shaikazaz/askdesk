@@ -251,6 +251,16 @@ def _ms(ctx: AskContext) -> int:
     return int((time.perf_counter() - ctx.started) * 1000)
 
 
+def message_origin(preview_drafts: bool, skip_verified: bool) -> str | None:
+    """9G TR7: a staff draft preview or a "Not my question" re-ask is not a new student
+    question; Insights leaves both rows out."""
+    if preview_drafts:
+        return "preview"
+    if skip_verified:
+        return "reask"
+    return None
+
+
 async def _save(ctx: AskContext, outcome: Outcome, session: AsyncSession | None = None) -> Message:
     message = Message(
         workspace_id=ctx.workspace_id,
@@ -269,6 +279,7 @@ async def _save(ctx: AskContext, outcome: Outcome, session: AsyncSession | None 
         verified_answer_id=outcome.verified_answer_id,
         sources_tried=ctx.sources_tried,
         created_at=utcnow(),  # not now(): that is the transaction start, before the question
+        origin=message_origin(ctx.preview_drafts, ctx.skip_verified),  # 9G TR7
     )
     if message.first_token_ms is None:  # shown all at once: the first text came with the end
         message.first_token_ms = message.latency_ms

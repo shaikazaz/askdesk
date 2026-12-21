@@ -139,7 +139,8 @@ async def insights(
     session: AsyncSession, workspace_id: uuid.UUID, *, days: int, now: dt.datetime
 ) -> dict:
     since = now - dt.timedelta(days=days)
-    in_ws = Message.workspace_id == workspace_id
+    # 9G TR7: staff draft previews and "Not my question" re-asks are not student questions
+    in_ws = (Message.workspace_id == workspace_id) & Message.origin.is_(None)
     questions = await session.scalar(
         select(func.count()).where(in_ws, Message.role == "user", Message.created_at >= since)
     )
@@ -157,7 +158,8 @@ async def insights(
         (
             await session.execute(
                 select(Feedback.rating, func.count())
-                .where(Feedback.workspace_id == workspace_id, Feedback.updated_at >= since)
+                .join(Message, Message.id == Feedback.message_id)
+                .where(Feedback.workspace_id == workspace_id, Feedback.updated_at >= since, in_ws)
                 .group_by(Feedback.rating)
             )
         ).all()
