@@ -700,3 +700,33 @@ async def test_a_password_reset_that_lands_during_the_code_check_wins(
     monkeypatch.setattr(tf, "lock_user", reset_meanwhile)
     response = await code_step(db_client, totp_code())
     assert (response.status_code, response.json()["error"]["code"]) == (401, "two_factor_expired")
+
+
+async def test_backup_code_hashing_runs_off_the_event_loop(db_session, staff, monkeypatch):
+    # 9G Q5 gap: Argon2 for backup codes ran inside async routes and blocked every request;
+    # it now goes through the same thread + semaphore as passwords
+    from app.services import twofactor as tf
+
+    def blocking(*_a, **_kw):
+        raise AssertionError("Argon2 called on the event loop")
+
+    calls = {"hash": 0, "verify": 0}
+    real_hash, real_verify = tf.hash_password_async, tf.verify_password_async
+
+    async def hash_async(password):
+        calls["hash"] += 1
+        return await real_hash(password)
+
+    async def verify_async(password_hash, password):
+        calls["verify"] += 1
+        return await real_verify(password_hash, password)
+
+    monkeypatch.setattr(tf, "hash_password", blocking, raising=False)
+    monkeypatch.setattr(tf, "verify_password", blocking, raising=False)
+    monkeypatch.setattr(tf, "hash_password_async", hash_async)
+    monkeypatch.setattr(tf, "verify_password_async", verify_async)
+    codes = await tf.replace_backup_codes(db_session, staff)
+    await db_session.flush()
+    assert calls["hash"] == 10
+    assert await tf._use_backup_code(db_session, staff, codes[0])
+    assert calls["verify"] >= 1

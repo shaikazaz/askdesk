@@ -1222,3 +1222,7 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 ## P9G TR7: Insights counts only real student questions
 **Fix (2 sentences):** 9C2 fixed only the direct escalations; a staff member previewing a draft and a student pressing "Not my question" still added questions and answers, so every rate was off. Both rows are now marked when saved (`messages.origin` = "preview" / "reask", migration 0017, set in ask.py and answer._save) and Insights leaves them out (questions, answers, not found, latency, thumbs).
 **Test:** test_insights.py::test_previews_and_not_my_question_reasks_are_not_counted (through /ask; failed on the old code with 3 questions instead of 1).
+
+## P9G Q5 gap: backup-code Argon2 off the event loop
+**Fix (2 sentences):** 9C Q5 moved password hashing to a worker thread, but backup codes were still hashed and checked with Argon2 inside async routes, so ten new codes (or one backup-code login) froze every other request for that time. They now use `hash_password_async` / `verify_password_async`, the same thread pool and 2-slot semaphore as passwords.
+**Test:** test_two_factor.py::test_backup_code_hashing_runs_off_the_event_loop (the blocking versions raise if called; failed on the old code).

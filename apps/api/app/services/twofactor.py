@@ -23,7 +23,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.core.security import hash_password, utcnow, verify_password
+from app.core.security import hash_password_async, utcnow, verify_password_async
 from app.models import BackupCode, User
 
 REQUIRED_ROLES = ("staff", "admin")  # members and guests: optional (off)
@@ -128,12 +128,10 @@ async def replace_backup_codes(session: AsyncSession, user: User) -> list[str]:
     await session.execute(delete(BackupCode).where(BackupCode.user_id == user.id))
     codes = new_backup_codes()
     for code in codes:
+        # 9G (Q5 gap): Argon2 off the event loop, through the same 2 slots as passwords
+        code_hash = await hash_password_async(normalize_code(code))
         session.add(
-            BackupCode(
-                workspace_id=user.workspace_id,
-                user_id=user.id,
-                code_hash=hash_password(normalize_code(code)),
-            )
+            BackupCode(workspace_id=user.workspace_id, user_id=user.id, code_hash=code_hash)
         )
     return codes
 
@@ -161,7 +159,7 @@ async def _use_backup_code(session: AsyncSession, user: User, code: str) -> bool
         )
     ).scalars()
     for row in unused:
-        if verify_password(row.code_hash, code):
+        if await verify_password_async(row.code_hash, code):  # 9G: off the event loop
             row.used_at = utcnow()
             return True
     return False
