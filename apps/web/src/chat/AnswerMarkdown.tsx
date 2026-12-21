@@ -2,7 +2,7 @@
 // become tappable chips that open the source viewer. Markers without a known citation
 // stay plain text.
 import Markdown, { type Components } from 'react-markdown'
-import type { Citation } from './ask'
+import { type Citation, displayTitle, shownNumber } from './ask'
 import { formatDate, freshnessNote } from './SourceViewer'
 
 const MARKER = /\[S(\d{1,2})\]/g
@@ -50,15 +50,15 @@ export function AnswerMarkdown({
               // without making the line taller. The Sources list below has full-size buttons.
               // 7.7: the chip shows the document date; an amber chip was changed later.
               // 9D: a small ruled slip, "Source 1" (ST11: no "S1" jargon)
-              className={`relative mx-1 inline-flex font-sans items-center gap-1 rounded border px-2 align-baseline text-sm font-medium leading-5 transition-colors before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] focus-visible:outline-2 focus-visible:outline-seal-700 ${freshnessNote(citation) ? 'border-warn-700 text-warn-800 hover:bg-warn-50' : 'border-seal-700 text-seal-800 hover:bg-seal-50'}`}
+              className={`relative ml-1 inline-flex font-sans items-center gap-1 rounded border px-2 align-baseline text-sm font-medium leading-5 transition-colors before:absolute before:-inset-x-2 before:-inset-y-3 before:content-[''] focus-visible:outline-2 focus-visible:outline-seal-700 ${freshnessNote(citation) ? 'border-warn-700 text-warn-800 hover:bg-warn-50' : 'border-seal-700 text-seal-800 hover:bg-seal-50'}`}
             >
               {/* 9D (WCAG 2.5.3): the name is built from the visible text plus screen-reader-only
                   words, so it starts with what is on screen: "Source 1 from Exam rules, 16 Jul 2025, page 3" */}
               {/* The hidden words start with a space: browsers put one before an sr-only
                   element anyway, so every browser and jsdom give the same name */}
-              Source {citation.n}{' '}
+              Source {shownNumber(citation)}{' '}
               <span className="sr-only">
-                {`from ${citation.title}${citation.doc_date ? `, ${formatDate(citation.doc_date)}` : ''}${citation.page ? `, page ${citation.page}` : ''}${freshnessNote(citation) ? `. ${freshnessNote(citation)}` : ''}`}
+                {`from ${displayTitle(citation.title)}${citation.doc_date ? `, ${formatDate(citation.doc_date)}` : ''}${citation.page ? `, page ${citation.page}` : ''}${freshnessNote(citation) ? `. ${freshnessNote(citation)}` : ''}`}
               </span>
               {citation.doc_date && (
                 <span aria-hidden="true" className="font-normal text-ink-600">

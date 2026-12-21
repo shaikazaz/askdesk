@@ -13,7 +13,7 @@ import { useQuery } from '@tanstack/react-query'
 import { ApiError, api, unwrap } from '../api/client'
 import { chatStorageKey, isStaff, useMe } from '../auth/session'
 import { AnswerMarkdown } from '../chat/AnswerMarkdown'
-import { type AnswerType, type Citation, type Suggestion, type VerifiedSource, askStream } from '../chat/ask'
+import { type AnswerType, type Citation, type Suggestion, type VerifiedSource, askStream, displayTitle, shownNumber } from '../chat/ask'
 import { EscalateDialog } from '../chat/EscalateDialog'
 import { FeedbackBar } from '../chat/Feedback'
 import { type PersonalKind, personalDataKinds, rollPattern } from '../chat/personalData'
@@ -99,7 +99,7 @@ function ClosestDocuments({ suggestions, onOpen }: { suggestions: Suggestion[]; 
               }
               className="flex min-h-11 w-full items-center rounded-lg px-3 text-left text-base text-seal-800 underline-offset-2 hover:bg-seal-50 hover:underline focus-visible:outline-2 focus-visible:outline-seal-700"
             >
-              {s.title}
+              {displayTitle(s.title)}
               {s.doc_date && <span className="ml-1 text-sm text-ink-500">· {formatDate(s.doc_date)}</span>}
             </button>
           </li>
@@ -115,7 +115,7 @@ export function SourcesList({ citations, onOpen }: { citations: Citation[]; onOp
     <div className="mt-2 border-t border-ink-200 pt-2">
       <p className="mb-1 text-sm font-medium text-ink-700">Sources</p>
       <ul className="flex flex-col gap-1">
-        {citations.map((c) => (
+        {[...citations].sort((a, b) => shownNumber(a) - shownNumber(b)).map((c) => (
           <li key={c.n}>
             <button
               type="button"
@@ -123,10 +123,10 @@ export function SourcesList({ citations, onOpen }: { citations: Citation[]; onOp
               className="flex min-h-11 w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-sm hover:bg-ink-100 focus-visible:outline-2 focus-visible:outline-seal-700"
             >
               <span className="shrink-0 rounded border border-seal-700 px-2 text-sm font-medium text-seal-800">
-                Source {c.n}
+                Source {shownNumber(c)}
               </span>
               <span className="break-anywhere min-w-0 border-l-2 border-seal-700 pl-2">
-                <span className="block font-serif text-base text-ink-900">{c.title}</span>
+                <span className="block font-serif text-base text-ink-900">{displayTitle(c.title)}</span>
                 <span className="block text-sm text-ink-600">
                   {formatDate(c.doc_date)}
                   {placeLabel(c) && `, ${placeLabel(c).replace(/^Page/, 'page')}`}
@@ -157,7 +157,7 @@ function VerifiedSources({ sources }: { sources: VerifiedSource[] }) {
       <ul className="text-sm text-ink-700">
         {sources.map((s) => (
           <li key={s.document_id}>
-            {s.title}, {formatDate(s.doc_date)}
+            {displayTitle(s.title)}, {formatDate(s.doc_date)}
           </li>
         ))}
       </ul>
@@ -207,7 +207,7 @@ function WhatsNew() {
       <ul className="flex flex-col gap-1">
         {latest.data.map((d) => (
           <li key={`${d.title}-${d.doc_date}`} className="break-anywhere flex flex-wrap items-baseline justify-between gap-x-3 border-b border-ink-200 py-1">
-            <span className="font-serif text-base text-ink-900">{d.title}</span>
+            <span className="font-serif text-base text-ink-900">{displayTitle(d.title)}</span>
             <span className="text-sm text-ink-600">{formatDate(d.doc_date)}</span>
           </li>
         ))}
@@ -246,10 +246,12 @@ function AnsweredLine({ message }: { message: AssistantMessage }) {
   const [copied, setCopied] = useState(false)
   const day = new Date(message.answeredAt ?? Date.now()).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' })
   const copy = async () => {
-    const sources = message.citations.map(
-      (c) => `Source ${c.n}: ${c.title}, ${formatDate(c.doc_date)}${c.page ? `, page ${c.page}` : ''}`,
+    const sorted = [...message.citations].sort((a, b) => shownNumber(a) - shownNumber(b))
+    const sources = sorted.map(
+      (c) => `Source ${shownNumber(c)}: ${displayTitle(c.title)}, ${formatDate(c.doc_date)}${c.page ? `, page ${c.page}` : ''}`,
     )
-    const body = message.text.replace(/\[S(\d{1,2})\]/g, '[Source $1]')
+    const shownOf = new Map(message.citations.map((c) => [c.n, shownNumber(c)]))
+    const body = message.text.replace(/\[S(\d{1,2})\]/g, (_, n: string) => `[Source ${shownOf.get(Number(n)) ?? n}]`)
     const text = [body, sources.length ? `Sources:\n${sources.join('\n')}` : '', `Answered ${formatDate(day)} by AskDesk`]
       .filter(Boolean)
       .join('\n\n')

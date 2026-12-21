@@ -68,7 +68,7 @@ async def test_answer_streams_meta_tokens_citations_done(app, db_client, member)
     done = last(events)
     assert done["answer_type"] == "answer"
     assert done["content"] == ANSWER
-    assert done["citations"] == citations
+    assert done["citations"] == [c | {"shown": 1} for c in citations]  # 9G: + shown number
     assert (done["provider"], done["model"], done["prompt_version"]) == (
         "ollama",
         "qwen-fake",

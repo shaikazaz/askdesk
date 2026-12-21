@@ -108,3 +108,45 @@ describe('AnswerMarkdown', () => {
     expect(container.querySelectorAll('li')).toHaveLength(2)
   })
 })
+
+describe('9G polish', () => {
+  it('an answer citing only [S2] shows "Source 1"', () => {
+    const second = { ...CITE, n: 2, marker: 'S2', shown: 1 }
+    render(<AnswerMarkdown text="Exams start on 5 January [S2]." citations={[second]} onOpen={() => undefined} />)
+    expect(screen.getByRole('button', { name: /^Source 1 from Exam rules/ })).toBeInTheDocument()
+    expect(screen.queryByText(/Source 2/)).toBeNull()
+  })
+
+  it('no gap between a chip and the full stop after it', () => {
+    const { container } = render(
+      <AnswerMarkdown text="Exams start on 5 January [S1]." citations={[CITE]} onOpen={() => undefined} />,
+    )
+    const chip = container.querySelector('[data-inline-chip]')!
+    expect(chip.nextSibling?.textContent).toBe('.')
+    expect(chip.className).not.toMatch(/\bmx-|\bmr-/) // a right margin showed as "2026 ."
+  })
+
+  it('a title that starts with its own date is shown without it', async () => {
+    const { displayTitle } = await import('./ask')
+    expect(displayTitle('2026-08-24 Student Attendance Policy')).toBe('Student Attendance Policy')
+    expect(displayTitle('Circular 18, 20 Nov 2026')).toBe('Circular 18, 20 Nov 2026')
+    expect(displayTitle('2026-08-24')).toBe('2026-08-24') // nothing else: keep it
+    const dated = { ...CITE, title: '2026-08-24 Student Attendance Policy' }
+    render(<AnswerMarkdown text="At least 75% [S1]." citations={[dated]} onOpen={() => undefined} />)
+    expect(screen.getByRole('button', { name: /^Source 1 from Student Attendance Policy,/ })).toBeInTheDocument()
+  })
+})
+
+describe('9G polish: the Sources list', () => {
+  it('lists the shown numbers in order, with titles without their leading date', async () => {
+    const { SourcesList } = await import('../pages/Chat')
+    const cites = [
+      { ...CITE, n: 3, marker: 'S3', shown: 2, title: 'Holiday list' },
+      { ...CITE, n: 2, marker: 'S2', shown: 1, title: '2026-08-24 Student Attendance Policy' },
+    ]
+    render(<SourcesList citations={cites} onOpen={() => undefined} />)
+    const items = screen.getAllByRole('listitem').map((li) => li.textContent)
+    expect(items[0]).toMatch(/^Source 1Student Attendance Policy/)
+    expect(items[1]).toMatch(/^Source 2Holiday list/)
+  })
+})

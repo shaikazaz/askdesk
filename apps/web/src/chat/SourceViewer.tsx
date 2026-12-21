@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { api, errorMessage, unwrap } from '../api/client'
 import { Alert, Badge, Button, Dialog, Spinner } from '../components/ui'
-import type { Citation } from './ask'
+import { type Citation, displayTitle, shownNumber } from './ask'
 
 export const OCR_NOTE = 'Scanned text, may contain small errors'
 
@@ -19,10 +19,10 @@ export function placeLabel(c: { page: number | null; section: string | null }): 
 // 7.7: a short warning for a citation that a later document changed (or a newer version).
 export function freshnessNote(citation: Citation): string | null {
   if (citation.changed_by) {
-    return `Changed later by ${citation.changed_by.title}${citation.changed_by.doc_date ? ` (${formatDate(citation.changed_by.doc_date)})` : ''}`
+    return `Changed later by ${displayTitle(citation.changed_by.title)}${citation.changed_by.doc_date ? ` (${formatDate(citation.changed_by.doc_date)})` : ''}`
   }
   if (citation.newer_version) {
-    return `A newer version exists: ${citation.newer_version.title}${citation.newer_version.doc_date ? ` (${formatDate(citation.newer_version.doc_date)})` : ''}`
+    return `A newer version exists: ${displayTitle(citation.newer_version.title)}${citation.newer_version.doc_date ? ` (${formatDate(citation.newer_version.doc_date)})` : ''}`
   }
   return null
 }
@@ -85,7 +85,7 @@ export function SourceViewer({
   answer?: string
 }) {
   // a closest document (SPEC D12) is not a numbered source of the answer
-  const heading = citation.marker.startsWith('D') ? `Closest document ${citation.n}` : `Source ${citation.n}`
+  const heading = citation.marker.startsWith('D') ? `Closest document ${citation.n}` : `Source ${shownNumber(citation)}`
   const [wholePage, setWholePage] = useState(false)
   const chunkId = citation.chunk_id
   const catalog = citation.kind === 'catalog' || !chunkId
@@ -105,7 +105,7 @@ export function SourceViewer({
       <Dialog title={heading} onClose={onClose}>
         <div className="flex flex-col gap-3">
           <div>
-            <p className="text-base font-semibold text-ink-900">{citation.title}</p>
+            <p className="text-base font-semibold text-ink-900">{displayTitle(citation.title)}</p>
             <p className="text-sm text-ink-600">The documents you can see, made on {formatDate(citation.doc_date)}</p>
           </div>
           <blockquote className="max-h-[50dvh] overflow-y-auto whitespace-pre-wrap rounded-lg border-l-4 border-seal-700 bg-ink-50 p-3 text-base leading-relaxed text-ink-800">
@@ -137,7 +137,7 @@ export function SourceViewer({
     <Dialog title={heading} onClose={onClose}>
       <div className="flex flex-col gap-3">
         <div>
-          <p className="break-anywhere font-serif text-xl text-ink-900">{data?.title ?? citation.title}</p>
+          <p className="break-anywhere font-serif text-xl text-ink-900">{displayTitle(data?.title ?? citation.title)}</p>
           <p className="text-sm text-ink-600">
             {formatDate(data?.doc_date ?? citation.doc_date)}
             {place && `, ${place}`}

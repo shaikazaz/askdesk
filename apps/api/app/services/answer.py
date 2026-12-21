@@ -19,9 +19,10 @@ provider, model and prompt_version.
 import asyncio
 import contextlib
 import datetime as dt
+import re
 import time
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -454,13 +455,30 @@ def _suggestion(s: Source) -> dict:
     }
 
 
-def audience_notes(cited: list[Source], asker: profiles.Profile) -> list[str]:
-    """ "Source 2 is for ME students, not ECE." for every cited branch-specific source."""
+_SHOWN_MARKER = re.compile(r"\[S(\d+)\]")
+
+
+def shown_numbers(text: str, valid: Sequence[int]) -> dict[int, int]:
+    """9G: {[S#] number: the number the student sees}, 1, 2, ... in order of first citation."""
+    order: list[int] = []
+    for match in _SHOWN_MARKER.finditer(text):
+        n = int(match.group(1))
+        if n in valid and n not in order:
+            order.append(n)
+    order += [n for n in valid if n not in order]
+    return {n: i + 1 for i, n in enumerate(order)}
+
+
+def audience_notes(
+    cited: list[Source], asker: profiles.Profile, shown: dict[int, int] | None = None
+) -> list[str]:
+    """ "Source 2 is for ME students, not ECE." for every cited branch-specific source (the
+    number the student sees, 9G)."""
     notes = []
     for s in cited:
         if s.applies.everyone:
             continue
-        line = f"Source {s.n} is for {profiles.audience(s.applies)}"
+        line = f"Source {(shown or {}).get(s.n, s.n)} is for {profiles.audience(s.applies)}"
         if profiles.fit(s.applies, asker) == "other" and asker.programme:
             line += f", not {asker.programme}"
         notes.append(line + ".")
@@ -751,7 +769,10 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         )
         return
     final = check_citations(grounded.text, allowed)
-    citations = [sources[n].citation() for n in final.valid]
+    # 9G: the student sees "Source 1, 2, ..." in the order the answer cites them (an answer
+    # citing only [S2] said "Source 2" with no Source 1); [S#] in the text stays as it is
+    shown = shown_numbers(final.text, final.valid)
+    citations = [sources[n].citation() | {"shown": shown[n]} for n in final.valid]
     text = final.text
     if s.DATE_CHECK:
         # DECISIONS D14: never change the document's date; say when its weekday is wrong.
@@ -761,7 +782,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             log.info("answer_date_warning", count=len(warnings))
             text = text.rstrip() + "\n\n" + "\n".join(warnings)
     # 9E E1: always say who a branch-specific rule is for (code, not the model's memory)
-    for_whom = audience_notes([sources[n] for n in final.valid], asker)
+    for_whom = audience_notes([sources[n] for n in final.valid], asker, shown)
     if for_whom:
         text = text.rstrip() + "\n\n" + "\n".join(for_whom)
     # 7.7: "changed by a later circular" / "newer version" hints for the citation chips

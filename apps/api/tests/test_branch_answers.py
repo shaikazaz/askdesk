@@ -170,3 +170,18 @@ def test_the_askers_own_rule_keeps_the_old_order():
     fits = ["other", "everyone", "match"] + ["everyone"] * 9
     order = ranked_by_fit(list(range(len(fits))), lambda i: fits[i], top_n=8)
     assert order[0] == 2 and order[-1] == 0
+
+
+async def test_shown_source_numbers_start_at_1_in_citation_order(
+    app, db_client, db_session, settings, ws
+):
+    # 9G polish: an answer citing only [S2] said "Source 2" with no Source 1 on screen
+    await _member(db_client, db_session, settings, ws, {"programme": "ECE", "year": 2})
+    use_llm(app, "ME lab exams start on 12 January 2027 [S2].")
+    # S1 is the ECE circular (the asker's), S2 the ME one; the answer cites only S2
+    _, events = await ask(db_client, "When do the lab exams start?")
+    done = last(events)
+    assert done["answer_type"] == "answer", done["content"]
+    assert [(c["n"], c["shown"]) for c in done["citations"]] == [(2, 1)]
+    assert "Source 1 is for ME students, not ECE." in done["content"]
+    assert "Source 2" not in done["content"]

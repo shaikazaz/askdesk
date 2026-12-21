@@ -20,7 +20,15 @@ export type Citation = {
   newer_version?: DocRef
   academic_year?: string | null // 9C2 ST7: "AY 2025-26", from the document date
   applies_to?: string | null // 9E E1: "For ECE, 2nd year"; null = everyone
+  shown?: number // 9G: the number the student sees (1, 2, ... in citation order); n stays [S#]
 }
+
+// 9G: "Source 1, 2, ..." in the order the answer cites them (older saved chats: n)
+export const shownNumber = (c: Pick<Citation, 'n' | 'shown'>): number => c.shown ?? c.n
+
+// 9G: a title that starts with its own date ("2026-08-24 Student Attendance Policy") repeats
+// the date shown beside it; students see it without. Stored titles don't change.
+export const displayTitle = (title: string): string => title.replace(/^\d{4}-\d{2}-\d{2}[\s_:-]+(?=\S)/, '')
 
 export type DocRef = { title: string; doc_date: string | null }
 
