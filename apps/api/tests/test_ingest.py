@@ -584,3 +584,51 @@ async def test_a_sweep_requeue_takes_the_job_away_from_the_lost_job(db_session, 
     assert counts["requeued"] == 1
     assert (await get_doc(db_session, doc.id)).processing_token not in (None, old)
     assert await mark_failed(db_session, doc.id, "old job", token=old) is False
+
+
+async def test_a_synthetic_mark_in_the_footer_of_a_long_pdf_is_still_seen(
+    app, staff_client, db_session, storage, settings
+):
+    # 9G G-E5: on 3+ pages the "SYNTHETIC TEST DOCUMENT" footer is a repeated line, and
+    # repeated lines (letterheads, footers) were removed before the guard looked for the mark.
+    from app.services.demo_only import SYNTHETIC_MARK, is_synthetic_test
+    from tests.auth_helpers import csrf
+
+    footer = Para(f"{SYNTHETIC_MARK}: made for testing, not a real circular")
+    pages = [
+        [
+            Para(f"Hostel rules part {n} for all students of the college."),
+            Para(f"Rule {n}: the hostel gate closes at ten in the night on working days."),
+            Para("Visitors must sign the register at the front desk before entering."),
+            footer,
+        ]
+        for n in range(1, 4)
+    ]
+    doc_id = await uploaded(
+        staff_client, name="synthetic-3-pages.pdf", data=build_pdf(pages), doc_date="2026-12-01"
+    )
+    assert await ingest(db_session, storage, settings, doc_id) == "draft"
+    assert await is_synthetic_test(db_session, uuid.UUID(doc_id))
+    app.state.settings = app.state.settings.model_copy(update={"ENV": "production"})
+    r = await staff_client.post(f"/documents/{doc_id}/publish", headers=csrf(staff_client))
+    assert r.status_code == 409 and r.json()["error"]["code"] == "synthetic_test_document"
+
+
+async def test_an_ordinary_repeated_footer_is_still_removed(
+    staff_client, db_session, storage, settings
+):
+    pages = [
+        [
+            Para(f"Library rules part {n} for all students of the college."),
+            Para(f"Rule {n}: books are returned within fourteen days of the issue date."),
+            Para("Late returns pay a fine of two rupees per book per day."),
+            Para("Registrar, AskDesk Demo College"),
+        ]
+        for n in range(1, 4)
+    ]
+    doc_id = await uploaded(
+        staff_client, name="library-3-pages.pdf", data=build_pdf(pages), doc_date="2026-12-01"
+    )
+    await ingest(db_session, storage, settings, doc_id)
+    text = " ".join(c.content for c in await chunks_of(db_session, doc_id))
+    assert "fourteen days" in text and "Registrar, AskDesk Demo College" not in text

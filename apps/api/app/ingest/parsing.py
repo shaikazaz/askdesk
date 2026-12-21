@@ -30,6 +30,7 @@ from docx.text.paragraph import Paragraph
 
 from app.core.logging import get_logger
 from app.ingest.ocr import OcrError
+from app.services.demo_only import SYNTHETIC_MARK
 from app.services.files import DOCX_MIME, PDF_MIME
 
 log = get_logger("app.ingest.parsing")
@@ -391,6 +392,9 @@ def _similar(a: str, b: str) -> bool:
     return SequenceMatcher(None, a, b).ratio() >= _SIMILAR
 
 
+_SYNTHETIC = re.compile(re.escape(SYNTHETIC_MARK), re.IGNORECASE)
+
+
 class _RepeatedLines:
     """Headers, footers and letterheads: lines found on at least half of the pages (3+).
 
@@ -409,7 +413,9 @@ class _RepeatedLines:
         exact: dict[str, list[tuple[int, _Line]]] = {}
         fuzzy: list[tuple[str, list[tuple[int, _Line]]]] = []
         for i, page in enumerate(pages):
-            lines = [ln for ln in page.lines if ln.text]
+            # 9G G-E5: the synthetic-document mark is often a footer on every page; it must
+            # stay in the text, or the guard (demo_only.is_synthetic_test) never sees it
+            lines = [ln for ln in page.lines if ln.text and not _SYNTHETIC.search(ln.text)]
             if not page.is_ocr:
                 for ln in {id(x): x for x in lines[:1] + lines[-1:]}.values():
                     exact.setdefault(_DIGITS.sub("#", ln.text), []).append((i, ln))
