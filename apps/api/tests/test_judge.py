@@ -17,12 +17,12 @@ from app.evals.judge import (
 )
 from app.providers.fakes import FakeLLM
 
-# The seed-grant chunk as it is stored (OCR line wraps included).
-SEED_TEXT = """1.1) Support will be extended to full-time registered UG and PG students at SRM AP
+# A seed-grant chunk as it is stored (OCR line wraps included); fictional college (9G).
+SEED_TEXT = """1.1) Support will be extended to full-time registered UG and PG students at AskDesk Demo College
 1.2) A student must have a minimum CGPA of 8.00 (without any backlog) at time of
 application,
 Must have a minimum CGPA of 7.00 (without any backlog) and published at least
-one Scopus indexed journal paper from the research carried at SRM University.
+one Scopus indexed journal paper from the research carried at AskDesk Demo College.
 1,3) Students with a history of disciplinary actions shall not be eligible.
 2. Financial Assistance: Category A: Individual Student: Maximum INR 25,000/
 Category B: Group of Students (minimum 2): Maximum INR 50,000/"""

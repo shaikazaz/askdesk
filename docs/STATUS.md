@@ -242,7 +242,7 @@ Final run: Ollama qwen2.5:3b right page 9/10 (Q4 fails safely as not found); Gro
 - [x] 3.9 Guest demo sessions, 2 hours, per-IP limit (A8)
 - [x] 3.10 Audit log + GET /admin/audit-logs (A9)
 - [x] 3.11 IDOR tests and the full role matrix (A1, A7)
-- [x] Seeded (2026-12-16): workspace `cse` (CSE Department, sign-up domain @srmap.edu.in), admin = owner's personal email, demo workspace `demo`
+- [x] Seeded (2026-12-16): workspace `cse` (CSE Department, sign-up domain: the pilot college's), admin = owner's personal email, demo workspace `demo`
 - [x] Live check: signup → email in Mailpit (sent by the Celery worker) → verify → login; test account removed afterwards
 - [x] 293 API tests pass in Docker; CI green
 

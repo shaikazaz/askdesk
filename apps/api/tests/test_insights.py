@@ -222,7 +222,7 @@ async def review_world(db_session, world):
             s,
             ws,
             world["member"],
-            question=f"Question {i}: call me on 9876543210 or ravi@srmap.edu.in, AP22110010001"
+            question=f"Question {i}: call me on 9876543210 or ravi@student.example.edu, AP22110010001"
             if i == 0
             else f"Question {i}?",
             content='=HYPERLINK("http://evil.example","x") [S1]' if i == 1 else f"Answer {i} [S1].",
@@ -282,7 +282,7 @@ async def test_the_review_csv_is_blind_masked_and_safe(
     masked = [r for r in rows if r["question"].startswith("Question 0")]
     if masked:
         assert (
-            "98******10" in masked[0]["question"] and "r***@srmap.edu.in" in masked[0]["question"]
+            "98******10" in masked[0]["question"] and "r***@student.example.edu" in masked[0]["question"]
         )
     for r in rows:
         assert not re.match(r"^[=+\-@]", r["answer"])
@@ -300,7 +300,7 @@ async def test_the_masking_and_escaping_always_apply(db_client, db_session, sett
     assert review["count"] == 26  # 22 + the world's 4; the error answer is not reviewed
     rows = read_csv(await db_client.get(f"/reviews/{review['id']}/answers.csv"))
     q0 = next(r for r in rows if r["question"].startswith("Question 0"))
-    assert "98******10" in q0["question"] and "r***@srmap.edu.in" in q0["question"]
+    assert "98******10" in q0["question"] and "r***@student.example.edu" in q0["question"]
     assert "AP22110010001" not in q0["question"]
     formula = next(r for r in rows if "HYPERLINK" in r["answer"])
     assert formula["answer"].startswith("'=")
@@ -367,9 +367,7 @@ async def test_the_insights_screen_masks_personal_data(db_client, db_session, se
     assert data["knowledge_gaps"][0]["question"] == row["question"]
 
 
-async def test_previews_and_not_my_question_reasks_are_not_counted(
-    db_client, db_session, settings
-):
+async def test_previews_and_not_my_question_reasks_are_not_counted(db_client, db_session, settings):
     # 9G TR7 (only partly fixed in 9C2): a staff draft preview and a "Not my question" re-ask
     # are not student questions; they skewed every rate
     from tests.ask_helpers import ask, last

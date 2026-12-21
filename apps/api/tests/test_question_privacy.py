@@ -98,5 +98,5 @@ async def test_follow_up_history_sent_to_the_llm_is_masked(app, db_client, db_se
 
 
 def test_format_history_masks_phone_and_email_even_without_a_roll_pattern():
-    text = format_history([Turn("user", f"I am a***? no: {PHONE}, x.y@srmap.edu.in")], 6)
-    assert PHONE not in text and "x.y@srmap.edu.in" not in text
+    text = format_history([Turn("user", f"I am a***? no: {PHONE}, x.y@student.example.edu")], 6)
+    assert PHONE not in text and "x.y@student.example.edu" not in text

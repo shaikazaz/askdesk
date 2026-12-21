@@ -38,7 +38,7 @@ def mask_personal_data(
     _logger: Any, _method: str, event_dict: MutableMapping[str, Any]
 ) -> MutableMapping[str, Any]:
     """Phone numbers and email addresses inside any logged text are masked like the B7
-    warning ("98******10", "a***@srmap.edu.in"), SPEC I4. Roll numbers are per workspace
+    warning ("98******10", "a***@student.example.edu"), SPEC I4. Roll numbers are per workspace
     and can't be known here; the code never logs questions (only counts and ids)."""
     from app.ingest import pii  # here, not at the top: pii itself imports this module
 

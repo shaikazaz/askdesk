@@ -1,6 +1,7 @@
 """9E E7: the repository is ready to be public: nothing from private/ is tracked, and the
 README and the licence are there. Needs the git checkout (CI); the dev container has none."""
 
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -36,3 +37,28 @@ def test_readme_and_licence():
     for part in ("## Run it locally", "## Results", "```mermaid", "fictional", "no real users yet"):
         assert part in readme, part
     assert (ROOT / "LICENSE").read_text(encoding="utf-8").startswith("MIT License")
+
+
+# 9G: the pilot college's name, letterheads and email domain must not be in any tracked file,
+# so the repo can be made public. These two files only hold the words to look FOR.
+_COLLEGE = re.compile(r"\bSRM\b|srmap", re.IGNORECASE)
+_ALLOWED = {
+    "apps/api/tests/test_repo_hygiene.py",  # this check
+    "apps/api/tests/test_demo_circulars.py",  # checks the fictional circulars don't use it
+}
+
+
+def test_no_real_college_name_in_tracked_files():
+    found = []
+    for path in _git("ls-files").splitlines():
+        if path in _ALLOWED:
+            continue
+        try:
+            text = (ROOT / path).read_text(encoding="utf-8")
+        except (UnicodeDecodeError, IsADirectoryError, FileNotFoundError):
+            continue  # binary files (PDFs, images): the demo PDFs are checked by their own test
+        lock_hashes = ('"integrity"', '"resolved"')  # random base64 in package-lock.json
+        for n, line in enumerate(text.splitlines(), start=1):
+            if _COLLEGE.search(line) and not line.lstrip().startswith(lock_hashes):
+                found.append(f"{path}:{n}")
+    assert found == [], found

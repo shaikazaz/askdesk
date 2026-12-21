@@ -175,14 +175,14 @@ def test_make_ocr_follows_settings(monkeypatch):
 
 # --- letterhead, junk lines and OCR section names (human check, 2026-12-16) ----------------
 
-# How Tesseract read a real letterhead page: the clause-number column first, then the
+# How Tesseract read a letterhead page (fictional names since 9G, same shape): the clause-number column first, then the
 # letterhead (misread differently on each page), then the body.
 LETTERHEAD_VARIANTS = [
-    "—————Andhrm Pendesh",
-    "——_——andhra Pradesh",
-    "——————aAndhr Pradesh",
-    "-—Andhm Pradesh",
-    "————_——-~Andhra Pradesh",
+    "—————Demm Nagnr",
+    "——_——demo Nagar",
+    "——————aDem Nagar",
+    "-—Demm Nagar",
+    "————_——-~Demo Nagar",
 ]
 
 
@@ -215,7 +215,7 @@ def code_of_conduct_page(n: int) -> str:
     )
     heading = f"{n}. {HEADINGS[n - 1]}"
     return (
-        f'a" UNIVERSITY AP\n{n}.1\n{n}.2\n{n}.3\nSRM\n'
+        f'a" DEMO COLLEGE\n{n}.1\n{n}.2\n{n}.3\nADC\n'
         f"{LETTERHEAD_VARIANTS[n % len(LETTERHEAD_VARIANTS)]}\n\n{heading}\n{body}"
     )
 
@@ -227,7 +227,7 @@ def parse_scanned(texts: dict[int, str]):
 def test_letterhead_variants_and_clause_numbers_never_reach_the_text():
     parsed = parse_scanned({n: code_of_conduct_page(n) for n in range(1, 9)})
     text = "\n".join(b.text for b in parsed.blocks)
-    for noise in ("Pradesh", "Andhr", "UNIVERSITY AP", "SRM", "—", "3.1"):
+    for noise in ("Nagar", "Demm", "DEMO COLLEGE", "ADC", "—", "3.1"):
         assert noise not in text, noise
     assert text.count("Students shall follow rule") == 8  # the body is all there
 
@@ -235,7 +235,7 @@ def test_letterhead_variants_and_clause_numbers_never_reach_the_text():
 def test_sections_come_from_body_headings_not_the_letterhead():
     parsed = parse_scanned({n: code_of_conduct_page(n) for n in range(1, 9)})
     sections = {b.section for b in parsed.blocks}
-    assert "UNIVERSITY AP" not in sections and None not in sections
+    assert "DEMO COLLEGE" not in sections and None not in sections
     assert {f"{n}. {h}" for n, h in enumerate(HEADINGS, start=1)} <= sections
 
 
@@ -243,7 +243,7 @@ def test_no_chunk_is_only_letterhead():
     from app.ingest.chunking import chunk_blocks
 
     texts = {n: code_of_conduct_page(n) for n in range(1, 9)}
-    texts[9] = "SRM\n———-——-——Andhra Pradesh\n"  # last page: only the letterhead
+    texts[9] = "ADC\n———-——-——Demo Nagar\n"  # last page: only the letterhead
     chunks = chunk_blocks(parse_scanned(texts).blocks)
     assert chunks and all(len(c.content.split()) >= 20 for c in chunks)
     assert not any(c.page == 9 for c in chunks)
@@ -267,7 +267,7 @@ def test_long_lines_are_never_treated_as_letterhead():
 @pytest.mark.parametrize(
     ("raw", "clean"),
     [
-        ("——_——andhra Pradesh", "andhra Pradesh"),
+        ("——_——demo Nagar", "demo Nagar"),
         ("13.21", ""),  # lone clause number
         ("3.6", ""),
         ("#@a%&1$", ""),  # mostly symbols
@@ -289,7 +289,7 @@ def test_ocr_line_cleaning(raw, clean):
         ("PROCEDURE FOR HANDLING CASES", True),
         ("CIRCULAR", True),
         ("VV VV VV VV VV VV VV VV", False),
-        ('a" UNIVERSITY AP', False),  # stray quote mark: not all caps
+        ('a" DEMO COLLEGE', False),  # stray quote mark: not all caps
         ("12.1 The warden decides", False),  # sub-clause, not a heading
         ("1. Students must carry ID cards inside the campus always", False),  # too long
         ("The warden decides.", False),
@@ -329,7 +329,7 @@ def test_one_page_scan_with_a_letterhead_line_has_no_letterhead_only_chunk():
 def test_page_with_only_a_logo_is_skipped():
     from app.ingest.chunking import chunk_blocks
 
-    texts = {1: f"CIRCULAR\n{BODY}\n", 2: 'SRM\na" UNIVERSITY AP\nAndhra Pradesh\n'}
+    texts = {1: f"CIRCULAR\n{BODY}\n", 2: 'ADC\na" DEMO COLLEGE\nDemo Nagar\n'}
     chunks = chunk_blocks(parse_scanned(texts).blocks)
     assert [c.page for c in chunks] == [1]
 
@@ -340,7 +340,7 @@ def test_real_scan_with_letterhead_and_body():
     scan = build_scanned_pdf(
         [
             [
-                "Andhra Pradesh",
+                "Demo Nagar",
                 "",
                 "CIRCULAR",
                 "The college is closed on 19 October",

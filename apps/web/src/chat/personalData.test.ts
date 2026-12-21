@@ -6,7 +6,7 @@ describe('personal data in a question', () => {
   it.each([
     ['call me on 9876543210', ['phone number']],
     ['my number is +91 98765 43210', ['phone number']],
-    ['mail ravi.kumar@srmap.edu.in please', ['email address']],
+    ['mail ravi.kumar@student.example.edu please', ['email address']],
   ])('finds it in "%s"', (text, kinds) => {
     expect(personalDataKinds(text)).toEqual(kinds)
   })

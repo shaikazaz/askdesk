@@ -20,14 +20,14 @@ from tests.doc_helpers import chunks_of, get_doc, ingest, upload
 from tests.factories import make_document, make_workspace
 from tests.fixture_builder import Grid, Para, build_pdf
 
-HOLIDAY_SCAN_TEXT = """SRM UNIVERSITY, AP - ANDHRA PRADESH
+HOLIDAY_SCAN_TEXT = """ASKDESK DEMO COLLEGE, DEMO NAGAR - DEMO STATE
 CIRCULAR
 LIST OF HOLIDAYS 2027
 S. No OCCASION / FESTIVAL DATE DAY
 1 BHOGI 14-01-2027 THURSDAY
 4 REPUBLIC DAY 26-01-2027 TUESDAY
 17. | DEEPAVALI 29-09-2027 | FRIDAY
-Note: If there is any change in date of holiday by the Govt. of AP, the same will be incorporated
+Note: If there is any change in date of holiday by the State Govt., the same will be incorporated
 accordingly.
 """
 

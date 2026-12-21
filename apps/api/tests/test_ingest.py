@@ -420,7 +420,7 @@ async def test_document_that_is_only_a_logo_fails_with_a_clear_reason(
 ):
     class LogoOcr:
         def __call__(self, page) -> str:
-            return 'SRM\na" UNIVERSITY AP\nAndhra Pradesh\n'
+            return 'ADC\na" DEMO COLLEGE\nDemo Nagar\n'
 
     doc_id = await uploaded(staff_client, name="logo.pdf", data=build_pdf([[]]))
     outcome = await ingest_service.ingest_document(

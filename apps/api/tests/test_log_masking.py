@@ -37,14 +37,14 @@ def test_phone_numbers_and_emails_inside_values_are_masked():
     # SPEC I4: personal-data patterns (B7) are masked wherever they appear in a log line.
     event = {
         "event": "question_failed",
-        "detail": "call 98765 43210 or mail ravi.kumar@srmap.edu.in",
+        "detail": "call 98765 43210 or mail ravi.kumar@student.example.edu",
         "path": "/documents/1e2f3a4b-5c6d-4e7f-8a9b-0c1d2e3f4a5b",
         "count": 9876543210,  # numbers (not text) are left alone
         "request_id": "8f14e45fceea167a5a36dedd4bea2543",
     }
     out = mask_personal_data(None, "info", dict(event))
     assert "98765" not in out["detail"] and "98******10" in out["detail"]
-    assert "ravi.kumar" not in out["detail"] and "r***@srmap.edu.in" in out["detail"]
+    assert "ravi.kumar" not in out["detail"] and "r***@student.example.edu" in out["detail"]
     # Negative: ids, uuids and timestamps that only contain digits are not touched.
     assert out["path"] == event["path"]
     assert out["request_id"] == event["request_id"]

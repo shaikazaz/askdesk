@@ -1,6 +1,6 @@
 # AskDesk runbook: deploy, update, roll back, fix
 
-The public server runs only the **demo** workspace (fictional documents). The SRM pilot and
+The public server runs only the **demo** workspace (fictional documents). The pilot college and
 anything private never go online: the app refuses to start next to a private workspace when
 `ENV=production` (9E E5).
 

@@ -4,7 +4,7 @@ Existing terms are never changed (staff may have edited them). Safe to run twice
 
     docker compose exec api python -m app.seed_glossary --workspace cse
     docker compose exec api python -m app.seed_glossary --workspace cse \\
-        --add "SRMAP=SRM University AP"
+        --add "ADC=AskDesk Demo College"
 """
 
 import argparse

@@ -49,7 +49,7 @@ _ALNUM = re.compile(r"[A-Za-z0-9]")
 # bar, bullet, middle dot, asterisk, not-sign.
 _EDGE_JUNK = "\u2014\u2013-_~=|\u2022\u00b7*\u00ac"
 _OCR_NUMBERED_HEADING = re.compile(r"^\d{1,2}\.\s+[A-Z]")  # "12. Ragging", not "12.1 ..."
-_REAL_WORD = re.compile(r"[a-z]{3,}|[A-Z][a-z]{2,}")  # "rules", "Pradesh"; not "VV", "CRN"
+_REAL_WORD = re.compile(r"[a-z]{3,}|[A-Z][a-z]{2,}")  # "rules", "Nagar"; not "VV", "CRN"
 _LETTERHEAD_MAX_LETTERS = 40  # longer OCR lines are body text, never letterhead
 _SIMILAR = 0.75  # letters similarity for two OCR reads of the same letterhead line
 _MIN_OCR_BLOCK_WORDS = 20
@@ -267,7 +267,7 @@ def fix_ocr_ordinal_dates(line: str) -> str:
 
 def _clean_ocr_line(raw: str) -> str:
     """One OCR line without its ruling marks, or "" if it is noise:
-    - runs of dashes, underscores or bars at either end are rulings ("--_--Andhra Pradesh");
+    - runs of dashes, underscores or bars at either end are rulings ("--_--Demo Nagar");
     - fewer than 2 letters/digits, or mostly symbols: specks and rulings;
     - a lone number such as "13.21": the clause-number column, read apart from its text.
     Ordinal dates misread by OCR are repaired ("02"4 December" -> "02 December")."""
@@ -400,13 +400,13 @@ class _RepeatedLines:
 
     - Text pages: the first and the last line, compared exactly (digits ignored).
     - OCR pages: every short line, compared by its letters with a similarity score, because
-      OCR misreads the letterhead differently on each page ("Andhra Pradesh", "Andhrm
-      Pendesh") and puts it in a different place (often after the clause-number column).
+      OCR misreads the letterhead differently on each page ("Demo Nagar", "Demm
+      Nagnr") and puts it in a different place (often after the clause-number column).
     """
 
     def __init__(self, pages: list[_Page]) -> None:
         self.positions: set[tuple[int, float]] = set()  # (page index, line top)
-        self.words: set[str] = set()  # letterhead words, e.g. {"university", "pradesh"}
+        self.words: set[str] = set()  # letterhead words, e.g. {"college", "nagar"}
         if len(pages) < 3:
             return
         need = max(3, len(pages) / 2)

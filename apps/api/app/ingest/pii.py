@@ -87,7 +87,7 @@ def find_personal_data(
 
 def mask_personal_data(text: str, roll_pattern: re.Pattern[str] | None = None) -> str:
     """The text with every email, phone number and roll number masked like the logs and the
-    B7 warning ("a***@srmap.edu.in", "98******10"). Used for exported files (SPEC G3), the
+    B7 warning ("a***@student.example.edu", "98******10"). Used for exported files (SPEC G3), the
     staff Insights screen, and every question before it is stored or sent to an LLM (SPEC I4)."""
     patterns: list[tuple[str, re.Pattern[str]]] = [("email", EMAIL), ("phone", PHONE)]
     if roll_pattern is not None:

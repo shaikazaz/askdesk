@@ -210,7 +210,7 @@ def test_default_terms_load_and_are_valid():
 
 
 def test_parse_add():
-    assert parse_add(["SRMAP = SRM University AP"]) == [("SRMAP", "SRM University AP")]
+    assert parse_add(["ADC = AskDesk Demo College"]) == [("ADC", "AskDesk Demo College")]
     with pytest.raises(SystemExit):
         parse_add(["no-equals-sign"])
 
