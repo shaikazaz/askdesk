@@ -110,6 +110,7 @@ def test_tests_never_see_real_third_party_secrets():
     assert s.GROQ_API_KEY is None or s.GROQ_API_KEY.get_secret_value() == ""
     assert s.GEMINI_API_KEY is None or s.GEMINI_API_KEY.get_secret_value() == ""
     assert s.SMTP_PASSWORD is None or s.SMTP_PASSWORD.get_secret_value() == ""
+    assert s.BREVO_API_KEY is None or s.BREVO_API_KEY.get_secret_value() == ""
     assert s.SENTRY_DSN == ""
 
 
@@ -162,3 +163,28 @@ def test_the_free_budget_caps_are_accepted_in_production():
     s = prod()
     assert (s.DAILY_REQUEST_CAP, s.LLM_GLOBAL_DAILY_CAP, s.DEMO_DAILY_CAP) == (35, 80, 10)
     assert prod(DAILY_REQUEST_CAP="90").DAILY_REQUEST_CAP == 90
+
+
+BREVO = {
+    "EMAIL_PROVIDER": "brevo",
+    "BREVO_API_KEY": "test-only-brevo-key",
+    "SMTP_USER": "",
+    "SMTP_PASSWORD": "",
+}
+
+
+def test_production_accepts_brevo_without_smtp_settings():
+    assert prod(**BREVO).EMAIL_PROVIDER == "brevo"  # D79
+
+
+@pytest.mark.parametrize(
+    ("override", "why"),
+    [
+        ({"BREVO_API_KEY": ""}, "BREVO_API_KEY"),
+        ({"BREVO_API_KEY": "your-brevo-api-key"}, "BREVO_API_KEY"),
+        ({"EMAIL_FROM": "AskDesk <no-reply@askdesk.local>"}, "EMAIL_FROM"),
+    ],
+)
+def test_production_refuses_a_half_set_brevo(override, why):
+    with pytest.raises(ValidationError, match=why):
+        prod(**{**BREVO, **override})

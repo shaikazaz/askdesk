@@ -28,11 +28,13 @@ os.environ.update(
     }
 )
 # Docker passes the real .env to the container (and Settings reads the repo .env on a host):
-# blank real third-party secrets, so a test can never call Groq, Gemini, Gmail or Sentry and
+# blank real third-party secrets, so a test can never call Groq, Gemini, Gmail, Brevo or Sentry and
 # "no key" tests stay true (found when the owner added a real GROQ_API_KEY, 2026-12-16).
 # An empty environment variable wins over the .env file.
 os.environ.update(
-    dict.fromkeys(("GROQ_API_KEY", "GEMINI_API_KEY", "SMTP_PASSWORD", "SENTRY_DSN"), "")
+    dict.fromkeys(
+        ("GROQ_API_KEY", "GEMINI_API_KEY", "SMTP_PASSWORD", "BREVO_API_KEY", "SENTRY_DSN"), ""
+    )
 )
 # The owner's real 2FA encryption key (.env) must never be used by tests: they use the
 # fixed dev key (found 2026-12-17: with the real key in .env, the "production refuses the dev

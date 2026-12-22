@@ -31,6 +31,8 @@ only big one. Every image is available for normal (amd64) and ARM servers.
 2. **A name:** on duckdns.org create `<name>.duckdns.org` and set it to the server's public IP.
 3. **Keys you type yourself** into the server's `.env` (step 3 below): your Groq API key, a
    Gmail address with an app password (Google account -> Security -> App passwords).
+   Or use Brevo instead of the app password (D79): set `EMAIL_PROVIDER=brevo`, `BREVO_API_KEY`
+   and `EMAIL_FROM` (verified in Brevo) and remove the `SMTP_` lines.
 
 ## First deploy
 Run these on the server (SSH), as a normal user that may use Docker.

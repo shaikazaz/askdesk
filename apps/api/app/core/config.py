@@ -58,7 +58,7 @@ class Settings(BaseSettings):
     # AI providers
     LLM_PROVIDERS: Annotated[list[str], NoDecode] = ["ollama"]
     EMBED_PROVIDER: Literal["ollama", "fake"] = "ollama"
-    EMAIL_PROVIDER: Literal["smtp", "fake"] = "smtp"
+    EMAIL_PROVIDER: Literal["smtp", "brevo", "fake"] = "smtp"
     OLLAMA_BASE_URL: str = "http://host.docker.internal:11434"
     OLLAMA_CHAT_MODEL: str = "qwen2.5:3b"
     OLLAMA_JUDGE_MODEL: str = "llama3.2:3b"
@@ -189,6 +189,8 @@ class Settings(BaseSettings):
     # STARTTLS + login (Gmail: true, port 587). Off for Mailpit. The password is only ever
     # sent after TLS is on.
     SMTP_STARTTLS: bool = False
+    # EMAIL_PROVIDER=brevo: real emails through Brevo's HTTPS API (DECISIONS D79).
+    BREVO_API_KEY: SecretStr | None = None
     EMAIL_FROM: str = "AskDesk <no-reply@askdesk.local>"
 
     APP_BASE_URL: str = "http://localhost:5173"
@@ -394,8 +396,12 @@ class Settings(BaseSettings):
             password = self.SMTP_PASSWORD.get_secret_value() if self.SMTP_PASSWORD else ""
             if self.SMTP_USER.startswith("your-") or password.startswith("your-"):
                 problems.append("SMTP_USER or SMTP_PASSWORD is an example placeholder")
-            if ".local" in self.EMAIL_FROM.lower():
-                problems.append("EMAIL_FROM is the dev sender address")
+        if self.EMAIL_PROVIDER == "brevo":
+            key = self.BREVO_API_KEY.get_secret_value() if self.BREVO_API_KEY else ""
+            if not key or key.startswith("your-"):
+                problems.append("BREVO_API_KEY is empty or the .env.example placeholder")
+        if self.EMAIL_PROVIDER != FAKE and ".local" in self.EMAIL_FROM.lower():
+            problems.append("EMAIL_FROM is the dev sender address")
         if "your-name" in self.APP_BASE_URL.lower():
             problems.append("APP_BASE_URL is the example placeholder (your-name...)")
         if any(h in self.APP_BASE_URL.lower() for h in ("localhost", "127.0.0.1")):

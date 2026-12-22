@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from app.core.config import FAKE, Settings
 from app.providers.base import EmailSender, Embedder, LLMClient, ProviderNotAvailableError
+from app.providers.brevo import BrevoEmailSender
 from app.providers.chain import LLMChain
 from app.providers.fakes import FakeEmailSender, FakeEmbedder, FakeLLM
 from app.providers.ollama import OllamaEmbedder
@@ -42,6 +43,7 @@ EMBEDDER_BUILDERS: dict[str, Callable[[Settings], Embedder]] = {
 EMAIL_BUILDERS: dict[str, Callable[[Settings], EmailSender]] = {
     FAKE: lambda s: FakeEmailSender(),
     "smtp": SmtpEmailSender,
+    "brevo": BrevoEmailSender,
 }
 
 

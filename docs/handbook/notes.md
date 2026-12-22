@@ -1265,9 +1265,10 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Interview Q1:** *Why can a test pass when the code is broken?* Because it asserts the wrong thing. Here a comment swallowed the comparison; the only way to know is to break the code on purpose and watch the test fail (mutation check).
 **Interview Q2:** *Why key a whole layout by the user id?* React keeps component state while the same component stays at the same place in the tree. A new key tells React it is a different thing, so every page's local state (chat, forms) starts fresh for the new user, with no per-page cleanup code to forget.
 
-## Real emails from the laptop (opt-in Gmail)
-**Feature/why:** the owner asked for the password-reset mail in a real inbox. The dev stack always sends to Mailpit, because docker-compose.yml sets SMTP_HOST itself and that wins over .env.
-**How it works:** `docker-compose.gmail.yml` is a second compose file that changes only the worker (the one service that sends email) to smtp.gmail.com:587 with STARTTLS. SMTP_USER and SMTP_PASSWORD (a Gmail app password) come from .env. Links still point to localhost, so they open only on the laptop.
-**Tests:** test_compose.py::test_real_email_is_opt_in_and_only_for_the_worker.
-**Interview Q1:** *Why catch emails locally by default?* Test accounts can hold real addresses; a catcher means a bug or a test can't email a real person.
-**Interview Q2:** *Which wins in Docker Compose, `env_file` or `environment`?* `environment`. That is why changing SMTP_HOST in .env had no effect here.
+## Real emails through Brevo (D79)
+**Feature/why:** the owner wants the password-reset mail in a real inbox. QueueGate already sends through Brevo from a verified Gmail address, so AskDesk uses the same way.
+**How it works:** `EMAIL_PROVIDER=brevo` in .env makes the factory build `BrevoEmailSender` (`apps/api/app/providers/brevo.py`). The API still only queues the email; the worker posts it to Brevo's HTTPS API. A busy or broken Brevo (429, 5xx, no network) raises an OSError, so Celery tries again. A refusal (wrong key, unverified sender) or a test address (example.com, .local) fails at once and is never logged as sent.
+**Limits:** Brevo's free plan is 300 emails a day for both projects together. Links point to APP_BASE_URL, so on the laptop they open only there.
+**Tests:** test_brevo.py, test_compose.py::test_real_email_is_opt_in, test_production_guard.py (a missing key or a .local sender stops production).
+**Interview Q1:** *Why not send from the college address?* Its domain has a strict DMARC policy: only the college's own servers may send for it, so other mail servers refuse the email.
+**Interview Q2:** *Why retry some errors and not others?* A busy server may accept the email later. A wrong key gives the same answer every time, so retrying only hides the problem.

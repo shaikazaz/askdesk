@@ -6,9 +6,10 @@ Only deploy (Prompt 10), reliability (Prompt 11), fixes and docs from here.
 ## Current
 Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fixed or decided (DECISIONS D63-D74, pending the owner), and the Groq checks from 8B are run. The building work is finished. Then the Principal Engineering Review Panel (2026-12-22): docs/review/PANEL-REVIEW.md, 9 small fixes, D75-D78. Next: the owner's hand check (docs/HUMAN-CHECKS.md), the decisions table, then hosting and the deploy (Prompt 10).
 
-## Real emails from the laptop (2026-12-22, owner's request)
-- [x] docker-compose.gmail.yml: opt-in Gmail for the dev worker (D79); Mailpit stays the default
-- [ ] Owner: a Gmail app password in .env, then one real reset mail
+## Real emails through Brevo (2026-12-22, owner's request)
+- [x] EMAIL_PROVIDER=brevo (D79), as in QueueGate; Mailpit stays the default; tests can't send real mail
+- [x] Owner copied the settings; one real reset mail arrived (2026-12-22). On the laptop its link opens only there
+- [x] API suite: 2502 passed, 39 skipped (repo-file tests run on the host: 39 passed)
 
 ## Panel review (2026-12-22): Principal Engineering Review Panel
 - [x] Eight-role review with findings tables: docs/review/PANEL-REVIEW.md (scorecard 7.4/10)

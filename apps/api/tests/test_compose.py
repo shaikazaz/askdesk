@@ -82,18 +82,14 @@ def test_e2e_stack_raises_the_2fa_code_limit() -> None:
     assert int(env["TWOFA_LIMIT_PER_MINUTE"]) >= 100
 
 
-def test_real_email_is_opt_in_and_only_for_the_worker() -> None:
-    """The default stack can't email a real person; docker-compose.gmail.yml switches only the
-    worker (the one service that sends) to Gmail, encrypted, and holds no address or password."""
+def test_real_email_is_opt_in() -> None:
+    """D79: the default stack sends to Mailpit; only EMAIL_PROVIDER=brevo in .env sends real
+    mail, and the browser tests can never do so, whatever .env says."""
     services = _services()
     for name in ("api", "worker"):
-        assert services[name]["environment"]["SMTP_HOST"] == "mailpit", name
-
-    gmail_file = COMPOSE.with_name("docker-compose.gmail.yml")
-    gmail = yaml.safe_load(gmail_file.read_text(encoding="utf-8"))["services"]
-    assert list(gmail) == ["worker"]
-    env = gmail["worker"]["environment"]
-    assert (env["SMTP_HOST"], env["SMTP_PORT"]) == ("smtp.gmail.com", "587")
-    assert env["SMTP_STARTTLS"] == "true"
-    assert env["EMAIL_FROM"].startswith("AskDesk <${SMTP_USER:?")
-    assert "SMTP_PASSWORD" not in env  # it comes from .env only
+        env = services[name]["environment"]
+        assert env["SMTP_HOST"] == "mailpit", name
+        assert "EMAIL_PROVIDER" not in env, name  # .env decides; config defaults to smtp
+    for name in ("api-e2e", "worker-e2e"):
+        env = services[name]["environment"]
+        assert (env["EMAIL_PROVIDER"], env["BREVO_API_KEY"]) == ("smtp", ""), name
