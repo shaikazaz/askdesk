@@ -6,6 +6,15 @@ Only deploy (Prompt 10), reliability (Prompt 11), fixes and docs from here.
 ## Current
 Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fixed or decided (DECISIONS D63-D74, pending the owner), and the Groq checks from 8B are run. The building work is finished. Then the Principal Engineering Review Panel (2026-12-22): docs/review/PANEL-REVIEW.md, 9 small fixes, D75-D78. Next: the owner's hand check (docs/HUMAN-CHECKS.md), the decisions table, then hosting and the deploy (Prompt 10).
 
+## RAG repair (2026-12-22, owner's failed questions, D80)
+- [x] Root causes found by tracing real questions: our own check deleted right answers; table rows did not know their semester; other years' calendars crowded the sources
+- [x] Fixed: day counts, lists line by line, table titles, named documents first, question parts, answer-v7, honest "not found" reasons
+- [x] Staff page "Check an answer" (Insights): every step behind one answer; off in production by default
+- [x] 38 real questions, same Groq models: 21 → 35 correct, wrong "not found" 10 → 1 of 33, completeness 0.565 → 0.941 (private report; tuned on these questions)
+- [x] Tests: API 2610 passed, 39 skipped (repo-file tests run on the host: 39 passed); web 229 passed, 2 skipped; Playwright quality + csp specs 32 passed on phone and PC, Chromium and WebKit (the full matrix was not run)
+- [ ] Owner: approve D80; reprocess the published documents (the table titles reach stored documents only then); decide about the old AY 2026-27 calendar that is published beside the amended one
+- [ ] 5 older pilot test rows with answer-v7 (pilot-079, 085, 099, 216, 220): stopped at Groq's daily limit
+
 ## Real emails through Brevo (2026-12-22, owner's request)
 - [x] EMAIL_PROVIDER=brevo (D79), as in QueueGate; Mailpit stays the default; tests can't send real mail
 - [x] Owner copied the settings; one real reset mail arrived (2026-12-22). On the laptop its link opens only there
