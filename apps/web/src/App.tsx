@@ -24,6 +24,7 @@ import { EscalationQueuePage } from './pages/EscalationQueue'
 import { KnowledgeGapsPage } from './pages/KnowledgeGaps'
 import { GlossaryPage } from './pages/Glossary'
 import { InsightsPage } from './pages/Insights'
+import { AnswerCheckPage } from './pages/AnswerCheck'
 import { MyEscalationsPage } from './pages/MyEscalations'
 import { PrivacyPage } from './pages/Privacy'
 import { StaffTourPage } from './pages/StaffTour'
@@ -73,6 +74,7 @@ export function AppRoutes() {
         <Route path="/knowledge-gaps" element={<KnowledgeGapsPage />} />
         <Route path="/glossary" element={<GlossaryPage />} />
         <Route path="/insights" element={<InsightsPage />} />
+        <Route path="/answer-check" element={<AnswerCheckPage />} />
       </Route>
       <Route element={<RequireAuth allow={isAdmin} />}>
         <Route path="/admin/users" element={<AdminUsersPage />} />

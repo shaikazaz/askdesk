@@ -2,6 +2,7 @@
 // viewer's own workspace. The review CSV has no model names; only admins download the key.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { type Schemas, api, errorMessage, unwrap } from '../api/client'
 import { isAdmin, useMe } from '../auth/session'
 import { formatDate } from '../chat/SourceViewer'
@@ -253,6 +254,13 @@ export function InsightsPage() {
         </>
       )}
       <WeeklyReview admin={!!me && isAdmin(me)} />
+      <p className="text-sm text-ink-600">
+        Did a question get a wrong answer or “not found”?{' '}
+        <Link to="/answer-check" className="inline-flex min-h-11 items-center text-seal-800 underline">
+          Check an answer
+        </Link>{' '}
+        shows every step behind it.
+      </p>
     </div>
   )
 }

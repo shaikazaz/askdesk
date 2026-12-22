@@ -66,3 +66,20 @@ test('staff see insights and download a blind review CSV', async ({ page }, info
   expect(csv).not.toContain('answer-v')
   await expect(page.getByRole('button', { name: 'Download key' })).toHaveCount(0) // admins only
 })
+
+// D80: every step behind one answer, for staff only.
+test('staff check an answer step by step', async ({ page }, info) => {
+  await logIn(page, STAFF_EMAIL)
+  await openMenu(page, 'Insights')
+  await page.getByRole('link', { name: 'Check an answer' }).click()
+  await expect(page.getByRole('heading', { name: 'Check an answer' })).toBeVisible()
+  await page.getByLabel('Question').fill('What time should I reach the examination hall before the exam?')
+  await page.getByRole('button', { name: 'Check', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Answer the student gets' })).toBeVisible()
+  await expect(page.getByText(/Given to the AI as S1/)).toBeVisible()
+  await page.getByText('Full prompt').click()
+  await expect(page.getByText(/You are AskDesk/)).toBeVisible()
+  await expectTouchTargets(page)
+  await expectNoSideScroll(page)
+  await page.screenshot({ path: info.outputPath('answer-check.png'), fullPage: true })
+})

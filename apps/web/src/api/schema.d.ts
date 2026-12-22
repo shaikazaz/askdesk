@@ -1150,6 +1150,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/debug/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Debug Ask
+         * @description Answer a question and show every step. Nothing is saved.
+         */
+        post: operations["debug_ask_debug_ask_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/verified-answers": {
         parameters: {
             query?: never;
@@ -1494,6 +1514,148 @@ export interface components {
             /** Is Ocr */
             is_ocr: boolean;
         };
+        /** DebugHit */
+        DebugHit: {
+            /** Rank */
+            rank: number;
+            /**
+             * Source
+             * @description n of [Sn] when the AI got this part, else null.
+             */
+            source: number | null;
+            /**
+             * Chunk Id
+             * Format: uuid
+             */
+            chunk_id: string;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Title */
+            title: string;
+            /** Doc Date */
+            doc_date: string | null;
+            /** Page */
+            page: number | null;
+            /** Section */
+            section: string | null;
+            /** Similarity */
+            similarity: number | null;
+            /** Vector Rank */
+            vector_rank: number | null;
+            /** Keyword Rank */
+            keyword_rank: number | null;
+            /** Score */
+            score: number;
+            /** Content */
+            content: string;
+        };
+        /** DebugIn */
+        DebugIn: {
+            /** Question */
+            question: string;
+            /**
+             * As Student
+             * @description Search what a student may see.
+             * @default true
+             */
+            as_student: boolean;
+        };
+        /** DebugOut */
+        DebugOut: {
+            /** Question */
+            question: string;
+            /** Question Used */
+            question_used?: string | null;
+            /**
+             * Queries
+             * @default []
+             */
+            queries: string[];
+            /**
+             * Corrections
+             * @default {}
+             */
+            corrections: {
+                [key: string]: string;
+            };
+            /**
+             * Parts
+             * @default []
+             */
+            parts: string[];
+            /**
+             * Named Documents
+             * @default []
+             */
+            named_documents: string[];
+            /**
+             * Academic Years
+             * @default []
+             */
+            academic_years: number[];
+            /** Weak */
+            weak?: boolean | null;
+            /** Best Similarity */
+            best_similarity?: number | null;
+            /**
+             * Rerank
+             * @description Is the optional AI reranking on? (off by default)
+             */
+            rerank: boolean;
+            /**
+             * Hits
+             * @default []
+             */
+            hits: components["schemas"]["DebugHit"][];
+            /**
+             * Notes
+             * @default []
+             */
+            notes: string[];
+            /**
+             * Context
+             * @default
+             */
+            context: string;
+            /**
+             * Prompt
+             * @default []
+             */
+            prompt: components["schemas"]["PromptMessage"][];
+            /** Raw Answer */
+            raw_answer?: string | null;
+            /**
+             * Dropped
+             * @default []
+             */
+            dropped: components["schemas"]["Dropped"][];
+            /** Answer Type */
+            answer_type: string;
+            /** Answer */
+            answer: string;
+            /**
+             * Citations
+             * @default []
+             */
+            citations: {
+                [key: string]: unknown;
+            }[];
+            /** Not Found Reason */
+            not_found_reason?: string | null;
+            /** Not Found Explained */
+            not_found_explained?: string | null;
+            /** Provider */
+            provider?: string | null;
+            /** Model */
+            model?: string | null;
+            /** Prompt Version */
+            prompt_version?: string | null;
+            /** Latency Ms */
+            latency_ms?: number | null;
+        };
         /** DeviceOut */
         DeviceOut: {
             /**
@@ -1599,6 +1761,17 @@ export interface components {
             applies_to?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /** Dropped */
+        Dropped: {
+            /** Text */
+            text: string;
+            /** Reason */
+            reason: string;
+            /** Numbers */
+            numbers: number[];
+            /** Kept Part */
+            kept_part?: string | null;
         };
         /** EditIn */
         EditIn: {
@@ -1918,6 +2091,13 @@ export interface components {
              * @default false
              */
             asked: boolean;
+        };
+        /** PromptMessage */
+        PromptMessage: {
+            /** Role */
+            role: string;
+            /** Content */
+            content: string;
         };
         /** ProposeIn */
         ProposeIn: {
@@ -4308,6 +4488,39 @@ export interface operations {
                 };
                 content: {
                     "text/csv": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    debug_ask_debug_ask_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DebugIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DebugOut"];
                 };
             };
             /** @description Validation Error */

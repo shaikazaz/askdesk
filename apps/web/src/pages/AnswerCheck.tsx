@@ -1,0 +1,174 @@
+// "Check an answer" (DECISIONS D80): staff type a question and see every step behind its
+// answer: the searches, the parts found, what the AI was given, what it wrote and what the
+// source check removed. Nothing is saved. The API refuses members and guests.
+import { useMutation } from '@tanstack/react-query'
+import { type FormEvent, type ReactNode, useState } from 'react'
+import { Link } from 'react-router'
+import { ApiError, type Schemas, api, errorMessage, unwrap } from '../api/client'
+import { Alert, Badge, Button, PageHeading, SkeletonRows, TextField } from '../components/ui'
+
+type Result = Schemas['DebugOut']
+
+const REMOVED: Record<string, string> = {
+  no_citation: 'No source named',
+  not_in_source: 'Not in the named source',
+  empty: 'Empty line',
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section aria-label={title} className="flex flex-col gap-2">
+      <h2 className="text-xl font-semibold text-ink-900">{title}</h2>
+      {children}
+    </section>
+  )
+}
+
+function Fold({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <details className="rounded-lg border border-ink-200 bg-white">
+      <summary className="flex min-h-11 cursor-pointer items-center px-3 font-medium text-seal-800">{title}</summary>
+      <pre className="overflow-x-auto border-t border-ink-200 p-3 font-sans text-sm whitespace-pre-wrap break-words text-ink-800">
+        {children}
+      </pre>
+    </details>
+  )
+}
+
+function List({ items }: { items: string[] }) {
+  return (
+    <ul className="list-disc pl-5 text-sm break-words text-ink-800">
+      {items.map((item) => (
+        <li key={item}>{item}</li>
+      ))}
+    </ul>
+  )
+}
+
+const score = (value: number | null | undefined) => (value == null ? '–' : value.toFixed(3))
+
+function Steps({ result: r }: { result: Result }) {
+  const hits = r.hits ?? []
+  const dropped = r.dropped ?? []
+  return (
+    <div className="flex flex-col gap-6">
+      <Section title="Answer the student gets">
+        {r.not_found_explained && (
+          <Alert kind="warning">
+            Why not found: {r.not_found_explained} ({r.not_found_reason})
+          </Alert>
+        )}
+        <p className="rounded-lg border border-ink-200 bg-white p-3 whitespace-pre-wrap break-words text-ink-900">{r.answer}</p>
+        <p className="text-sm text-ink-600">
+          {[r.model, r.prompt_version, r.latency_ms == null ? null : `${(r.latency_ms / 1000).toFixed(1)} s`]
+            .filter(Boolean)
+            .join(', ')}
+        </p>
+      </Section>
+      <Section title="Search">
+        <p className="text-sm font-medium text-ink-700">Searched for</p>
+        <List items={r.queries ?? []} />
+        {(r.named_documents ?? []).length > 0 && (
+          <>
+            <p className="text-sm font-medium text-ink-700">Documents named in the question</p>
+            <List items={r.named_documents ?? []} />
+          </>
+        )}
+        <p className="text-sm text-ink-600">
+          Best similarity {score(r.best_similarity)}. AI reranking is {r.rerank ? 'on' : 'off'}.
+        </p>
+      </Section>
+      <Section title={`Parts found (${hits.length})`}>
+        <ul className="flex flex-col gap-2">
+          {hits.map((h) => (
+            <li key={h.chunk_id} className="rounded-lg border border-ink-200 bg-white p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm tabular-nums text-ink-600">{h.rank}.</span>
+                <Link to={`/documents/${h.document_id}`} className="inline-flex min-h-11 max-w-full items-center font-medium break-words text-seal-800 underline">
+                  {h.title}
+                </Link>
+                {h.source != null && <Badge tone="green">Given to the AI as S{h.source}</Badge>}
+              </div>
+              <p className="mt-1 text-sm break-words tabular-nums text-ink-600">
+                {h.page != null && `Page ${h.page}. `}
+                Similarity {score(h.similarity)}, meaning rank {h.vector_rank ?? '–'}, word rank {h.keyword_rank ?? '–'}, score{' '}
+                {h.score.toFixed(4)}
+              </p>
+              <details className="mt-1">
+                <summary className="flex min-h-11 cursor-pointer items-center text-sm text-seal-800">Show the text</summary>
+                <p className="text-sm whitespace-pre-wrap break-words text-ink-800">{h.content}</p>
+                <p className="mt-1 text-sm break-all text-ink-500">Chunk {h.chunk_id}</p>
+              </details>
+            </li>
+          ))}
+        </ul>
+      </Section>
+      {r.raw_answer != null && (
+        <Section title="What the AI wrote">
+          <Fold title="Answer before the source check">{r.raw_answer}</Fold>
+          {dropped.length === 0 && <p className="text-sm text-ink-600">The source check removed nothing.</p>}
+          <ul className="flex flex-col gap-2">
+            {dropped.map((d, i) => (
+              <li key={i} className="rounded-lg border border-ink-200 bg-white p-3">
+                <Badge tone="red">{REMOVED[d.reason] ?? d.reason}</Badge>
+                <p className="mt-1 text-sm whitespace-pre-wrap break-words text-ink-800">{d.text}</p>
+                {d.numbers.length > 0 && (
+                  <p className="mt-1 text-sm text-ink-600">Numbers without a source: {d.numbers.join(', ')}</p>
+                )}
+                {d.kept_part && <p className="mt-1 text-sm text-ink-600">The rest of this list was kept.</p>}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+      {(r.prompt ?? []).length > 0 && (
+        <Section title="What the AI was given">
+          {(r.notes ?? []).length > 0 && <Fold title="Notes from AskDesk">{(r.notes ?? []).join('\n')}</Fold>}
+          <Fold title="Sources">{r.context}</Fold>
+          <Fold title="Full prompt">{(r.prompt ?? []).map((m) => `[${m.role}]\n${m.content}`).join('\n\n')}</Fold>
+        </Section>
+      )}
+    </div>
+  )
+}
+
+export function AnswerCheckPage() {
+  const [question, setQuestion] = useState('')
+  const [asStudent, setAsStudent] = useState(true)
+  const check = useMutation({
+    mutationFn: () => unwrap(api.POST('/debug/ask', { body: { question, as_student: asStudent } })),
+  })
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    if (question.trim()) check.mutate()
+  }
+  const off = check.error instanceof ApiError && check.error.status === 404
+  return (
+    <div className="mx-auto w-full max-w-4xl px-4 py-4">
+      <PageHeading>Check an answer</PageHeading>
+      <p className="mb-3 text-sm text-ink-600">
+        See every step behind an answer. Nothing is saved, but each check uses one AI answer of today’s limit.
+      </p>
+      <form onSubmit={submit} className="mb-6 flex flex-col gap-3">
+        <TextField label="Question" value={question} maxLength={500} onChange={(e) => setQuestion(e.target.value)} />
+        <label className="flex min-h-11 items-center gap-2 text-ink-800">
+          <input
+            type="checkbox"
+            checked={asStudent}
+            onChange={(e) => setAsStudent(e.target.checked)}
+            className="size-5 accent-seal-800"
+          />
+          Search only what a student can see
+        </label>
+        <div>
+          <Button type="submit" busy={check.isPending} disabled={!question.trim()}>
+            Check
+          </Button>
+        </div>
+      </form>
+      {check.isPending && <SkeletonRows label="Checking…" />}
+      {check.isError && <Alert>{off ? 'This check is switched off on this server.' : errorMessage(check.error)}</Alert>}
+      {check.data && !check.isPending && <Steps result={check.data} />}
+    </div>
+  )
+}

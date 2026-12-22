@@ -111,6 +111,7 @@ test('admin (2FA login): every staff and admin page, no CSP violations', async (
     ['/knowledge-gaps', /Knowledge gaps/],
     ['/glossary', /Glossary/],
     ['/insights', /Insights/],
+    ['/answer-check', /Check an answer/],
     ['/admin/users', /Users/],
     ['/devices', 'Devices'],
     ['/security', 'Security'],
