@@ -80,3 +80,20 @@ def test_e2e_stack_raises_the_2fa_code_limit() -> None:
     production limit (5 codes a minute) a 429 looked like a reused code and tests flaked."""
     env = _services()["api-e2e"]["environment"]
     assert int(env["TWOFA_LIMIT_PER_MINUTE"]) >= 100
+
+
+def test_real_email_is_opt_in_and_only_for_the_worker() -> None:
+    """The default stack can't email a real person; docker-compose.gmail.yml switches only the
+    worker (the one service that sends) to Gmail, encrypted, and holds no address or password."""
+    services = _services()
+    for name in ("api", "worker"):
+        assert services[name]["environment"]["SMTP_HOST"] == "mailpit", name
+
+    gmail_file = COMPOSE.with_name("docker-compose.gmail.yml")
+    gmail = yaml.safe_load(gmail_file.read_text(encoding="utf-8"))["services"]
+    assert list(gmail) == ["worker"]
+    env = gmail["worker"]["environment"]
+    assert (env["SMTP_HOST"], env["SMTP_PORT"]) == ("smtp.gmail.com", "587")
+    assert env["SMTP_STARTTLS"] == "true"
+    assert env["EMAIL_FROM"].startswith("AskDesk <${SMTP_USER:?")
+    assert "SMTP_PASSWORD" not in env  # it comes from .env only

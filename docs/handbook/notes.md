@@ -1264,3 +1264,10 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Tests:** http.test.ts, Chat.test.tsx, SourceViewer.test.tsx (new), trust.test.tsx, test_insights.py, test_files.py, test_prod_files.py. All 9 new tests were seen failing on the old code.
 **Interview Q1:** *Why can a test pass when the code is broken?* Because it asserts the wrong thing. Here a comment swallowed the comparison; the only way to know is to break the code on purpose and watch the test fail (mutation check).
 **Interview Q2:** *Why key a whole layout by the user id?* React keeps component state while the same component stays at the same place in the tree. A new key tells React it is a different thing, so every page's local state (chat, forms) starts fresh for the new user, with no per-page cleanup code to forget.
+
+## Real emails from the laptop (opt-in Gmail)
+**Feature/why:** the owner asked for the password-reset mail in a real inbox. The dev stack always sends to Mailpit, because docker-compose.yml sets SMTP_HOST itself and that wins over .env.
+**How it works:** `docker-compose.gmail.yml` is a second compose file that changes only the worker (the one service that sends email) to smtp.gmail.com:587 with STARTTLS. SMTP_USER and SMTP_PASSWORD (a Gmail app password) come from .env. Links still point to localhost, so they open only on the laptop.
+**Tests:** test_compose.py::test_real_email_is_opt_in_and_only_for_the_worker.
+**Interview Q1:** *Why catch emails locally by default?* Test accounts can hold real addresses; a catcher means a bug or a test can't email a real person.
+**Interview Q2:** *Which wins in Docker Compose, `env_file` or `environment`?* `environment`. That is why changing SMTP_HOST in .env had no effect here.
