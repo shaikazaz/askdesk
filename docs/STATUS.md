@@ -12,7 +12,8 @@ Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fi
 - [x] Staff page "Check an answer" (Insights): every step behind one answer; off in production by default
 - [x] 38 real questions, same Groq models: 21 → 35 correct, wrong "not found" 10 → 1 of 33, completeness 0.565 → 0.941 (private report; tuned on these questions)
 - [x] Tests: API 2610 passed, 39 skipped (repo-file tests run on the host: 39 passed); web 229 passed, 2 skipped; Playwright quality + csp specs 32 passed on phone and PC, Chromium and WebKit (the full matrix was not run)
-- [ ] Owner: approve D80; reprocess the published documents (the table titles reach stored documents only then); decide about the old AY 2026-27 calendar that is published beside the amended one
+- [x] Reprocessed all 28 published pilot documents (2026-12-22, owner's yes): 28 swapped, 0 failed, no word lost; live search: facts in the sources 0.855 → 0.978 on the 38 questions, older sets the same or better except MRR 0.804 → 0.768 on the 22-row test set (the right page still reaches the AI in every row)
+- [ ] Owner: approve D80; decide about the old AY 2026-27 calendar that is published beside the amended one
 - [ ] 5 older pilot test rows with answer-v7 (pilot-079, 085, 099, 216, 220): stopped at Groq's daily limit
 
 ## Real emails through Brevo (2026-12-22, owner's request)
