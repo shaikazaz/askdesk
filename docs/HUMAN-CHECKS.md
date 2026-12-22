@@ -12,6 +12,10 @@ test.
 not to real inboxes, so made-up addresses work. Parts 1-6 use a separate **Test College**, so
 your real pilot workspace stays clean. Only Part 7 uses the pilot, and only reads.
 
+**First check the mail setting (D79):** if `.env` has `EMAIL_PROVIDER=brevo`, emails are REAL and
+made-up addresses get nothing. For this check set `EMAIL_PROVIDER=smtp`, then run
+`docker compose up -d api worker`. Set it back to `brevo` afterwards.
+
 ---
 
 ## Part 0: start (10 minutes)
