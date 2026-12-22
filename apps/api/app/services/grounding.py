@@ -31,6 +31,13 @@
 7. The document's own date (in the label) grounds a number only in a sentence that says
    "dated" or "issued" (9C C4): an issue date is not an event date. Numbers in the title
    ("Circular 10", "AY 2025-26") and the page always count.
+8. Day counts (D80): "16 days" next to "4 to 19 January 2027" is accepted when code counts the
+   same and both dates are in the cited source; a wrong count is not, even if its number is
+   printed somewhere else in the source (services/durations.py).
+9. Lists (D80): when a whole list fails, each item is checked on its own; only the bad items
+   go. One wrong number used to delete a list of six right dates.
+10. Tables (D80): a Markdown table is read as a list, one item per row, before the checks
+   (each table line used to need its own citation, so the header and rows were dropped).
 If no unit is left, the caller turns the answer into "not found".
 """
 
@@ -40,6 +47,7 @@ from dataclasses import dataclass, field
 
 from app.services.context import Source
 from app.services.datecheck import find_dates
+from app.services.durations import checked_day_counts, wrong_day_counts
 
 _MARKER = re.compile(r"\[S(\d+)\]")
 _MARKERS_AFTER_STOP = re.compile(r"([.!?])((?:\s*\[S\d+\])+)")
@@ -78,7 +86,14 @@ _MONTH_DAY = re.compile(
     re.I,
 )
 _MONTH_NAME = re.compile(rf"(?<![a-z]){_MONTH_WORD}(?![a-z])", re.I)
-_DATED = re.compile(r"\b(?:dated|issued|dt\.)", re.I)
+# "dated 18 Nov 2026", or (D80) a document's name with its date: "Circular 15 (11 Dec 2026)"
+_DATED = re.compile(
+    r"\b(?:dated|issued|dt\.)"
+    r"|\b(?:circular|calendar|notification|notice|order|memo|policy|guidelines|corrigendum)\b"
+    r"[^()\n;:]{0,40}\(\s*"
+    rf"(?:\d{{1,2}}{_ORDINAL}\s+{_MONTH_WORD}\.?,?\s+\d{{4}}|\d{{1,2}}[./-]\d{{1,2}}[./-]\d{{4}})\s*\)",
+    re.I,
+)
 
 
 @dataclass(frozen=True)
@@ -89,10 +104,83 @@ class Grounded:
     dropped_ungrounded: int = 0
     unsupported_numbers: list[int] = field(default_factory=list)
     moved_citations: int = 0
+    # D80: what was removed and why, for the staff debug view only (never logged or saved)
+    dropped: list[dict] = field(default_factory=list)
 
     @property
     def changed(self) -> bool:
         return bool(self.dropped_uncited or self.dropped_ungrounded or self.moved_citations)
+
+
+_TABLE_LINE = re.compile(r"^\s*\|.*\|\s*$")
+_TABLE_RULE = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$")
+
+
+def _cells(line: str) -> list[str]:
+    return [c.strip() for c in line.strip().strip("|").split("|")]
+
+
+_HEADING = re.compile(r"^\s*(?:#{1,6}\s+[^.!?]+|\*\*[^*.!?]+\*\*\s*:?|[^.!?]+:)\s*$")
+HEADING_WORDS = 12
+
+
+def _is_heading(units: list[str]) -> bool:
+    """D80: "**Even Semester (AY 2026-27)**" on its own line: a label, not a claim."""
+    return (
+        len(units) == 1
+        and bool(_HEADING.match(units[0]))
+        and len(units[0].split()) <= (HEADING_WORDS)
+    )
+
+
+def _only_markers(line: str) -> bool:
+    """ "Source: [S1]", "Sources: [S1][S2]", "[S1]": a line that is just a citation."""
+    return bool(_MARKER.search(line)) and len(_WORD.findall(_MARKER.sub(" ", line))) <= 1
+
+
+def tables_to_lists(text: str) -> str:
+    """D80: "| Regular | 4 Jan | 19 Jan |" -> "- Regular: Start: 4 Jan, End: 19 Jan". The chat
+    shows no Markdown tables, and a row carries its own facts, so it is checked as an item. A
+    citation line right under the table ("Source: [S1]") goes to every row without its own."""
+    lines = text.splitlines()
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        is_table = (
+            _TABLE_LINE.match(lines[i])
+            and i + 1 < len(lines)
+            and _TABLE_RULE.match(lines[i + 1])
+            and "-" in lines[i + 1]
+        )
+        if not is_table:
+            out.append(lines[i])
+            i += 1
+            continue
+        header = _cells(lines[i])
+        i += 2
+        rows = []
+        while i < len(lines) and _TABLE_LINE.match(lines[i]):
+            rows.append(_cells(lines[i]))
+            i += 1
+        after = i
+        while after < len(lines) and not lines[after].strip():
+            after += 1
+        below = ""
+        if after < len(lines) and _only_markers(lines[after]):
+            below = " " + " ".join(f"[S{n}]" for n in _MARKER.findall(lines[after]))
+            i = after + 1
+        if out and out[-1].strip():
+            out.append("")
+        for row in rows:
+            facts = [
+                f"{header[n]}: {cell}" if n < len(header) and header[n] else cell
+                for n, cell in enumerate(row)
+                if n and cell and cell not in ("-", "\u2013", "\u2014")
+            ]
+            line = f"- {row[0]}: " + ", ".join(facts) if facts else f"- {row[0]}"
+            out.append(line if _MARKER.search(line) else line + below)
+        out.append("")
+    return "\n".join(out)
 
 
 def move_markers_before_stop(text: str) -> str:
@@ -345,6 +433,27 @@ def _date_supported(
     return False
 
 
+_DENIED = re.compile(
+    r"\b(?:not|instead\s+of|rather\s+than)\s+(?:(?:on|from|between|until|by|the)\s+)*"
+    rf"((?:\d{{1,4}}{_ORDINAL}(?!\w)|{_MONTH_WORD}(?![a-z])|to\b|and\b|[-\u2010-\u2015,./\s])+)",
+    re.I,
+)
+
+
+def _without_denied(unit: str, question: str) -> str:
+    """D80: "20 to 23 January, not 25 to 28 January": the student's own wrong numbers, denied
+    by the answer, are in no source. They are not checked when the sentence also states a
+    number of its own (which is checked as always)."""
+    asked = numbers_in(question)
+    if not asked or not _claimed_numbers(_DENIED.sub(" ", unit)):
+        return unit
+
+    def strip(match: re.Match) -> str:
+        return _NUMBER.sub(lambda n: "" if int(n.group()) in asked else n.group(), match.group())
+
+    return _DENIED.sub(strip, unit)
+
+
 def _missing_numbers(
     unit: str,
     cited: list[int],
@@ -354,9 +463,12 @@ def _missing_numbers(
     whole_dates: bool = True,
     worked_out: set[int] | None = None,
     counts: set[int] = frozenset(),
+    question: str = "",
 ) -> list[int]:
     """worked_out (9G): filled with the results this unit's checked arithmetic produced.
-    counts (9G): the student's own counts, for the attendance numbers (implied_attendance)."""
+    counts (9G): the student's own counts, for the attendance numbers (implied_attendance).
+    question (D80): for the student's numbers that the answer denies."""
+    unit = _without_denied(unit, question)
     allowed: set[int] = set(trusted)
     for n in cited:
         if whole_dates:
@@ -381,10 +493,22 @@ def _missing_numbers(
         if worked_out is not None:
             worked_out |= fits
     short_years = {int(m.group(1)) for m in _SHORT_YEAR.finditer(unit)}
+    chosen = [sources[n] for n in cited]
+    wrong: set[int] = set()
+    if whole_dates:  # D80: "16 days" worked out from the two dates next to it
+        texts = [s.content for s in chosen]
+        documents = {s.document_id for s in chosen}
+        rules = [s.content for s in sources.values() if s.document_id in documents]
+        plain = _MARKER.sub("", unit)
+        fits = checked_day_counts(plain, texts, rules)
+        wrong = wrong_day_counts(plain, texts, rules) - trusted
+        if worked_out is not None:
+            worked_out |= fits - allowed
+        allowed = allowed | fits
     missing = {n for n in _claimed_numbers(unit) if not _supported(n, allowed, short_years)}
+    missing |= wrong
     if not whole_dates:
         return sorted(missing)
-    chosen = [sources[n] for n in cited]
     for day_month in day_months(_MARKER.sub("", unit)):
         if not _date_supported(day_month, chosen, unit, trusted_dates):
             missing.add(day_month[0])
@@ -439,6 +563,39 @@ def repoint(unit: str, sources: Mapping[int, Source]) -> tuple[str, bool]:
     return unit.replace(f"[S{n}]", f"[S{better}]"), True
 
 
+def _list_groups(unit: str) -> tuple[list[str], list[list[str]]]:
+    """(the lines before the first item, each item with its deeper lines)."""
+    intro: list[str] = []
+    groups: list[list[str]] = []
+    base = None
+    for line in unit.splitlines():
+        indent = len(line) - len(line.lstrip())
+        if _LIST_ITEM.match(line) and (base is None or indent <= base):
+            base = indent if base is None else base
+            groups.append([line])
+        elif groups:
+            groups[-1].append(line)
+        else:
+            intro.append(line)
+    return intro, groups
+
+
+def good_items(unit: str, cited: list[int], is_good, sources: Mapping[int, Source]) -> str | None:
+    """D80, rule 9: the list without the items that fail; None when nothing useful is left. As
+    in rule 3, a citation covers the items without one only if its own item is kept."""
+    intro, groups = _list_groups(unit)
+    if len(groups) < 2 or (intro and not is_good("\n".join(intro), cited)):
+        return None
+    items = ["\n".join(g) for g in groups]
+    own = [_cited(item, sources) for item in items]
+    passed = [is_good(item, mine or cited) for item, mine in zip(items, own, strict=True)]
+    covered = all(ok for ok, mine in zip(passed, own, strict=True) if mine)
+    kept = [i for i, ok, m in zip(items, passed, own, strict=True) if ok and (m or covered)]
+    if not kept or len(kept) == len(items):
+        return None
+    return "\n".join([*intro, *kept])
+
+
 def ground_answer(
     text: str,
     sources: Mapping[int, Source],
@@ -447,15 +604,17 @@ def ground_answer(
     trusted_dates: set[tuple[int, int]] = frozenset(),
     whole_dates: bool = True,
     counts: set[int] = frozenset(),
+    question: str = "",
 ) -> Grounded:
     """trusted_numbers / trusted_dates: numbers and (day, month) dates AskDesk itself gave the
     model (the dates it resolved from "tomorrow" or "next week", SPEC D10). They need no
     source. counts: the question's own counts (9G, the attendance numbers)."""
-    text = move_markers_before_stop(text)
+    text = move_markers_before_stop(tables_to_lists(text))
     kept_paragraphs: list[tuple[str, list[str], int]] = []
     kept = uncited = ungrounded = moved = 0
     said_missing = False
     unsupported: list[int] = []
+    dropped: list[dict] = []
     lines = []
     for kind, units, paragraph in _paragraphs(text):
         repointed = [repoint(unit, sources) for unit in units]
@@ -466,17 +625,39 @@ def ground_answer(
     for _, units, paragraph in lines:
         cover = _cited(units[-1], sources)  # later lines of the paragraph overwrite this
         missing_last = _missing_numbers(
-            units[-1], cover, sources, trusted_numbers, trusted_dates, whole_dates, counts=counts
+            units[-1],
+            cover,
+            sources,
+            trusted_numbers,
+            trusted_dates,
+            whole_dates,
+            counts=counts,
+            question=question,
         )
         covers[paragraph] = [] if missing_last else cover
     carried: set[int] = set()  # results of checked arithmetic in kept sentences (9G)
+    heading: tuple[str, int] | None = None  # D80: waits for the list below it
+
+    def drop_heading() -> None:
+        nonlocal uncited, heading
+        if heading is not None:
+            uncited += 1
+            dropped.append({"text": heading[0], "reason": "no_citation", "numbers": []})
+            heading = None
+
     for kind, units, paragraph in lines:
         cover = covers[paragraph]
+        if kind == "text":
+            drop_heading()
+            if not cover and not _cited(units[0], sources) and _is_heading(units):
+                heading = (units[0], paragraph)
+                continue
         kept_units = []
         for unit in units:
             cited = _cited(unit, sources) or cover
             if NOT_IN_DOCUMENTS.match(unit) and not _says_what_is_missing(unit):
                 uncited += 1  # an empty "Not in the documents:" line
+                dropped.append({"text": unit, "reason": "empty", "numbers": []})
                 continue
             if not cited and NOT_IN_DOCUMENTS.match(unit) and not said_missing:
                 # 9C2 ST2: one honest "Not in the documents: <part>." needs no source
@@ -485,6 +666,7 @@ def ground_answer(
                 continue
             if not cited:
                 uncited += 1
+                dropped.append({"text": unit, "reason": "no_citation", "numbers": []})
                 continue
             new_results: set[int] = set()
             missing = _missing_numbers(
@@ -496,16 +678,54 @@ def ground_answer(
                 whole_dates,
                 worked_out=new_results,
                 counts=counts,
+                question=question,
             )
             if missing:
                 ungrounded += 1
                 unsupported.extend(missing)
-                continue
-            carried |= new_results  # 9G: a later sentence may use a checked result
+                dropped.append({"text": unit, "reason": "not_in_source", "numbers": missing})
+                rest = None
+                if kind == "list" and whole_dates:
+
+                    def is_good(part: str, part_cited: list[int]) -> bool:
+                        return not _missing_numbers(
+                            part,
+                            part_cited,
+                            sources,
+                            set(trusted_numbers) | carried,  # noqa: B023 (called at once)
+                            trusted_dates,
+                            counts=counts,
+                            question=question,
+                        )
+
+                    rest = good_items(unit, cited, is_good, sources)
+                if rest is None:
+                    continue
+                dropped[-1]["kept_part"] = rest
+                unit = rest
+            carried |= new_results if not missing else set()  # 9G: a later sentence may use it
             kept_units.append(unit)
-            kept += 1
+            # D80: "Source: [S1]" alone says nothing; it must not count as an answer
+            kept += 0 if _only_markers(unit) else 1
+        if heading is not None and kept_units and kind == "list":
+            # a heading lives and dies with its list, and its numbers need the list's sources
+            wrong = _missing_numbers(
+                heading[0],
+                _cited(kept_units[0], sources),
+                sources,
+                trusted_numbers,
+                trusted_dates,
+                whole_dates,
+                counts=counts,
+                question=question,
+            )
+            if not wrong:
+                kept_paragraphs.append(("text", [heading[0]], heading[1]))
+                heading = None
+        drop_heading()
         if kept_units:
             kept_paragraphs.append((kind, kept_units, paragraph))
+    drop_heading()
     # 9C2 AN6: keep the Markdown shape: lines of one paragraph stay on their own lines,
     # paragraphs and lists stay apart by a blank line (they were all run together before).
     pieces: list[str] = []
@@ -523,4 +743,5 @@ def ground_answer(
         dropped_ungrounded=ungrounded,
         unsupported_numbers=unsupported,
         moved_citations=moved,
+        dropped=dropped,
     )

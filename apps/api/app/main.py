@@ -12,6 +12,7 @@ from app.api import (
     ask,
     auth,
     csp,
+    debug,
     documents,
     escalations,
     feedback,
@@ -116,6 +117,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(escalations.router)
     app.include_router(feedback.router)
     app.include_router(insights.router)
+    app.include_router(debug.router)
     app.include_router(verified_answers.router)
     app.include_router(glossary.router)
     app.include_router(csp.router)

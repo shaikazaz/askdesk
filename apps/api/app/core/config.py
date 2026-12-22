@@ -155,10 +155,19 @@ class Settings(BaseSettings):
     CONTEXT_MAX_CHUNKS_PER_DOC: int = Field(default=2, ge=1)
     # The ranking itself follows that rule (extra chunks move down, SPEC D9 row chunks).
     SEARCH_DIVERSIFY: bool = True
+    # D80: the staff "why this answer?" view (POST /debug/ask). On in development; in
+    # production only when set to true. Members and guests can never use it.
+    RAG_DEBUG: bool = False
+    # D80 (owner's failed questions, 22 Dec 2026), read from the question's words, no LLM:
+    # FOCUS: other academic years last, documents named in the question first.
+    # PARTS: each part of a question with several is searched on its own too.
+    SEARCH_FOCUS: bool = True
+    SEARCH_PARTS: bool = True
     # Which app/prompts/answer_v<N>.txt answers use (SPEC E2); saved with every answer.
     # answer-v6 (9C2 ST1/ST2: v4 + "show the working" + "Not in the documents: ..." line) is
     # measured against v4 on local Ollama before it can become the default (DECISIONS D46).
-    ANSWER_PROMPT_VERSION: str = Field(default="answer-v4", pattern=r"^answer-v\d+$")
+    # answer-v7 (D80): every part of the question, documents that disagree, day counts.
+    ANSWER_PROMPT_VERSION: str = Field(default="answer-v7", pattern=r"^answer-v\d+$")
     REWRITE_HISTORY_MESSAGES: int = 6  # earlier messages shown to the follow-up rewrite
 
     # Question limits (SPEC E5). Days are counted in Asia/Kolkata.
@@ -437,6 +446,10 @@ class Settings(BaseSettings):
         if problems:
             raise ValueError("not allowed when ENV=production: " + "; ".join(problems))
         return self
+
+    @property
+    def rag_debug_on(self) -> bool:
+        return self.RAG_DEBUG or self.ENV != "production"
 
     def fake_providers(self) -> list[str]:
         """Names of the settings that point at a fake provider."""

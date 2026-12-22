@@ -52,6 +52,7 @@ from app.services.citations import NotFoundGate, check_citations, new_valid_cita
 from app.services.clarify import clarify_message, closest_documents, is_vague
 from app.services.context import Source, add_catalog, build_context
 from app.services.datecheck import date_warnings
+from app.services.durations import asks_for_days, duration_notes, with_calendar_days
 from app.services.freshness import annotate_citations
 from app.services.grounding import day_months, ground_answer, numbers_in, question_counts
 from app.services.language import language_note
@@ -71,6 +72,13 @@ log = get_logger("app.services.answer")
 NOT_FOUND_MESSAGE = (
     "I couldn't find this in the published documents. "
     "Try asking with other words, or ask a coordinator."
+)
+# D80: the search and the model found something, but nothing of the answer passed the source
+# check: that is not "it isn't in the documents", so don't say so.
+CHECK_REMOVED_MESSAGE = (
+    "I found documents about this, but I couldn't check my answer against them, so I'm not "
+    "showing it. Open the closest documents, ask about one thing at a time, or ask a "
+    "coordinator."
 )
 LLM_DOWN_MESSAGE = "The AI helper is not available right now. Please try again in a few minutes."
 STREAM_BROKEN_MESSAGE = "The answer stopped halfway. Please ask again."
@@ -137,6 +145,10 @@ class AskContext:
     profile: profiles.Profile = field(default_factory=profiles.Profile)
     # 9E E6: ms until the first answer text was sent (None: not streamed, shown at once)
     first_token_ms: int | None = None
+    # D80: the staff "why this answer?" view: a dict that collects every step (None: off).
+    # dry_run: nothing is committed; the caller rolls back.
+    trace: dict[str, Any] | None = None
+    dry_run: bool = False
 
     def __post_init__(self) -> None:
         self.workspace_id = self.workspace.id
@@ -201,14 +213,60 @@ def _rewriter(ctx: AskContext, scope: DataScope):
     return rewrite
 
 
-def question_notes(found: Retrieval, question: str = "") -> list[str]:
+def question_notes(
+    found: Retrieval, question: str = "", sources: Sequence[Source] = ()
+) -> list[str]:
     """What AskDesk worked out about the question, for the answer prompt (answer-v3+)."""
     notes = [f"{n} (resolved from today's date)" for n in found.date_notes]  # SPEC D10
     notes += [f'"{term}" means "{meaning}" (college glossary)' for term, meaning in found.glossary]
     language = language_note(question)  # SPEC D11
     if language:
         notes.append(language)
+    if found.named:  # D80
+        notes.append("the question names these documents: " + "; ".join(found.named))
+    # D80: day counts worked out by code, for "how many days" questions
+    notes += duration_notes(
+        question, [(s.n, s.content) for s in sources], [s.document_id for s in sources]
+    )
     return notes
+
+
+TRACE_HITS = 20
+
+
+def retrieval_trace(found: Retrieval, ranked: Sequence[SearchHit], context) -> dict[str, Any]:
+    """D80: what the search did, for the staff "why this answer?" view (never for students)."""
+    used = {s.chunk_id: s.n for s in context.sources if s.chunk_id is not None}
+    first = list(ranked[:TRACE_HITS])
+    hits = first + [h for h in ranked[TRACE_HITS:] if h.chunk.id in used]
+    return {
+        "queries": found.queries,
+        "corrections": found.corrections,
+        "parts": found.parts,
+        "named_documents": found.named,
+        "academic_years": sorted(found.years) if found.years else [],
+        "weak": found.weak,
+        "best_similarity": found.result.best_similarity,
+        "context": context.text,
+        "hits": [
+            {
+                "rank": i,
+                "source": used.get(h.chunk.id),
+                "chunk_id": str(h.chunk.id),
+                "document_id": str(h.document.id),
+                "title": h.document.title,
+                "doc_date": h.document.doc_date.isoformat() if h.document.doc_date else None,
+                "page": h.chunk.page,
+                "section": h.chunk.section,
+                "similarity": h.similarity,
+                "vector_rank": h.vector_rank,
+                "keyword_rank": h.keyword_rank,
+                "score": h.score,
+                "content": h.chunk.content,
+            }
+            for i, h in enumerate(hits, start=1)
+        ],
+    }
 
 
 async def searched_note(ctx: AskContext) -> str:
@@ -235,16 +293,27 @@ async def searched_note(ctx: AskContext) -> str:
     return text + "."
 
 
-async def _nothing_found(ctx: AskContext, question: str, found: Retrieval, **kw) -> Outcome:
+async def _nothing_found(
+    ctx: AskContext, question: str, found: Retrieval, *, reason: str, **kw
+) -> Outcome:
     """SPEC D12: not a dead end. A too-vague question gets a clarifying question listing the
     closest documents; any other question gets "not found" plus those documents, and what
-    was searched (9C2 ST4)."""
+    was searched (9C2 ST4).
+
+    reason (D80, saved in checks): weak_search (nothing close enough, no LLM call),
+    model_not_found (the LLM read the sources and found no answer), no_citation and
+    check_removed (there was an answer; the source check took it away)."""
+    kw["checks"] = (kw.get("checks") or {}) | {"reason": reason}
+    log.info("nothing_found", reason=reason)
     suggestions = closest_documents(
         found.result.candidates, min_similarity=ctx.settings.SUGGEST_MIN_SIMILARITY
     )
     if suggestions and is_vague(question):
         return Outcome("clarify", clarify_message(suggestions), suggestions=suggestions, **kw)
-    message = f"{NOT_FOUND_MESSAGE} {await searched_note(ctx)}"
+    if reason in ("check_removed", "no_citation"):
+        message = CHECK_REMOVED_MESSAGE
+    else:
+        message = f"{NOT_FOUND_MESSAGE} {await searched_note(ctx)}"
     return Outcome("not_found", message, suggestions=suggestions, **kw)
 
 
@@ -286,7 +355,10 @@ async def _save(ctx: AskContext, outcome: Outcome, session: AsyncSession | None 
         message.first_token_ms = message.latency_ms
     session = session or ctx.session
     session.add(message)
-    await session.commit()
+    if ctx.dry_run:
+        await session.flush()
+    else:
+        await session.commit()
     return message
 
 
@@ -598,7 +670,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         ranked,
         budget=s.CONTEXT_TOKEN_BUDGET - catalog_tokens,
         max_sources=s.SEARCH_TOP_N,
-        max_per_document=s.CONTEXT_MAX_CHUNKS_PER_DOC,
+        max_per_document=found.per_document or s.CONTEXT_MAX_CHUNKS_PER_DOC,
     )
     if found.catalog_text:  # D13: list questions also see the document catalog
         context = add_catalog(context, found.catalog_text, today.isoformat(), CATALOG_TITLE)
@@ -606,13 +678,17 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     ctx.sources_tried = tried_sources(
         [h for h in ranked if h.chunk.id in chosen] if chosen else result.hits[:TRIED_WHEN_WEAK]
     )
+    if ctx.trace is not None:
+        ctx.trace |= retrieval_trace(found, ranked, context) | {"question_used": standalone}
     if found.weak or not context.sources:
         log.info(
             "weak_search",
             best_similarity=result.best_similarity,
             keyword_hits=result.keyword_count,
         )
-        yield await _finish(ctx, await _nothing_found(ctx, standalone, found))  # E3: no LLM call
+        yield await _finish(  # E3: no LLM call
+            ctx, await _nothing_found(ctx, standalone, found, reason="weak_search")
+        )
         return
 
     # 9E E1: the rules differ by branch and we don't know the asker's: ask (no LLM call)
@@ -630,15 +706,18 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             return
 
     # E2 + E1: prompt and streamed answer
+    notes = question_notes(found, standalone, context.sources)
+    notes += [n for n in [profiles.profile_note(asker)] if n]  # 9E E1: who is asking
     messages = answer_messages(
         workspace_name=ctx.workspace.name,
         question=standalone,
         sources_text=context.text,
         today=today,
         version=s.ANSWER_PROMPT_VERSION,
-        notes=question_notes(found, standalone)
-        + [n for n in [profiles.profile_note(asker)] if n],  # 9E E1: who is asking
+        notes=notes,
     )
+    if ctx.trace is not None:
+        ctx.trace |= {"notes": notes, "prompt": messages}
     sources = context.by_number()
     allowed = set(sources)
     usage: list[LLMUsage] = []
@@ -732,11 +811,16 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         "prompt_tokens": tokens.prompt_tokens or estimate_tokens(messages),
         "completion_tokens": tokens.completion_tokens or count_tokens(full),
     }
+    if ctx.trace is not None:
+        ctx.trace["raw_answer"] = full
     check = check_citations(full, allowed)
     if gate.not_found or not check.has_citations:
         if not gate.not_found:
             log.info("answer_without_valid_citations", invalid=check.invalid)
-        yield await _finish(ctx, await _nothing_found(ctx, standalone, found, **common))
+        reason = "model_not_found" if gate.not_found else "no_citation"
+        yield await _finish(
+            ctx, await _nothing_found(ctx, standalone, found, reason=reason, **common)
+        )
         return
     # Grounding check: move a citation to the source the sentence's wording comes from, drop
     # uncited sentences and sentences with numbers their cited sources don't contain;
@@ -755,8 +839,11 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         trusted_numbers=numbers_in(resolved) | counts,
         trusted_dates=day_months(resolved),
         whole_dates=s.GROUNDING_WHOLE_DATES,
+        question=standalone,
         counts=counts,  # 9G row 117: "40 held" + "75%" -> attend 30 / miss 10, each in its role
     )
+    if ctx.trace is not None:
+        ctx.trace["dropped"] = grounded.dropped
     checks = {
         "dropped_uncited": grounded.dropped_uncited,
         "dropped_ungrounded": grounded.dropped_ungrounded,
@@ -767,10 +854,16 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         log.info("answer_checked", kept=grounded.kept, **checks)
     if grounded.kept == 0:
         yield await _finish(
-            ctx, await _nothing_found(ctx, standalone, found, checks=checks, **common)
+            ctx,
+            await _nothing_found(
+                ctx, standalone, found, reason="check_removed", checks=checks, **common
+            ),
         )
         return
-    final = check_citations(grounded.text, allowed)
+    shown_text = grounded.text
+    if asks_for_days(standalone):  # D80: "11 exam days" alone -> "16 calendar days, 11 ..."
+        shown_text = with_calendar_days(shown_text, [x.content for x in sources.values()])
+    final = check_citations(shown_text, allowed)
     # 9G: the student sees "Source 1, 2, ..." in the order the answer cites them (an answer
     # citing only [S2] said "Source 2" with no Source 1); [S#] in the text stays as it is
     shown = shown_numbers(final.text, final.valid)

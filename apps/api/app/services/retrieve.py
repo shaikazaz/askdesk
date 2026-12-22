@@ -12,15 +12,18 @@ import datetime as dt
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.logging import get_logger
+from app.models import Document
 from app.providers.base import Embedder, EmbeddingError
 from app.services.catalog import CatalogEntry, build_catalog, catalog_text, is_list_question
 from app.services.dates import days_pattern, resolve_dates
+from app.services.focus import focus_ranking, named_documents, question_parts, years_asked
 from app.services.glossary import expand, load_terms, unused_terms
-from app.services.permissions import Viewer
+from app.services.permissions import Viewer, document_filter
 from app.services.query_rewrite import SearchRewrite, is_clean
 from app.services.query_text import HINGLISH_STOP_WORDS
 from app.services.rerank import RERANK_IN, apply_order
@@ -31,10 +34,12 @@ from app.services.search import (
     hybrid_search,
     merge_results,
     rows_to_parents,
+    search_in_document,
 )
 from app.services.vocabulary import correct_typos, unknown_words
 
 log = get_logger("app.services.retrieve")
+MAX_NAMED = 3  # documents named in one question that get reserved places
 
 # (question, notes) -> the LLM's search rewrite, or None (SPEC D6)
 Rewriter = Callable[[str, list[str]], Awaitable[SearchRewrite | None]]
@@ -52,6 +57,10 @@ class Retrieval:
     rewrite_skipped: bool = False  # D6: a short clean question needs no rewrite
     catalog: list[CatalogEntry] = field(default_factory=list)  # D13: for list questions
     catalog_text: str | None = None
+    parts: list[str] = field(default_factory=list)  # D80: the question's parts, searched too
+    named: list[str] = field(default_factory=list)  # D80: titles of the documents it names
+    years: set[int] | None = None  # D80: the academic years it is about (None: any)
+    per_document: int = 0  # chunks of one document the context may take
 
     @property
     def catalog_titles(self) -> list[str]:
@@ -148,6 +157,11 @@ async def retrieve(
             rewrite = await rewriter(question, notes)
             if rewrite is not None:
                 queries += [q for q in rewrite.queries(question) if q not in queries]
+    # D80: each part of a question with several is searched on its own too
+    parts = question_parts(text) if settings.SEARCH_PARTS else []
+    main = len(queries)
+    queries += [p for p in parts if p not in queries]
+    parts_end = len(queries)
     # the rewritten queries count less in the merge (SPEC D6, measured)
     weights = [1.0] * len(queries)
     if rewrite is not None:
@@ -193,6 +207,9 @@ async def retrieve(
         if dated.candidates:
             results.append(dated)
             weights.append(1.0)
+    # only the whole question decides if the search is weak: a fragment ("and what time") says
+    # nothing about the topic
+    weak = all(_is_weak(r, settings) for i, r in enumerate(results) if not main <= i < parts_end)
     merged = merge_results(
         results, k=settings.SEARCH_RRF_K, top_n=settings.SEARCH_TOP_N, weights=weights
     )
@@ -211,10 +228,41 @@ async def retrieve(
         if order:
             ordered = apply_order(top, order) + merged.candidates[RERANK_IN:]
             merged = replace(merged, candidates=ordered, hits=ordered[: settings.SEARCH_TOP_N])
+    per_document = settings.CONTEXT_MAX_CHUNKS_PER_DOC + (1 if len(parts) > 1 else 0)
+    years, named_titles = None, []
+    if settings.SEARCH_FOCUS and today is not None:  # D80
+        years = years_asked(text, today)
+        documents = (
+            await session.execute(
+                select(Document.id, Document.title).where(
+                    document_filter(viewer, preview_drafts=preview_drafts)
+                )
+            )
+        ).all()
+        titles = {row.id: row.title for row in documents}
+        named = named_documents(text, titles.items(), years)[:MAX_NAMED]
+        named_titles = [titles[n] for n in named]
+        asked = [(queries[i], v) for i, v in enumerate(vectors) if i == 0 or main <= i < parts_end]
+        best = [
+            (
+                await search_in_document(
+                    session, viewer, n, asked, settings=settings, preview_drafts=preview_drafts
+                )
+            )[:per_document]
+            for n in named
+        ]
+        ranked = focus_ranking(
+            merged.candidates,
+            best,
+            title_of=lambda h: h.document.title or "",
+            key_of=lambda h: h.chunk.id,
+            years=years,
+        )
+        merged = replace(merged, candidates=ranked, hits=ranked[: settings.SEARCH_TOP_N])
     if settings.SEARCH_DIVERSIFY:
         merged = diversify(
             merged,
-            max_per_document=settings.CONTEXT_MAX_CHUNKS_PER_DOC,
+            max_per_document=per_document,
             top_n=settings.SEARCH_TOP_N,
         )
     catalog: list[CatalogEntry] = []
@@ -229,7 +277,7 @@ async def retrieve(
     return Retrieval(
         result=merged,
         # a list question with documents to list is never "weak" (SPEC D13)
-        weak=not catalog and all(_is_weak(r, settings) for r in results),
+        weak=not catalog and weak,
         queries=queries,
         corrections=corrections,
         glossary=glossary,
@@ -238,4 +286,8 @@ async def retrieve(
         rewrite_skipped=skipped,
         catalog=catalog,
         catalog_text=text_of_catalog,
+        parts=parts,
+        named=named_titles,
+        years=years,
+        per_document=per_document,
     )

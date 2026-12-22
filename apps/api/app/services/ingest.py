@@ -92,7 +92,8 @@ def prepare(
     if not chunks:  # every page had fewer than CHUNK_MIN_WORDS real words
         raise ParseError(TOO_LITTLE_TEXT)
     texts = [
-        build_embed_text(title, doc_date, c.section, c.content, c.table_header) for c in chunks
+        build_embed_text(title, doc_date, c.section, c.content, c.table_header, c.table_title)
+        for c in chunks
     ]
     return Prepared(
         chunks, texts, parsed.page_count, pii, parsed.pages_without_text, parsed.ocr_pages

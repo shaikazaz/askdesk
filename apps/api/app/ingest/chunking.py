@@ -82,6 +82,7 @@ class _Unit:
     text: str
     tokens: int
     new_block: bool  # first unit of a block: joined with a line break, not a space
+    title: str | None = None  # D80: the title row of the table this unit is a row of
 
 
 def _split_long(sentence: str, max_tokens: int) -> list[str]:
@@ -124,7 +125,7 @@ def _units(blocks: list[Block], max_tokens: int) -> list[_Unit]:
                 else _split_long(sentence, max_tokens)
             )
             for piece in pieces:
-                units.append(_Unit(piece, count_tokens(piece), new_block=first))
+                units.append(_Unit(piece, count_tokens(piece), first, block.table_title))
                 first = False
     return units
 
@@ -140,10 +141,13 @@ class ChunkDraft:
     # table's column names next to the title, so a question about one row finds it.
     is_table_row: bool = False
     table_header: str | None = None
+    table_title: str | None = None  # D80: "Even Semester - AY 2026-27"
 
 
 def _join(units: list[_Unit]) -> str:
     out = units[0].text
+    if units[0].title:  # D80: a chunk that starts inside a table repeats the table's title
+        out = f"{units[0].title}\n{out}"
     for unit in units[1:]:
         out += ("\n" if unit.new_block else " ") + unit.text
     return out
@@ -216,6 +220,7 @@ def chunk_blocks(
                 is_ocr=b.is_ocr,
                 is_table_row=True,
                 table_header=b.table_header,
+                table_title=b.table_title,
             )
             for b in blocks
             if b.is_table_row and b.text.strip()
@@ -298,9 +303,13 @@ def build_embed_text(
     section: str | None,
     content: str,
     table_header: str | None = None,
+    table_title: str | None = None,
 ) -> str:
-    """Header line + content; a table row (SPEC D9) also gets "Table columns: ..."."""
+    """Header line + content; a table row (SPEC D9) also gets "Table columns: ..." and its
+    table's title in the header line (D80)."""
     header = build_header(title, doc_date, section)
+    if table_title:
+        header += HEADER_SEPARATOR + table_title
     if table_header:
         return f"{header}\nTable columns: {table_header}\n{content}"
     return f"{header}\n{content}"

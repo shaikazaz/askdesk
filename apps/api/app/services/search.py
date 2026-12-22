@@ -14,6 +14,7 @@ Both lists come from permissions.visible_chunks(): the one permission filter (SP
 """
 
 import math
+import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 
@@ -60,9 +61,15 @@ class SearchResult:
         return best is None or best < min_similarity
 
 
-def vector_query(viewer: Viewer, vector: Sequence[float], limit: int, preview_drafts: bool):
+def vector_query(
+    viewer: Viewer,
+    vector: Sequence[float],
+    limit: int,
+    preview_drafts: bool,
+    document_id: uuid.UUID | None = None,
+):
     distance = Chunk.embedding.cosine_distance(list(vector))
-    return (
+    query = (
         visible_chunks(viewer, preview_drafts=preview_drafts)
         .add_columns(Document, (1 - distance).label("similarity"))
         .where(Chunk.embedding.is_not(None))
@@ -71,6 +78,7 @@ def vector_query(viewer: Viewer, vector: Sequence[float], limit: int, preview_dr
         .order_by(distance)
         .limit(limit)
     )
+    return query if document_id is None else query.where(Chunk.document_id == document_id)
 
 
 async def _vector_search(
@@ -147,6 +155,7 @@ async def _keyword_search(
     preview_drafts: bool,
     any_word: bool = False,
     min_share: float = 0.5,
+    document_id: uuid.UUID | None = None,
 ) -> list[tuple[Chunk, Document]]:
     question = without_frame_words(question)  # 9F: "difference", "vs", "explain" ...
     if any_word:
@@ -182,6 +191,8 @@ async def _keyword_search(
             .order_by(func.ts_rank_cd(Chunk.tsv, tsquery).desc(), Chunk.id)
             .limit(limit)
         )
+    if document_id is not None:
+        query = query.where(Chunk.document_id == document_id)
     rows = await session.execute(query)
     return [(c, d) for c, d in rows.all()]
 
@@ -383,6 +394,63 @@ _PARENTS = text(
     ORDER BY r.id, p.chunk_index
     """
 )
+
+
+# A question that names a document also holds words that only point at it
+IN_DOCUMENT_MIN_SHARE = 0.3
+
+
+async def search_in_document(
+    session: AsyncSession,
+    viewer: Viewer,
+    document_id: uuid.UUID,
+    questions: Sequence[tuple[str, Sequence[float] | None]],
+    *,
+    settings: Settings,
+    preview_drafts: bool = False,
+) -> list[SearchHit]:
+    """D80: the chunks of ONE document the question names, best first (for several searches,
+    the best of each in turn), through the permission filter. A document has a few hundred
+    chunks at most, so the vector scan is always exact. Rows of one calendar are close in
+    meaning, so the words count as much: "last day of teaching" is one row of sixty."""
+    lists: list[list[SearchHit]] = []
+    for question, vector in questions:
+        found: list[tuple[Chunk, Document, float]] = []
+        if vector is not None:
+            rows = await session.execute(
+                vector_query(
+                    viewer, vector, settings.SEARCH_VECTOR_TOP_K, preview_drafts, document_id
+                )
+            )
+            found = [(c, d, float(s)) for c, d, s in rows.all()]
+            found.sort(key=lambda r: (-r[2], str(r[0].id)))
+        words = await _keyword_search(
+            session,
+            viewer,
+            question,
+            limit=settings.SEARCH_KEYWORD_TOP_K,
+            preview_drafts=preview_drafts,
+            any_word=True,
+            min_share=IN_DOCUMENT_MIN_SHARE,
+            document_id=document_id,
+        )
+        hits = rrf_merge(found, words, k=settings.SEARCH_RRF_K, top_n=None)
+        result = SearchResult(hits, len(hits), 0, hits[0].similarity if hits else None, hits)
+        result = await rows_to_parents(
+            session,
+            viewer,
+            result,
+            depth=settings.SEARCH_VECTOR_TOP_K,
+            top_n=settings.SEARCH_TOP_N,
+            preview_drafts=preview_drafts,
+        )
+        lists.append(result.candidates)
+    out: dict[uuid.UUID, SearchHit] = {}
+    for place in range(max((len(x) for x in lists), default=0)):
+        for hits in lists:
+            if place < len(hits):
+                out.setdefault(hits[place].chunk.id, hits[place])
+    return list(out.values())
 
 
 async def rows_to_parents(

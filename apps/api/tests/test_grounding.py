@@ -512,3 +512,152 @@ def test_an_empty_not_in_the_documents_line_is_dropped():
     sources = {1: src(1, "Minimum attendance is 75%.")}
     junk = ground_answer("Not in the documents: [S1] [S2]", sources)
     assert junk.kept == 0 and junk.dropped_uncited == 1
+
+
+# --- D80: worked-out day counts, lists item by item, tables ------------------------------------
+
+SCHEDULE = (
+    "S. No.: 1., Programme: First Semester (Regular), From: 04.01.2027 (Monday), "
+    "To: 19.01.2027 (Tuesday)\n"
+    "S. No.: 2., Programme: Third Semester (Regular), From: 05.01.2027 (Tuesday), "
+    "To: 19.01.2027 (Tuesday)\n"
+    "S. No.: 7., Programme: Arrear Examinations, From: 20.01.2027 (Wednesday), "
+    "To: 23.01.2027 (Saturday)"
+)
+
+
+def _schedule():
+    return {1: src(1, SCHEDULE, title="Circular 34 - Revised Exam Schedule", date="2026-12-09")}
+
+
+def test_a_right_day_count_is_not_deleted():
+    """The owner's failed question: a correct answer became "not found"."""
+    text = "Regular exams run from 4 January 2027 to 19 January 2027, a total of 16 days [S1]."
+    g = ground_answer(text, _schedule())
+    assert (g.kept, g.dropped_ungrounded, g.text) == (1, 0, text)
+
+
+def test_a_wrong_day_count_is_deleted():
+    text = "Regular exams run from 4 January 2027 to 19 January 2027, a total of 17 days [S1]."
+    g = ground_answer(text, _schedule())
+    assert (g.kept, g.unsupported_numbers) == (0, [17])
+
+
+def test_a_wrong_day_count_is_deleted_even_if_the_number_is_printed():
+    # 19 is printed in the source, but 20 to 23 January is 4 days
+    text = "Arrear exams run from 20 January 2027 to 23 January 2027, 19 days [S1]."
+    assert ground_answer(text, _schedule()).kept == 0
+
+
+def test_one_bad_item_does_not_delete_the_list():
+    text = (
+        "The exams are:\n"
+        "- First semester: 04.01.2027 to 19.01.2027, 16 days [S1]\n"
+        "- Third semester: 05.01.2027 to 19.01.2027, 99 days [S1]\n"
+        "- Arrears: 20.01.2027 to 23.01.2027, 4 days [S1]"
+    )
+    g = ground_answer(text, _schedule())
+    assert "First semester" in g.text and "Arrears" in g.text
+    assert "Third semester" not in g.text and "99" not in g.text
+    assert (g.kept, g.dropped_ungrounded) == (1, 1)
+
+
+def test_items_without_a_citation_go_with_the_item_that_carried_it():
+    text = "- First semester: 04.01.2027 to 19.01.2027\n- Arrears: 99 days in all [S1]"
+    assert ground_answer(text, _schedule()).kept == 0
+
+
+def test_a_list_with_only_bad_items_is_deleted():
+    text = "- First semester: 77 days [S1]\n- Arrears: 99 days [S1]"
+    assert ground_answer(text, _schedule()).kept == 0
+
+
+def test_a_table_is_checked_row_by_row_and_shown_as_a_list():
+    text = (
+        "| Type | Start | End | Total days |\n|---|---|---|---|\n"
+        "| Regular | 4 January 2027 | 19 January 2027 | 16 |\n"
+        "| Arrear | 20 January 2027 | 23 January 2027 | 4 |\n\nSource: [S1]"
+    )
+    g = ground_answer(text, _schedule())
+    assert g.text == (
+        "- Regular: Start: 4 January 2027, End: 19 January 2027, Total days: 16 [S1]\n"
+        "- Arrear: Start: 20 January 2027, End: 23 January 2027, Total days: 4 [S1]"
+    )
+    wrong = ground_answer(text.replace("| 4 |", "| 9 |"), _schedule())
+    assert "Regular" in wrong.text and "Arrear" not in wrong.text
+
+
+def test_a_lone_source_line_is_not_an_answer():
+    assert ground_answer("Source: [S1]", _schedule()).kept == 0
+
+
+def test_a_heading_stays_with_its_list():
+    """The owner's "both semesters" question: the names of the two lists were deleted."""
+    text = (
+        "**Regular exams**\n- First semester: 04.01.2027 to 19.01.2027 [S1]\n\n"
+        "**Arrear exams**\n\n- All programmes: 20.01.2027 to 23.01.2027 [S1]"
+    )
+    g = ground_answer(text, _schedule())
+    assert "**Regular exams**" in g.text and "**Arrear exams**" in g.text
+    assert (g.kept, g.dropped_uncited) == (2, 0)
+    assert g.text.index("Regular exams") < g.text.index("04.01.2027") < g.text.index("Arrear")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "**Arrear exams**\n- All programmes: 99 days in all [S1]",  # its list is deleted
+        "**Arrear exams**",  # no list at all
+        "**Arrear exams**\n\nThe exams may be hard.",
+    ],
+)
+def test_a_heading_without_a_good_list_is_deleted(text):
+    g = ground_answer(text, _schedule())
+    assert (g.text, g.kept) == ("", 0)
+
+
+def test_a_heading_with_a_number_the_sources_lack_is_deleted():
+    text = "**Exams in 2031**\n- All programmes: 20.01.2027 to 23.01.2027 [S1]"
+    g = ground_answer(text, _schedule())
+    assert "2031" not in g.text and "20.01.2027" in g.text
+
+
+def test_an_uncited_claim_is_not_a_heading():
+    text = "**The exams are cancelled.**\n- All programmes: 20.01.2027 to 23.01.2027 [S1]"
+    assert "cancelled" not in ground_answer(text, _schedule()).text
+
+
+ARREARS = (
+    "The arrear exams run 20 January 2027 to 23 January 2027, not 25\u201128 January 2027 [S1]."
+)
+WRONG_CLAIM = "Circular 34 says the arrear exams are 25 to 28 January, right?"
+
+
+def test_the_students_wrong_dates_may_be_denied():
+    g = ground_answer(ARREARS, _schedule(), question=WRONG_CLAIM)
+    assert (g.text, g.dropped_ungrounded) == (ARREARS, 0)
+
+
+@pytest.mark.parametrize(
+    ("text", "question"),
+    [
+        (ARREARS, "When are the arrear exams?"),  # the student never said 25 to 28
+        (ARREARS.replace("23 January", "24 January"), WRONG_CLAIM),  # its own date is wrong
+        (ARREARS.replace(", not", " or"), WRONG_CLAIM),  # stated, not denied
+        ("The arrear exams are not 25 to 28 January [S1].", WRONG_CLAIM),  # says no fact
+    ],
+)
+def test_other_wrong_numbers_are_still_deleted(text, question):
+    assert ground_answer(text, _schedule(), question=question).kept == 0
+
+
+def test_a_documents_date_in_brackets_after_its_name():
+    """D80, "mid-term dates ... how many days": three right lines were deleted for this."""
+    text = "Circular 34 (09\u202fDec\u202f2026): arrears 20 Jan 2027 to 23 Jan 2027, 4 days [S1]."
+    assert ground_answer(text, _schedule()).kept == 1
+    for wrong in (
+        "The arrears start on 9 December 2026 [S1].",  # the issue date is not an exam date
+        "The arrears (9 December 2026) are in hall B [S1].",
+        "Circular 34 (10 December 2026): arrears 20 Jan 2027 to 23 Jan 2027 [S1].",
+    ):
+        assert ground_answer(wrong, _schedule()).kept == 0, wrong

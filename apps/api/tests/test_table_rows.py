@@ -439,3 +439,107 @@ async def test_the_reprocess_endpoint_takes_a_new_job_token(
     )
     assert r.status_code == 202, r.text
     assert (await get_doc(db_session, doc.id)).processing_token != old
+
+
+# --- D80: rows know the title row of their table -----------------------------------------------
+
+CALENDAR = [
+    ["S. No.", "Details", "Date"],
+    ["Odd Semester - AY 2026-27", None, None],
+    ["1.", "Commencement of Classes", "03.08.2026"],
+    ["2.", "Date of Result Declaration", "06.02.2027"],
+    ["Even Semester - AY 2026-27", None, None],
+    ["1.", "Commencement of Classes", "25.01.2027"],
+    ["", "(all programmes)", ""],
+    ["2.", "Date of Result Declaration", "19.06.2027"],
+]
+
+
+def test_rows_know_their_title_row():
+    lines = table_lines(CALENDAR)
+    titles = [(line.is_row, line.title) for line in lines]
+    odd, even = "Odd Semester - AY 2026-27", "Even Semester - AY 2026-27"
+    assert [line.text for line in lines if not line.is_row] == [odd, even]
+    assert titles == [
+        (False, None),
+        (True, odd),
+        (True, odd),
+        (False, None),
+        (True, even),
+        (True, even),  # the rest of a long cell is a row, not a title
+        (True, even),
+    ]
+
+
+@pytest.mark.parametrize(
+    "first_cell", ["12", "Note: see the circular.", "Holi", "03.08.2026", "x" * 120]
+)
+def test_other_one_cell_rows_are_not_titles(first_cell):
+    rows = [["No", "Event"], [first_cell, None], ["2", "Sports day"]]
+    assert all(line.title is None for line in table_lines(rows))
+
+
+def test_a_title_merged_from_the_second_column_is_a_title():
+    """The real calendars: ["", "Even Semester - AY 2026-27", None, None, None, ""]."""
+    title = "Even Semester - AY 2026-27"
+    rows = [
+        ["S. No.", None, "Details", "Date", "Day", None],
+        ["", title, None, None, None, ""],
+        ["1.", None, "Commencement of Classes", "25.01.2027", "Monday", None],
+        ["", None, "(all programmes)", "", "", None],
+        ["2.", None, "Last Day of Teaching", "20.05.2027", "Thursday", None],
+    ]
+    lines = table_lines(rows)
+    assert [line.title for line in lines if line.is_row] == [title] * 3
+    assert [line.text for line in lines if not line.is_row] == [title]
+
+
+def test_a_table_without_title_rows_has_none():
+    lines = table_lines([["No", "Event"], ["1", "Sports day"], ["2", "Tech fest"]])
+    assert [line.title for line in lines] == [None, None]
+
+
+def test_every_chunk_and_row_of_a_long_table_names_the_title():
+    title = "Even Semester - AY 2026-27"
+    rows = [["S. No.", "Details", "Date"], [title, None, None]] + [
+        [f"{i}.", f"Event number {i} of the semester calendar", f"{i:02d}.02.2027"]
+        for i in range(1, 28)
+    ]
+    blocks = [Block(x.text, 1, None, False, x.is_row, x.header, x.title) for x in table_lines(rows)]
+    chunks = chunk_blocks(blocks, max_tokens=120, overlap_tokens=20)
+    parts = [c for c in chunks if not c.is_table_row]
+    assert len(parts) > 2
+    assert all(c.content.startswith(title) for c in parts)
+    assert all(c.content.count(title) == 1 for c in parts)
+    row = next(c for c in chunks if c.is_table_row and "Event number 20 " in c.content)
+    assert title not in row.content  # the row's own text stays findable in its parent chunk
+    text = build_embed_text("Calendar", None, None, row.content, row.table_header, row.table_title)
+    assert text.splitlines()[0] == f"Calendar · {title}"
+
+
+def test_a_table_that_goes_on_over_the_page_break_keeps_its_title():
+    title = "Even Semester - AY 2026-27"
+    head = ["S. No.", "Details", "Date"]
+    first = Grid([head, [title, "", ""], ["1.", "Commencement of Classes", "25.01.2027"]])
+    second = Grid([head, ["2.", "Date of Result Declaration", "19.06.2027"]])
+    text = "This paragraph stands between the two tables and has enough words to be kept."
+    joined = parse_pdf(build_pdf([[first], [second]])).blocks
+    assert [b.table_title for b in joined if b.is_table_row] == [title, title]
+    apart = parse_pdf(build_pdf([[first], [Para(text), second]])).blocks
+    assert [b.table_title for b in apart if b.is_table_row] == [title, None]
+
+
+@pytest.mark.parametrize(
+    ("line", "title"),
+    [
+        ("Even Semester - AY 2026-27", "Even Semester - AY 2026-27"),
+        ("The dates of 2027 are given below:", None),
+        ("Applicable to all programmes", None),
+        ("This circular of 2026 is sent to every department and every student here", None),
+    ],
+)
+def test_a_period_line_right_above_a_table_is_its_title(line, title):
+    grid = Grid([["No", "Event"], ["1.", "Classes start"], ["2.", "Results are declared"]])
+    blocks = parse_pdf(build_pdf([[Para(line), grid]])).blocks
+    assert {b.table_title for b in blocks if b.is_table_row} == {title}
+    assert any(line in b.text for b in blocks if not b.is_table_row)  # the line itself stays

@@ -153,3 +153,24 @@ def test_full_width_brackets_are_the_same_marker():
     assert check.text == "Classes start on 25 January 2027[S1]. Fees by 10 Jan[S2]."
     assert check.valid == [1, 2] and check.invalid == [9]
     assert new_valid_citations("start 【S2】", {1, 2}, set()) == [2]
+
+
+@pytest.mark.parametrize("gap", ["\u200b", "\u200c", "\u2060", "\ufeff", "\u202f", " "])
+def test_an_invisible_character_inside_a_marker_is_ignored(gap):
+    # D80: gpt-oss-120b wrote "[<U+200B>S3]"; the whole right answer was hidden from the student
+    check = check_citations(f"The last day is 14 May 2027 [{gap}S3{gap}].", {3})
+    assert (check.text, check.valid) == ("The last day is 14 May 2027 [S3].", [3])
+    assert new_valid_citations(f"14 May 2027 [{gap}S3]", {3}, set()) == [3]
+
+
+def test_invisible_characters_in_the_text_itself_stay():
+    text = "\u0c15\u0c4d\u200c\u0c37 [S1]"  # Telugu: this one changes how the letters look
+    assert check_citations(text, {1}).text == text
+
+
+def test_a_date_written_with_spaces_gets_its_dots_back():
+    # D80: gpt-oss-20b, the owner's question about Circular 14: the date check read no date
+    check = check_citations("From **04\u202f01\u202f2027** to 19 01 2027 [S1].", {1})
+    assert check.text == "From **04.01.2027** to 19.01.2027 [S1]."
+    for text in ("rooms 45 13 2027 [S1]", "call 5 04 01 20271 [S1]", "2.04 01 2027 [S1]"):
+        assert check_citations(text, {1}).text == text

@@ -206,6 +206,8 @@ MATRIX: dict[tuple[str, str], Row] = {
     ("GET", "/reviews"): Row(staff_only(200)),
     ("GET", "/reviews/{review_id}/answers.csv"): Row(staff_only(200)),
     ("GET", "/reviews/{review_id}/key.csv"): Row(ADMIN_ONLY),
+    # D80: "why this answer?", every step of one question
+    ("POST", "/debug/ask"): Row(staff_only(200), lambda w: {"question": "When is the exam?"}),
 }
 
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}

@@ -10,7 +10,12 @@ from sqlalchemy import select
 from app.models import Conversation, Message
 from app.providers.base import EmbeddingError
 from app.providers.fakes import FakeLLM
-from app.services.answer import LLM_DOWN_MESSAGE, NOT_FOUND_MESSAGE, STREAM_BROKEN_MESSAGE
+from app.services.answer import (
+    CHECK_REMOVED_MESSAGE,
+    LLM_DOWN_MESSAGE,
+    NOT_FOUND_MESSAGE,
+    STREAM_BROKEN_MESSAGE,
+)
 from tests.ask_helpers import (
     all_prompt_text,
     ask,
@@ -72,7 +77,7 @@ async def test_answer_streams_meta_tokens_citations_done(app, db_client, member)
     assert (done["provider"], done["model"], done["prompt_version"]) == (
         "ollama",
         "qwen-fake",
-        "answer-v4",
+        "answer-v7",
     )
 
 
@@ -93,7 +98,7 @@ async def test_the_answer_and_question_are_saved(app, db_client, db_session, mem
     assert (answer.provider, answer.model, answer.prompt_version) == (
         "ollama",
         "qwen-fake",
-        "answer-v4",
+        "answer-v7",
     )
     conversation = await db_session.get(Conversation, uuid.UUID(done["conversation_id"]))
     assert conversation.user_id == member.id
@@ -149,7 +154,9 @@ async def test_answer_with_zero_valid_citations_is_not_found(app, db_client, mem
     assert [d for n, d in events if n == "citation"] == []
     done = last(events)
     assert done["answer_type"] == "not_found"
-    assert done["content"].startswith(NOT_FOUND_MESSAGE)  # the browser replaces the streamed text
+    # the browser replaces the streamed text; D80: it doesn't claim the documents are silent
+    assert done["content"] == CHECK_REMOVED_MESSAGE
+    assert done["checks"]["reason"] == "no_citation"
 
 
 async def test_invalid_markers_are_removed_from_the_saved_answer(app, db_client, member):
@@ -429,11 +436,12 @@ async def test_nothing_grounded_left_is_not_found(app, db_client, member, caplog
         _, events = await ask(db_client, "When is the DBMS exam?")
     logs = [r.msg for r in caplog.records if isinstance(r.msg, dict)]  # structlog event dicts
     done = last(events)
-    assert done["answer_type"] == "not_found" and done["content"].startswith(NOT_FOUND_MESSAGE)
+    assert done["answer_type"] == "not_found" and done["content"] == CHECK_REMOVED_MESSAGE
     assert done["checks"] == {
         "dropped_uncited": 0,
         "dropped_ungrounded": 1,
         "moved_citations": 0,
+        "reason": "check_removed",  # D80
     }
     (dropped,) = [x for x in logs if x["event"] == "answer_checked"]
     assert dropped["dropped_ungrounded"] == 1

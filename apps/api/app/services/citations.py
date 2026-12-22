@@ -14,11 +14,21 @@ from dataclasses import dataclass
 from app.services.prompts import NOT_FOUND
 
 # 9G: gpt-oss (the Groq model) sometimes writes 【S7】 (full-width brackets); it is the same marker
-_GROUP = re.compile(r"[\[\u3010]\s*(S\s*\d+(?:\s*[,;]\s*S?\s*\d+)*)\s*[\]\u3011]", re.IGNORECASE)
+# D80: and invisible characters inside the marker, "[\\u200bS3]" (a right answer was hidden).
+# Only inside a marker: in Telugu text such characters have a meaning.
+_GAP = r"[\s\u200b-\u200d\u2060\ufeff]*"
+_GROUP = re.compile(
+    rf"[\[\u3010]{_GAP}(S{_GAP}\d+(?:{_GAP}[,;]{_GAP}S?{_GAP}\d+)*){_GAP}[\]\u3011]", re.IGNORECASE
+)
 _NUMBER = re.compile(r"\d+")
 _LEADING_JUNK = " \t\r\n*_\"'`>#"
 _SEPARATORS = re.compile(r"[\s_-]+")
 _SPACE_BEFORE_PUNCT = re.compile(r"[ \t]+([.,;:!?])")
+# D80: gpt-oss-20b wrote "04 01 2027" with narrow spaces for the source's 04.01.2027
+_SPACED_DATE = re.compile(
+    r"(?<![\d./-])(0?[1-9]|[12]\d|3[01])[ \u00a0\u2009\u202f](0?[1-9]|1[0-2])"
+    r"[ \u00a0\u2009\u202f]((?:19|20)\d{2})(?!\d)"
+)
 _DOUBLE_SPACE = re.compile(r"[ \t]{2,}")
 
 
@@ -54,6 +64,7 @@ def check_citations(text: str, allowed: set[int]) -> CitationCheck:
 
     cleaned = _GROUP.sub(replace, text)
     cleaned = cleaned.replace(NOT_FOUND, "")
+    cleaned = _SPACED_DATE.sub(r"\1.\2.\3", cleaned)
     cleaned = _SPACE_BEFORE_PUNCT.sub(r"\1", cleaned)
     cleaned = _DOUBLE_SPACE.sub(" ", cleaned).strip()
     return CitationCheck(text=cleaned, valid=valid, invalid=invalid)

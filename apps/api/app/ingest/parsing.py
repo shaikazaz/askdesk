@@ -72,6 +72,8 @@ class Block:
     # table's column names, so "When is Diwali 2027?" finds the row itself.
     is_table_row: bool = False
     table_header: str | None = None  # "Date, Day, Holiday"
+    # D80: the title row this row stands under ("Even Semester - AY 2026-27")
+    table_title: str | None = None
 
 
 @dataclass(frozen=True)
@@ -119,11 +121,46 @@ class TableLine:
     text: str
     is_row: bool  # a body row (False: a title line above the header)
     header: str | None  # the column names, "Date, Day, Holiday"
+    title: str | None = None  # the title row above it, "Even Semester - AY 2026-27"
 
 
 def table_rows_to_text(rows: list[list[str | None]]) -> list[str]:
     """One line per row (see table_lines)."""
     return [line.text for line in table_lines(rows)]
+
+
+_MAX_TABLE_TITLE = 100
+_MAX_LINE_TITLE = 60
+_TITLE_WORD = re.compile(r"[A-Za-z]{3,}")
+
+
+def _title_above(text: str) -> str | None:
+    """D80: the text line right above a table, when it names a period ("Even Semester - AY
+    2026-27"): that is the table's title too. Other lines ("Note: ...") are not."""
+    line = " ".join(text.split())
+    named = re.search(r"\bsem(?:ester)?\b|\bA\.?Y\.?\b|\b20\d\d\b", line, re.I)
+    words = len(_TITLE_WORD.findall(line))
+    short = len(line) <= _MAX_LINE_TITLE and not line.endswith((".", ":", ";", ","))
+    return line if named and words and short else None
+
+
+def _is_title_row(raw: list[str | None], cells: list[str]) -> bool:
+    """D80: one filled cell, with words: a title inside the table, merged over its columns.
+    It starts in the first column, or pdfplumber shows the merge: ["", "Even Semester", None,
+    None, None, ""]. Any other cell further right is the rest of a long cell above it; a
+    sentence is a note."""
+    if not raw or raw[0] is None or len({c for c in cells if c}) != 1:
+        return False
+    at = next(i for i, c in enumerate(cells) if c)
+    merged = len(raw) > at + 2 and raw[at + 1] is None and raw[at + 2] is None
+    if at > 0 and not merged:
+        return False
+    text = cells[at]
+    return (
+        len(text) <= _MAX_TABLE_TITLE
+        and not text.endswith((".", ":", ";", ","))
+        and len(_TITLE_WORD.findall(text)) >= 2
+    )
 
 
 def table_lines(rows: list[list[str | None]]) -> list[TableLine]:
@@ -135,17 +172,23 @@ def table_lines(rows: list[list[str | None]]) -> list[TableLine]:
       for covered cells), so it takes the value from above: "Month: August" stays on every
       row of that month.
     - Empty cells are left out; a repeated header row is skipped.
+    - A title row inside or above the table ("Even Semester - AY 2026-27") is kept as plain
+      text, and every row below it knows it (D80): "Date of Result Declaration, 19.06.2027"
+      alone does not say which semester it is about.
     """
+    titles = {i for i, raw in enumerate(rows) if _is_title_row(raw, [_clean(c) for c in raw])}
     filled: list[list[str]] = []
+    is_title: list[bool] = []
     above_first = ""
-    for raw in rows:
+    for at, raw in enumerate(rows):
         cells = [_clean(c) for c in raw]
         if raw and raw[0] is None and above_first:
             cells[0] = above_first
         if cells and cells[0]:
             above_first = cells[0]
-        filled.append(cells)
-    filled = [r for r in filled if any(r)]
+        if any(cells):
+            filled.append(cells)
+            is_title.append(at in titles)
     if not filled:
         return []
 
@@ -158,9 +201,16 @@ def table_lines(rows: list[list[str | None]]) -> list[TableLine]:
     header = filled[header_at]
     names = ", ".join(distinct(header))
     lines = [TableLine(" ".join(distinct(r)), False, None) for r in filled[:header_at]]
+    above = [" ".join(distinct(r)) for r, t in zip(filled, is_title, strict=True) if t]
+    above = above[: sum(is_title[:header_at])]
+    title = above[-1] if above else None
     body = filled[header_at + 1 :]
-    for row in body:
+    for at, row in enumerate(body, start=header_at + 1):
         if row == header:
+            continue
+        if is_title[at] and at + 1 < len(filled):  # the last row is never a title
+            title = " ".join(distinct(row))
+            lines.append(TableLine(title, False, None))
             continue
         parts = []
         for i, cell in enumerate(row):
@@ -169,7 +219,7 @@ def table_lines(rows: list[list[str | None]]) -> list[TableLine]:
             name = header[i] if i < len(header) else ""
             parts.append(f"{name}: {cell}" if name and name != cell else cell)
         if parts:
-            lines.append(TableLine(", ".join(parts), True, names))
+            lines.append(TableLine(", ".join(parts), True, names, title))
     if not body:  # a header with no rows: keep its text
         lines.append(TableLine(names, False, None))
     return lines
@@ -497,6 +547,9 @@ def parse_pdf(data: bytes, *, ocr: OcrEngine | None = None) -> ParsedDocument:
     junk_words = repeated.words
     blocks: list[Block] = []
     section: str | None = None
+    # D80: (columns, title) of the last table, while nothing but tables followed it: a table
+    # that goes on over the page break keeps its title
+    open_table: tuple[str, str] | None = None
     for number, page in enumerate(pages, start=1):
         items: list[tuple[float, _Line | list[TableLine]]] = [(ln.top, ln) for ln in page.lines]
         items += page.tables
@@ -504,11 +557,17 @@ def parse_pdf(data: bytes, *, ocr: OcrEngine | None = None) -> ParsedDocument:
         buffer: list[str] = []
         for _top, item in items:
             if isinstance(item, list):  # a table: one block per row
+                above = _title_above(buffer[-1]) if buffer else None
                 _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
-                blocks.extend(
-                    Block(row.text, number, section, page.is_ocr, row.is_row, row.header)
-                    for row in item
-                )
+                for row in item:
+                    title = row.title or above
+                    if row.is_row and title is None and open_table and open_table[0] == row.header:
+                        title = open_table[1]
+                    if row.is_row:
+                        open_table = (row.header or "", title) if title else None
+                    blocks.append(
+                        Block(row.text, number, section, page.is_ocr, row.is_row, row.header, title)
+                    )
             elif page.is_ocr and is_ocr_table_row(item.text):  # D9: a scanned table's row
                 _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
                 blocks.append(Block(item.text, number, section, True, True, section))
@@ -519,8 +578,10 @@ def parse_pdf(data: bytes, *, ocr: OcrEngine | None = None) -> ParsedDocument:
             elif _is_heading(item, body_size, page.is_ocr):
                 _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
                 section = item.text[:300]
+                open_table = None
             else:
                 buffer.append(item.text)
+                open_table = None
         _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
     return ParsedDocument(
         blocks=blocks,
@@ -562,7 +623,7 @@ def parse_docx(data: bytes) -> ParsedDocument:
         elif isinstance(item, Table):
             rows = [[cell.text for cell in row.cells] for row in item.rows]
             blocks.extend(
-                Block(line.text, None, section, False, line.is_row, line.header)
+                Block(line.text, None, section, False, line.is_row, line.header, line.title)
                 for line in table_lines(rows)
             )
     return ParsedDocument(blocks=blocks, page_count=None)
