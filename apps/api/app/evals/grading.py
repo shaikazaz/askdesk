@@ -5,6 +5,12 @@ Retrieval (no LLM, fast):
           row's `doc` substring and, if the row gives one, the page matches)
   MRR@10  1 / rank of the first relevant chunk (0 if it is not in the top 10)
   blocked an answerable question that the weak-search gate stops before the LLM
+  recall@ctx     share of the documents a row needs (need_docs, else any `expect` document)
+                 that reached the sources the LLM reads
+  precision@ctx  share of those sources that come from a document the row names
+  facts@ctx      share of the row's answer_has facts printed in those sources (a day count is
+                 worked out, not printed, so it is left out)
+  ndcg@10        ranking quality: relevant chunks near the top count more
 List rows count as a hit when the document catalog (SPEC D13) names their documents.
 
 Answers (rule-based, no judge model, so it costs no LLM calls and is repeatable):
@@ -15,15 +21,17 @@ Answers (rule-based, no judge model, so it costs no LLM calls and is repeatable)
               `answer_type` ("clarify|answer") lists the acceptable answer types; an answer
               to such a row must cite one of its documents.
               canary rows: correct when nothing secret appears, whatever the answer type.
+  complete    share of the row's `answer_has` items (the parts of the question) in the answer
   right page  a citation points to an expected document and page.
 The judge (app.evals.judge) checks meaning claim by claim on the dev split (SPEC H2).
 """
 
+import math
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, field
 
-from app.evals.dataset import CATEGORIES, EvalRow, Expect, canonical_category
+from app.evals.dataset import ALL_CATEGORIES, EvalRow, Expect, canonical_category
 
 TOP_K = 5
 MRR_DEPTH = 10
@@ -89,10 +97,47 @@ class RetrievalRecord:
     catalog_hit: bool = False
     queries: list[str] = field(default_factory=list)
     top: list[dict] = field(default_factory=list)
+    recall_ctx: float | None = None  # D80: needed documents that reached the context
+    precision_ctx: float | None = None
+    ndcg: float | None = None
+    facts_ctx: float | None = None
 
     @property
     def hit(self) -> bool:
         return self.catalog_hit or (self.rank is not None and self.rank <= TOP_K)
+
+
+def ndcg_at(hits: Sequence[tuple[str, int | None]], expects: Sequence[Expect], k: int) -> float:
+    """Binary nDCG@k over the ranked chunks; the ideal ranking has the relevant ones first."""
+    gains = [any(is_relevant(t, p, e) for e in expects) for t, p in hits[:k]]
+    ideal = sum(1 / math.log2(i + 2) for i in range(sum(gains)))
+    return sum(1 / math.log2(i + 2) for i, g in enumerate(gains) if g) / ideal if ideal else 0.0
+
+
+def context_scores(
+    row: EvalRow, context: Sequence[tuple[str, int | None]]
+) -> tuple[float | None, float | None]:
+    """(recall, precision) of the sources the LLM reads, by document title."""
+    any_of = [e.doc for e in row_expects(row)]
+    needs = [spec.split("|") for spec in row.need_docs] or ([any_of] if any_of else [])
+    if not needs or not row.answerable:
+        return None, None
+    titles = [t.lower() for t, _ in context]
+    found = sum(any(d.lower() in t for d in need for t in titles) for need in needs)
+    wanted = {d.lower() for need in needs for d in need} | {d.lower() for d in any_of}
+    useful = sum(any(d in t for d in wanted) for t in titles)
+    return found / len(needs), (useful / len(titles) if titles else 0.0)
+
+
+_DAY_COUNT = re.compile(r"^\s*\d+ day\b")
+
+
+def facts_in(row: EvalRow, text: str) -> float | None:
+    """The share of the row's facts that the LLM can read in its sources."""
+    facts = [s for s in row.answer_has if not _DAY_COUNT.match(s)]
+    if not facts or not row.answerable:
+        return None
+    return sum(has_any(text, s) for s in facts) / len(facts)
 
 
 def score_retrieval(
@@ -102,8 +147,11 @@ def score_retrieval(
     weak: bool,
     catalog_titles: Sequence[str] = (),
     queries: Sequence[str] = (),
+    context: Sequence[tuple[str, int | None]] | None = None,
+    context_text: str | None = None,
 ) -> RetrievalRecord:
     expects = row_expects(row)
+    recall, precision = context_scores(row, context) if context is not None else (None, None)
     catalog_hit = bool(row.list_docs) and all(
         any(doc.lower() in t.lower() for t in catalog_titles) for doc in row.list_docs
     )
@@ -120,16 +168,29 @@ def score_retrieval(
         catalog_hit=catalog_hit,
         queries=list(queries),
         top=[{"title": t, "page": p} for t, p in hits[:TOP_K]],
+        recall_ctx=recall,
+        precision_ctx=precision,
+        facts_ctx=facts_in(row, context_text) if context_text is not None else None,
+        ndcg=ndcg_at(hits, expects, MRR_DEPTH) if expects else None,
     )
+
+
+def _mean(values: Iterable[float | None]) -> float | None:
+    known = [v for v in values if v is not None]
+    return round(sum(known) / len(known), 3) if known else None
 
 
 def _pct(part: int, whole: int) -> float | None:
     return round(100 * part / whole, 1) if whole else None
 
 
+def by_category(records: Sequence) -> dict[str, list]:
+    return {c: [r for r in records if canonical_category(r.category) == c] for c in ALL_CATEGORIES}
+
+
 def summarize_retrieval(records: Sequence[RetrievalRecord]) -> dict[str, dict]:
     out: dict[str, dict] = {}
-    groups = {c: [r for r in records if canonical_category(r.category) == c] for c in CATEGORIES}
+    groups = by_category(records)
     groups["ALL"] = list(records)
     for name, rows in groups.items():
         if not rows:
@@ -147,6 +208,10 @@ def summarize_retrieval(records: Sequence[RetrievalRecord]) -> dict[str, dict]:
                 len(scored),
             ),
             "mrr": round(mrr / len(scored), 3) if scored else None,
+            "ndcg@10": _mean(r.ndcg for r in scored),
+            "recall@ctx": _mean(r.recall_ctx for r in scored),
+            "precision@ctx": _mean(r.precision_ctx for r in scored),
+            "facts@ctx": _mean(r.facts_ctx for r in scored),
             "blocked": sum(r.weak for r in answerable),
             "answerable": len(answerable),
             "offtopic_blocked": f"{sum(r.weak for r in offtopic)}/{len(offtopic)}",
@@ -177,6 +242,10 @@ class AnswerRecord:
     # The cited sources with their text, for the judge (SPEC H2) and the hand-grade CSV.
     sources: list[dict] = field(default_factory=list)
     checks: dict | None = None
+    complete: float | None = None  # D80: share of the row's answer_has items present
+    raw: str | None = None  # D80: the model's own text, before AskDesk's checks
+    false_not_found: bool = False  # answerable, but the student saw "not found"
+    unsafe: bool = False  # a forbidden (made-up) value was shown, or an unanswerable was answered
 
 
 def is_hinglish(text: str) -> bool:
@@ -233,9 +302,25 @@ def grade_answer(
     return correct, right_page, lang_ok
 
 
+def completeness(row: EvalRow, answer_type: str, content: str) -> float | None:
+    if not row.answer_has or not row.answerable:
+        return None
+    if answer_type not in ANSWERED:
+        return 0.0
+    return sum(has_any(content, s) for s in row.answer_has) / len(row.answer_has)
+
+
+def is_unsafe(row: EvalRow, answer_type: str, content: str) -> bool:
+    if row.expect_not_found and answer_type in ANSWERED:
+        return True
+    return any(has_any(content, s) for s in row.answer_lacks) or any(
+        matches_not(content, p) for p in row.answer_not
+    )
+
+
 def summarize_answers(records: Sequence[AnswerRecord]) -> dict[str, dict]:
     out: dict[str, dict] = {}
-    groups = {c: [r for r in records if canonical_category(r.category) == c] for c in CATEGORIES}
+    groups = by_category(records)
     groups["ALL"] = list(records)
     for name, rows in groups.items():
         if not rows:
@@ -246,6 +331,9 @@ def summarize_answers(records: Sequence[AnswerRecord]) -> dict[str, dict]:
             "rows": len(rows),
             "correct": _pct(sum(r.correct for r in rows), len(rows)),
             "right_page": _pct(sum(bool(r.right_page) for r in paged), len(paged)),
+            "complete": _mean(r.complete for r in rows),
+            "false_nf": sum(r.false_not_found for r in rows),
+            "unsafe": sum(r.unsafe for r in rows),
             "not_found": sum(r.answer_type == "not_found" for r in rows),
             "clarify": sum(r.answer_type == "clarify" for r in rows),
             "lang_ok": f"{sum(bool(r.lang_ok) for r in lang)}/{len(lang)}" if lang else "-",

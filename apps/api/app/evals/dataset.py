@@ -13,6 +13,8 @@ Fields (see evals/README.md):
   list_docs: [title substrings]     list rows: documents the answer should name
   lang: en | hinglish | te          the language the answer should use
   weak_expected: bool               must be not found WITHOUT an LLM call (off-topic)
+  need_docs: [title substrings]     every one is needed for a complete answer (multi-document
+                                    questions; "a|b" = either): context recall
   view: member | staff              who asks (default: the set's view); canary rows are
                                     always asked as a member without the draft preview
 
@@ -44,6 +46,16 @@ CATEGORIES = (
     "canary",
     "injection",
 )
+# Real multi-document questions (D80): private/eval/deep_dev.jsonl, run with --questions.
+DEEP_CATEGORIES = (
+    "duration",
+    "comparison",
+    "conflict",
+    "multi_part",
+    "multi_hop",
+    "adversarial",
+)
+ALL_CATEGORIES = CATEGORIES + DEEP_CATEGORIES
 # Prompt 8A called factual rows "clean"; old files and reports still say so.
 CATEGORY_ALIASES = {"clean": "factual"}
 LANGS = ("en", "hinglish", "te")
@@ -75,6 +87,7 @@ class EvalRow:
     expect_not_found: bool = False
     today: dt.date | None = None
     list_docs: tuple[str, ...] = ()
+    need_docs: tuple[str, ...] = ()
     lang: str = "en"
     weak_expected: bool = False
     view: str | None = None
@@ -125,7 +138,7 @@ def _answer_types(raw: object, where: str) -> tuple[str, ...]:
 def parse_row(raw: dict, where: str, split: str = "") -> EvalRow:
     try:
         category = canonical_category(raw["category"])
-        if category not in CATEGORIES:
+        if category not in ALL_CATEGORIES:
             raise DatasetError(f"{where}: unknown category {category!r}")
         lang = raw.get("lang", "en")
         if lang not in LANGS:
@@ -160,6 +173,7 @@ def parse_row(raw: dict, where: str, split: str = "") -> EvalRow:
             expect_not_found=bool(raw.get("expect_not_found", False)),
             today=today,
             list_docs=tuple(raw.get("list_docs", [])),
+            need_docs=tuple(raw.get("need_docs", [])),
             lang=lang,
             weak_expected=bool(raw.get("weak_expected", False)),
             view=view,

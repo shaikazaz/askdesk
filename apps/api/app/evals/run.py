@@ -25,12 +25,14 @@ refuses one whose SHA-256 differs from evals/frozen.json.
 import argparse
 import asyncio
 import datetime as dt
+import hashlib
 import json
 import os
 import time
+import uuid
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -42,18 +44,22 @@ from app.evals.grading import (
     AnswerRecord,
     RetrievalRecord,
     as_dicts,
+    completeness,
     grade_answer,
+    is_unsafe,
     markdown_table,
     score_retrieval,
     summarize_answers,
     summarize_retrieval,
 )
-from app.models import Chunk, Conversation, Message, User, Workspace
-from app.providers.chain import AllProvidersFailed, DataScope
+from app.models import Chunk, Conversation, Document, Message, User, Workspace
+from app.providers.base import LLMUsage
+from app.providers.chain import AllProvidersFailed, DataScope, StreamStarted
 from app.providers.factory import get_embedder, get_llm_chain, get_search_rewrite_chain
 from app.providers.openai_compat import key_is_set
 from app.services import profiles
 from app.services.answer import AskContext, answer_events
+from app.services.context import build_context
 from app.services.permissions import Viewer
 from app.services.prompts import workspace_today
 from app.services.query_rewrite import SearchRewrite, rewrite_for_search
@@ -194,6 +200,10 @@ def rewrite_model(settings: Settings) -> str:
     return settings.SEARCH_REWRITE_GROQ_MODEL if groq else settings.OLLAMA_CHAT_MODEL
 
 
+def _load_cache(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
 def _save_cache(path: Path, cache: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(cache, indent=1, ensure_ascii=False), encoding="utf-8")
@@ -240,6 +250,80 @@ def cached_reranker(settings: Settings, ws: Workspace, cache_path: Path):
     return rerank
 
 
+async def rechunk(
+    session: AsyncSession, ws: Workspace, settings: Settings, titles: list[str], cache: Path
+) -> int:
+    """D80: read the published documents whose title holds one of `titles` again with today's
+    parser and chunker, inside this run's transaction (rolled back at the end, like
+    everything here): what a real Reprocess would give, without touching the documents. The
+    embeddings are kept in a file, and the chunks too while the parser and chunker files
+    are unchanged, so a second run takes seconds."""
+    from app.ingest import chunking, parsing
+    from app.ingest.ocr import make_ocr
+    from app.services.ingest import prepare
+    from app.services.storage import DiskStorage
+
+    storage, embedder = DiskStorage(settings.STORAGE_DIR), get_embedder(settings)
+    vectors: dict[str, list[float]] = _load_cache(cache)
+    code = b"".join(Path(m.__file__).read_bytes() for m in (parsing, chunking))  # noqa: ASYNC240
+    chunk_cache = cache.with_name("chunks-" + cache.name)
+    read: dict[str, list[dict]] = _load_cache(chunk_cache)
+    version = hashlib.sha256(code + repr(settings.CHUNK_TOKENS).encode()).hexdigest()[:16]
+    documents = await session.scalars(
+        select(Document).where(Document.workspace_id == ws.id, Document.status == "published")
+    )
+    done = 0
+    for doc in documents.all():
+        if not any(t.lower() in doc.title.lower() for t in titles):
+            continue
+        key = f"{version}:{doc.id}:{doc.title}"
+        if key not in read:
+            made = prepare(
+                storage.read(doc.storage_key),
+                doc.mime_type,
+                title=doc.title,
+                doc_date=doc.doc_date,
+                roll_pattern=(ws.settings or {}).get("roll_number_pattern"),
+                settings=settings,
+                ocr=make_ocr(settings),
+            )
+            read[key] = [
+                {
+                    "content": c.content,
+                    "embed_text": text,
+                    "page": c.page,
+                    "section": c.section,
+                    "token_count": c.token_count,
+                    "is_ocr": c.is_ocr,
+                }
+                for c, text in zip(made.chunks, made.embed_texts, strict=True)
+            ]
+            await asyncio.to_thread(_save_cache, chunk_cache, read)
+        chunks = read[key]
+        new = [t for t in dict.fromkeys(c["embed_text"] for c in chunks) if t not in vectors]
+        for start in range(0, len(new), 32):
+            part = new[start : start + 32]
+            for text, vector in zip(part, await embedder.embed(part), strict=True):
+                vectors[text] = [round(x, 6) for x in vector]
+        await session.execute(delete(Chunk).where(Chunk.document_id == doc.id))
+        session.add_all(
+            Chunk(
+                workspace_id=ws.id,
+                document_id=doc.id,
+                chunk_index=i,
+                embedding=vectors[c["embed_text"]],
+                **c,
+            )
+            for i, c in enumerate(chunks)
+        )
+        await session.flush()
+        done += 1
+        print(f"     read again: {len(chunks)} chunks ({len(new)} new embeddings)", flush=True)
+        if new:
+            await asyncio.to_thread(_save_cache, cache, vectors)
+    return done
+
+
 async def run_retrieval(
     session: AsyncSession,
     rows: list[EvalRow],
@@ -265,16 +349,27 @@ async def run_retrieval(
             reranker=reranker,
         )
         hits = [(h.document.title, h.chunk.page) for h in found.result.candidates[:MRR_DEPTH]]
+        context = build_context(
+            found.result.candidates,
+            budget=settings.CONTEXT_TOKEN_BUDGET,
+            max_sources=settings.SEARCH_TOP_N,
+            max_per_document=found.per_document or settings.CONTEXT_MAX_CHUNKS_PER_DOC,
+        )
         record = score_retrieval(
             row,
             hits,
             weak=found.weak,
             catalog_titles=getattr(found, "catalog_titles", ()),
             queries=found.queries,
+            context=[(s.title, s.page) for s in context.sources],
+            context_text=context.text,
         )
         records.append(record)
         mark = "HIT " if record.hit else ("WEAK" if found.weak else "miss")
-        print(f"{mark} {row.id:<10} {row.category:<16} rank={record.rank}", flush=True)
+        print(
+            f"{mark} {row.id:<10} {row.category:<16} rank={record.rank} facts={record.facts_ctx}",
+            flush=True,
+        )
     return records
 
 
@@ -327,22 +422,68 @@ async def _answer_one(
 
 class WatchedChain:
     """The answer chain, remembering the last "every provider failed" message, so the
-    runner can stop at a daily limit instead of waiting minutes per row."""
+    runner can stop at a daily limit instead of waiting minutes per row, and the model's own
+    text (`raw`), so a report shows what AskDesk's checks removed.
 
-    def __init__(self, chain) -> None:
+    replies (D80): a JSON file of earlier replies, keyed by the exact prompt and models. A
+    change in the code after the model (the checks) is measured again without a request."""
+
+    def __init__(self, chain, replies: Path | None = None, models: str = "") -> None:
         self._chain = chain
+        self._path, self._models = replies, models
+        self._saved: dict = (
+            json.loads(replies.read_text(encoding="utf-8")) if replies and replies.exists() else {}
+        )
         self.last_error = ""
+        self.raw = ""
+        self.from_cache = False
+
+    def _key(self, messages) -> str:
+        text = json.dumps([self._models, messages], ensure_ascii=False)
+        return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
     def __getattr__(self, name):
         return getattr(self._chain, name)
 
-    async def stream(self, *args, **kwargs):
+    async def stream(self, messages, *, on_usage=None, **kwargs):
+        key = self._key(messages)
+        saved = self._saved.get(key)
+        self.raw, self.from_cache = "", saved is not None
+        if saved is not None:
+            self.raw = saved["text"]
+            yield StreamStarted(saved["provider"], saved["model"])
+            if on_usage:
+                on_usage(LLMUsage(saved["prompt_tokens"], saved["completion_tokens"]))
+            yield saved["text"]
+            return
+        usage: list[LLMUsage] = []
+
+        def keep(item: LLMUsage) -> None:
+            usage.append(item)
+            if on_usage:
+                on_usage(item)
+
+        started = None
         try:
-            async for item in self._chain.stream(*args, **kwargs):
+            async for item in self._chain.stream(messages, on_usage=keep, **kwargs):
+                if isinstance(item, StreamStarted):
+                    started, self.raw = item, ""
+                else:
+                    self.raw += item
                 yield item
         except AllProvidersFailed as exc:
             self.last_error = str(exc)
             raise
+        if self._path is not None and started is not None:
+            last = usage[-1] if usage else LLMUsage(None, None)
+            self._saved[key] = {
+                "text": self.raw,
+                "provider": started.provider,
+                "model": started.model,
+                "prompt_tokens": last.prompt_tokens,
+                "completion_tokens": last.completion_tokens,
+            }
+            await asyncio.to_thread(_save_cache, self._path, self._saved)
 
 
 class DailyLimitReached(RuntimeError):
@@ -381,18 +522,23 @@ async def run_answers(
 ) -> list[AnswerRecord]:
     user = User(
         workspace_id=ws.id,
-        email="eval-runner@eval.invalid",
+        # its own address: two runs side by side waited on the same uncommitted user row
+        email=f"eval-runner-{uuid.uuid4().hex[:8]}@eval.invalid",
         password_hash=None,
         role=cfg["role"],
         is_active=True,
     )
     session.add(user)
     await session.flush()
-    chain = WatchedChain(get_llm_chain(settings))
+    models = ",".join([*settings.LLM_PROVIDERS, *settings.groq_models])
+    chain = WatchedChain(
+        get_llm_chain(settings), Path(args.reply_cache) if args.reply_cache else None, models
+    )
     records = []
     for row in rows:
         for _attempt in range(4):
-            chain.last_error = ""
+            chain.last_error = chain.raw = ""
+            chain.from_cache = False
             final, message = await _answer_one(
                 session, row, cfg, settings, ws, user, chain, rewriter
             )
@@ -435,6 +581,10 @@ async def run_answers(
                 split=row.split,
                 sources=await cited_sources(session, citations),
                 checks=final.get("checks"),
+                complete=completeness(row, answer_type, content),
+                raw=chain.raw or None,
+                false_not_found=row.answerable and answer_type == "not_found",
+                unsafe=is_unsafe(row, answer_type, content),
             )
         )
         print(
@@ -442,7 +592,7 @@ async def run_answers(
             f" page={right_page} tokens={tokens}",
             flush=True,
         )
-        if llm_called and tokens:
+        if llm_called and tokens and not chain.from_cache:
             # Stay under the provider's tokens-per-minute limit (Groq free tier: 8000).
             await asyncio.sleep(max(args.sleep, tokens / args.tpm * 60 * 1.15))
     return records
@@ -518,6 +668,10 @@ async def main_async(args: argparse.Namespace) -> int:
             )
             try:
                 ws = await _workspace(session, cfg["workspace"])
+                if args.rechunk:
+                    folder = Path(args.out) if args.out else cfg["reports"]
+                    cache = folder / f"embeddings-{cfg['name']}.json"
+                    await rechunk(session, ws, settings, args.rechunk.split(","), cache)
                 rewriter = None
                 if settings.QUERY_REWRITE:
                     reports = Path(args.out) if args.out else cfg["reports"]
@@ -589,6 +743,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sample", type=int, help="first N rows of each category")
     parser.add_argument("--ids", help="only these row ids (comma separated)")
     parser.add_argument("--questions", help="question file (default: the set's file)")
+    parser.add_argument(
+        "--rechunk", help="title parts: read these documents again with today's code (rolled back)"
+    )
+    parser.add_argument(
+        "--reply-cache", help="JSON file of model replies: re-measure code changes for free"
+    )
     parser.add_argument("--out", help="report folder (default: the set's folder)")
     parser.add_argument("--sleep", type=float, default=3.0, help="seconds between LLM answers")
     parser.add_argument("--tpm", type=float, default=8000, help="provider tokens per minute")
