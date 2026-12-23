@@ -1316,3 +1316,29 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Tests:** test_ask_limits.py::test_no_daily_limit_by_default (20 questions), Chat.test.tsx (no count on the screen).
 **Interview Q1:** *Why keep a limit per minute but not per day?* The minute limit stops a script that floods the server; a person never notices it. The day limit only shared a small free budget.
 **Interview Q2:** *What happens when the free AI budget is used up?* The chain tries the next provider. On the laptop that is a local model: slower and weaker, but free and without a limit.
+
+## Evidence by code: complete answers or an honest "partial" (D83, 2026-12-23)
+**Feature/why:** the owner's own hard questions: compare odd and even semester exams, two dates for one result, all events of one office, add working days, a subject-wise timetable that does not exist. The AI often answered one half, skipped rows, or was silent about a second date.
+**Root causes:** (1) a table that goes on over several pages lost its column names, so rows were loose words; (2) nothing compared the answer with what was asked; (3) the old calendar was read beside the amended one; (4) a small model took the row "Mid-Term Examinations" for "the regular exams".
+**How it works:**
+- `ingest/parsing.py`: a table at the top of a page with the same columns goes on with the names of the table before; a number cut in two cells is put together.
+- `services/evidence.py`: `needs_of` (the parts of the question), `choose_rows` (table rows by office, month and year), `differences` (one fact, two dates), `current_editions` (the amended document wins), `unmet` (which part has no line in the answer), `completed` (adds left-out rows and dates), `without_midterm_dates`, `exam_kind_note`.
+- `services/answer.py`: gives these as notes to the AI, asks once more for a missing part, names what is still missing, and answers from the rows and dates alone when the AI is down.
+- `services/calculations.py`: sums with the question's own numbers are always said with the calculation.
+**Result:** see docs/STATUS.md.
+**Limits:** `needs_of` knows five pairs of words, not every possible comparison; rows need a real table; a "different dates" note needs the same words in both documents; the mid-term rule is about English words.
+**Tests:** test_evidence.py, test_parsing.py, test_table_rows.py, test_calculations.py, test_ask_api.py.
+**Interview Q1:** *Why not just use a bigger model?* It helps, but it also skips rows without saying so. Code can count: eight rows fit, the answer has six, so two are missing. The check works for every model, also the free ones.
+**Interview Q2:** *What does the student see when only half can be answered?* The half that is proven, a "Partial answer" badge, and one line that names the missing part. A wrong date is worse than a missing one.
+
+## Library, past chats, overview, activity log (D84, 2026-12-23)
+**Feature/why:** students want to read a document without asking a question and find yesterday's answer; staff want one page that says what waits for them.
+**How it works:**
+- `api/library.py` + `services/library.py`: browse and read page by page. Every query goes through `services/permissions.py`, so a draft, staff-only or replaced document gives 404, not "forbidden" (a 403 would tell that it exists).
+- `api/conversations.py` + `services/history.py`: own chats only. An answer whose source was replaced or unpublished comes back with `withheld: true` and no text; the page offers "Ask again".
+- `api/overview.py`: counts for staff. `services/insights.py`: common questions (masked) and most used documents.
+- `services/categories.py` + migration 0018: category from the title; the model sets it for every new document.
+- Web: `pages/Library.tsx`, `PastChats.tsx`, `Overview.tsx`, `ActivityLog.tsx`; the start page shows last chats, new and often used documents; "Try again" after an error; the source viewer opens the whole document.
+**Tests:** test_library.py, test_role_matrix.py (every new endpoint, every role), test_attacks.py (other people's chats and documents), library.test.tsx, Documents.test.tsx, e2e/library.spec.ts (phone and PC).
+**Interview Q1:** *Why can an old answer be hidden from the person who got it?* It quotes a document that is now withdrawn or for staff only. If old chats kept the text, they would be a way around the permission filter.
+**Interview Q2:** *Why is the category guessed by simple words and not by AI?* It is only a filter in a list. Words are free, instant and testable, and staff can correct one with a click.

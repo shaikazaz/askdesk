@@ -116,6 +116,14 @@ and save it as `hostel.docx`.
 - [ ] Admin: **Insights**: numbers and the thumbs-down are there. **Make a review CSV**:
   open it in Excel; no model names, phone numbers masked.
 
+- [ ] Student: **Library** (menu): search a word of a title, choose a category, open a document, press Next.
+      The text is easy to read and is the same as in your PDF.
+- [ ] Student: **Past chats** (menu): open an old chat, ask one more question in it, then delete it.
+- [ ] **Overview** (menu): the numbers under "Waiting for you" fit what you know; each line opens
+      the right page.
+- [ ] **Documents**, open one: set category, department and "Changes a part of", save, and look at
+      the document in the Library: it says which document changed it.
+
 ## Part 5: admin and account safety (15 minutes)
 - [ ] Student window: Menu -> **Devices**: one device, "This device".
 - [ ] Student: Menu -> **Security**: change your branch; turn on 2FA (scan, code); turn it
@@ -127,6 +135,8 @@ and save it as `hostel.docx`.
 - [ ] Student: **Security** -> **Delete my data**: type `DELETE`, press the button (it asks for your password only if you logged in more than 5 minutes ago).
   You are logged out; logging in again says "Email or password is incorrect."; Mailpit has the
   "your data was deleted" email.
+
+- [ ] **Activity log** (menu, admin): your publish and unpublish from Part 4 are there with your name.
 
 ## Part 6: look and feel (10 minutes)
 - [ ] Every page you used, at phone size: buttons are easy to tap, nothing overlaps, no

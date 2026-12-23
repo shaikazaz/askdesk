@@ -133,6 +133,71 @@ def unmet(needs: Sequence[Need], answer: str, sources: Mapping[int, Source]) -> 
     return [n for n in needs if not any(all(re.search(w, x, re.I) for w in n.words) for x in lines)]
 
 
+# A small model took the row "Mid-Term Examinations" for "the regular examinations" (own-01).
+_MID = re.compile(r"\bmid[\s\-\u2010-\u2014]*(?:term|sem)", re.I)
+_FINAL = re.compile(
+    r"\b(?:regular|arr?ears?|supplementary|final|end[\s\-\u2010-\u2014]*(?:term|sem)\w*)\b", re.I
+)
+_EXAM = re.compile(r"\b(?:exam\w*|assessments?)\b", re.I)
+
+
+def _asks_final_exams(question: str) -> bool:
+    return bool(_FINAL.search(question) and _EXAM.search(question) and not _MID.search(question))
+
+
+def exam_kind_note(question: str, sources: Sequence[Source]) -> list[str]:
+    if not _asks_final_exams(question) or not any(_MID.search(s.content) for s in sources):
+        return []
+    return [
+        "the sources also have MID-TERM examinations. They are not the regular examinations: "
+        '"regular" means the end-term (end-semester) row. Never give mid-term dates here'
+    ]
+
+
+def without_midterm_dates(answer: str, question: str, sources: Mapping[int, Source]) -> str:
+    """Drops a line that gives the dates of a mid-term row under another name, and a heading
+    that has nothing left under it. A missing part is honest; a wrong exam date is not."""
+    if not _asks_final_exams(question):
+        return answer
+    rows = [line for s in sources.values() for line in s.content.splitlines()]
+    mid = [r for r in rows if _MID.search(r) and not _FINAL.search(r)]
+    if not mid:
+        return answer
+    days = {d for row in rows for _, _, d in dates_in(row)}
+    mid_days = [{d for _, _, d in dates_in(r)} for r in mid]
+    other_days = [{d for _, _, d in dates_in(r)} for r in rows if r not in mid]
+    lines = answer.splitlines()
+    about = iter(_statements(answer, sources))
+    wrong = set()
+    for i, line in enumerate(lines):
+        if not line.strip():
+            continue
+        text, _ = next(about)
+        said = {d for _, _, d in dates_in(line, days)}
+        if (
+            said
+            and not _MID.search(text)
+            and any(said <= d for d in mid_days)
+            and not any(said <= d for d in other_days)
+        ):
+            wrong.add(i)
+    if not wrong:
+        return answer
+    for i in sorted(wrong, reverse=True):  # the heading above, when nothing else is under it
+        above = next((j for j in range(i - 1, -1, -1) if lines[j].strip()), None)
+        below = next((j for j in range(i + 1, len(lines)) if lines[j].strip()), None)
+        while below in wrong:
+            below = next((j for j in range(below + 1, len(lines)) if lines[j].strip()), None)
+        if (
+            above is not None
+            and _level(lines[above]) < _level(lines[i])
+            and not _MARKER.search(lines[above])
+            and (below is None or _level(lines[below]) <= _level(lines[above]))
+        ):
+            wrong.add(above)
+    return "\n".join(line for i, line in enumerate(lines) if i not in wrong)
+
+
 # --- 2. the table rows that fit the question --------------------------------------------------
 
 _CELL = re.compile(r",\s+(?=[^,:]{1,70}:\s)")

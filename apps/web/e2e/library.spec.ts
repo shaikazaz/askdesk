@@ -55,7 +55,7 @@ test('staff see the overview and the document filters', async ({ page }, info) =
   await logIn(page, STAFF_EMAIL)
   await openMenu(page, 'Overview')
   await expect(page.getByRole('region', { name: 'Waiting for you' })).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Documents', exact: true }).getByText('Published')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Documents', exact: true }).getByText('Published', { exact: true })).toBeVisible()
   await expectTouchTargets(page)
   await expectNoSideScroll(page)
   await page.screenshot({ path: info.outputPath('overview.png'), fullPage: true })

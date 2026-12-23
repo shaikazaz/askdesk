@@ -77,6 +77,10 @@ On the laptop: commit, wait for CI to be green, `git tag v1.0.1`, `git push orig
 On the server: `infra/deploy/deploy.sh v1.0.1`. If the new version is not healthy, the script
 starts the previous one again by itself.
 
+Migration 0018 (library) only adds columns and fills the category from the titles; the older version
+still runs with it. After an update that reads PDFs better (see docs/STATUS.md), an admin presses
+"Reprocess" on the published documents: students keep the old text until the new one is ready.
+
 ## Roll back by hand
 ```bash
 cat .deployed-version            # what runs now

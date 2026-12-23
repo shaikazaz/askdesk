@@ -15,10 +15,12 @@ from app.services.evidence import (
     cells_of,
     completed,
     current_editions,
+    exam_kind_note,
     gather,
     months_asked,
     needs_of,
     unmet,
+    without_midterm_dates,
 )
 from app.services.search import SearchHit
 from tests.ask_helpers import all_prompt_text, ask, last, use_llm, use_llms
@@ -178,6 +180,30 @@ def test_missing_rows_are_added_with_their_source():
 def test_a_heading_belongs_to_the_lines_under_it(answer, left):
     needs = needs_of("Compare the odd and even semester")
     assert [n.label for n in unmet(needs, answer, {})] == left
+
+
+MID = "Even Semester\nDetails: Mid-Term Examinations, Date: 15.03.2027 18.03.2027"
+END = "Even Semester\nDetails: Window for End-Term Examinations, Date: 17.05.2027 29.05.2027"
+REGULAR = "When are the regular exams of the even semester?"
+
+
+def test_mid_term_dates_are_never_the_regular_exams():
+    """Real case own-01 (gpt-oss-20b): the mid-term row was given as the regular exams."""
+    (_, hits) = paper("Notice 15", dt.date(2026, 12, 11), [f"{MID}\n{END}"])
+    sources = as_sources(hits)
+    wrong = "**Even semester, regular**\n\n- 15 March 2027 to 18 March 2027, 4 days [S1]"
+    right = "**Odd semester**\n- 4 January 2027 [S1]"
+    assert without_midterm_dates(f"{right}\n\n{wrong}", REGULAR, sources).strip() == right
+    for fine in (
+        "- 17.05.2027 to 29.05.2027 [S1]",
+        "- The mid-term exams are on 15.03.2027 [S1]",
+        "- Regular exams follow the calendar [S1]",
+    ):
+        assert without_midterm_dates(fine, REGULAR, sources) == fine
+    for question in ("What is on 15 March 2027?", "When are the mid-term and end-term exams?"):
+        assert without_midterm_dates(wrong, question, sources) == wrong
+    assert "MID-TERM" in exam_kind_note(REGULAR, list(sources.values()))[0]
+    assert exam_kind_note("When is the fee due?", list(sources.values())) == []
 
 
 # --- the same fact, two dates --------------------------------------------------------------------
@@ -420,3 +446,13 @@ async def test_half_an_answer_made_by_code_says_what_is_missing(
     assert done["checks"]["by_code"] == ["dates"] and done["partial"] is True
     assert "06.02.2027" in done["content"] and "08.02.2027" in done["content"]
     assert "I found nothing I could check about: even semester." in done["content"]
+
+
+async def test_a_mid_term_date_is_asked_again(app, db_client, db_session, workspace, sign_in):
+    text = f"Regular exams of the even semester\n{MID}\n{END}"
+    await make_doc_with_chunks(db_session, workspace, [text], title="Notice AY 2026-27")
+    await sign_in()
+    llm = use_llm(app, "The regular exams are 15.03.2027 to 18.03.2027 [S1].")
+    _, events = await ask(db_client, REGULAR)
+    assert "15.03.2027" not in last(events)["content"]
+    assert "MID-TERM" in all_prompt_text(llm)

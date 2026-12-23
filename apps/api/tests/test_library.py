@@ -48,6 +48,12 @@ def test_the_title_gives_the_category(title, category):
     assert category in CATEGORIES
 
 
+async def test_a_document_made_without_the_upload_page_gets_a_category(db_session, ws):
+    """The demo's seed builds documents itself: its library must not be all "Other"."""
+    doc = await make_document(db_session, ws, title="Holiday list 2027", doc_date=DAY)
+    assert doc.category == "holidays"
+
+
 async def titles(client, **params):
     response = await client.get("/library", params=params)
     assert response.status_code == 200, response.text

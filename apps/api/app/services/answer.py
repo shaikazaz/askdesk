@@ -54,7 +54,13 @@ from app.services.clarify import clarify_message, closest_documents, is_vague
 from app.services.context import Context, Source, add_catalog
 from app.services.datecheck import date_warnings
 from app.services.durations import asks_for_days, duration_notes, with_calendar_days
-from app.services.evidence import Evidence, completed, unmet
+from app.services.evidence import (
+    Evidence,
+    completed,
+    exam_kind_note,
+    unmet,
+    without_midterm_dates,
+)
 from app.services.freshness import annotate_citations
 from app.services.grounding import (
     day_months,
@@ -247,6 +253,7 @@ def question_notes(
     )
     if evidence is not None:  # D83: what a complete answer needs, and what code found
         notes += evidence.notes(sources)
+        notes += exam_kind_note(question, sources)
     if sums := asked_sums(question):
         notes.append("worked out by AskDesk from the question's own numbers: " + "; ".join(sums))
     return notes
@@ -973,6 +980,8 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             )
             return
         spent.append(usage[-1] if usage else LLMUsage(None, None))
+        if s.EVIDENCE_BY_CODE and not gate.not_found:
+            full = without_midterm_dates(full, standalone, sources)
         if first is not None:
             cut = bool(usage and usage[-1].cut)
             good = not (gate.not_found or cut) and check_citations(full, set(sources)).has_citations

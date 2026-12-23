@@ -105,6 +105,10 @@ test('admin (2FA login): every staff and admin page, no CSP violations', async (
   await expect(page).toHaveURL(/\/documents\/[0-9a-f-]+$/)
   await expect(page.getByRole('heading').first()).toBeVisible()
   for (const [path, heading] of [
+    ['/overview', /Overview/],
+    ['/library', /Library/],
+    ['/past-chats', /Past chats/],
+    ['/admin/activity', /Activity log/],
     ['/escalations', /Escalation/],
     ['/approvals', /Approvals/],
     ['/verified-answers', /Verified answers/],

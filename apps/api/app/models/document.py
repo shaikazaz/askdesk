@@ -18,6 +18,7 @@ from sqlalchemy.dialects.postgresql import TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import EMBED_DIM, Base, CreatedAt, Timestamps, UUIDPk, WorkspaceScoped, check_in
+from app.services.categories import guess_category
 
 DOCUMENT_STATUSES = ("processing", "draft", "failed", "published", "replaced", "unpublished")
 VISIBILITIES = ("everyone", "staff")
@@ -62,7 +63,12 @@ class Document(UUIDPk, WorkspaceScoped, Timestamps, Base):
     # empty means everyone. Search never hides a document because of it, only ranks.
     applies_to: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
     # D84: for browsing only, never for ranking or hiding (services/categories.py)
-    category: Mapped[str] = mapped_column(String(20), server_default=text("'other'"))
+    # also for documents that don't come through the upload page (the demo's seed)
+    category: Mapped[str] = mapped_column(
+        String(20),
+        default=lambda ctx: guess_category(ctx.get_current_parameters()["title"]),
+        server_default=text("'other'"),
+    )
     department: Mapped[str | None] = mapped_column(String(80))  # who issued it
     # D84: staff say "this changes a part of ..." (a whole replacement is a new version, B5)
     amends_id: Mapped[uuid.UUID | None] = mapped_column(

@@ -12,6 +12,8 @@ circulars and rules, and every sentence points to the document, date and page it
 
 - **Version-aware answers.** A revised rule replaces the old one only when staff publish it;
   answers never quote a replaced version, and say when a later circular changed something.
+- **Complete, or honestly partial.** Code finds the parts of a question and the table rows that
+  fit; what the AI left out is added from the sources, and a part nobody found is named.
 - **Citations and numbers checked by code.** The model must cite `[S1]`-style sources; code
   drops sentences without a valid citation and sentences whose dates or numbers are not in the
   cited text, and checks shown arithmetic ("75% of 40 = 30").
@@ -24,6 +26,8 @@ circulars and rules, and every sentence points to the document, date and page it
 - **Privacy by design.** Phone numbers, emails and roll numbers are masked before a question is
   stored or sent to a model; documents are checked for personal data before publishing; data
   is deleted on a schedule; students can delete their own data.
+- **A library and past chats.** Students read any published document page by page and go on with
+  an earlier chat; staff see one page with everything that waits for them.
 - **Every branch, one helpdesk.** Documents say who they are for (branch, year); a student's
   own branch comes first, nothing is hidden, and the answer says who a rule is for.
 - **Staff accounts use two-factor sign-in**, re-confirm the password for risky actions, and
@@ -50,6 +54,8 @@ A question goes: mask personal data → own-record check (no model call) → fol
 verified answer match → hybrid search (vectors + full text) through the permission filter →
 context with numbered sources → streamed answer → citation and number checks → saved.
 
+More: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (steps, tables, every API endpoint).
+
 ## Results (from files in this repository unless marked private)
 
 | What | Result | Source |
@@ -63,7 +69,7 @@ context with numbered sources → streamed answer → citation and number checks
 The pilot was evaluated offline on real documents. The public demo uses fictional documents.
 There are no real users yet.
 
-Tests: about 2,480 API tests (pytest, run in Docker), 220+ web unit tests (Vitest), and
+Tests: about 2,800 API tests (pytest, run in Docker), 245 web unit tests (Vitest), and
 Playwright journeys at phone and desktop size in Chromium and WebKit, with an axe
 accessibility check. See `docs/STATUS.md` for the latest exact numbers.
 
