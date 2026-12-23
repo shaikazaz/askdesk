@@ -56,7 +56,7 @@ async def count_messages(session) -> int:
 
 
 def test_default_limits_match_the_spec(settings):
-    assert (settings.MEMBER_ASK_PER_MINUTE, settings.MEMBER_ASK_PER_DAY) == (10, 15)  # 9C Q1
+    assert (settings.MEMBER_ASK_PER_MINUTE, settings.MEMBER_ASK_PER_DAY) == (10, 0)  # D82
     # the code defaults (a developer's .env may still say DAILY_REQUEST_CAP=500)
     defaults = {k: f.default for k, f in Settings.model_fields.items()}
     assert (defaults["DAILY_REQUEST_CAP"], defaults["LLM_GLOBAL_DAILY_CAP"]) == (35, 80)
@@ -96,6 +96,18 @@ async def test_daily_limit_per_member(app, db_client, db_session, settings, ws):
     response, _ = await ask(db_client, Q)
     assert "today's question limit" in response.json()["error"]["message"]
     assert int(response.headers["retry-after"]) <= 86400
+
+
+async def test_no_daily_limit_by_default(app, db_client, db_session, settings, ws):
+    """D82: more than the old 15 a day; the minute limit against floods stays."""
+    set_limits(app, MEMBER_ASK_PER_MINUTE=100, DAILY_REQUEST_CAP=1000, LLM_GLOBAL_DAILY_CAP=1000)
+    use_llm(app, *[ANSWER] * 20)
+    await as_member(db_client, db_session, settings, ws)
+    assert await statuses(db_client, 19) == [200] * 19
+    _, events = await ask(db_client, Q)
+    assert last(events)["answer_type"] == "answer"
+    assert events[0][1]["remaining_today"] is None  # the chat shows no "questions left"
+    assert events[0][1]["daily_limit"] is None
 
 
 async def test_limits_are_per_account(app, db_client, db_session, settings, ws, make_client):

@@ -1309,3 +1309,10 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Tests:** test_layout.py, test_reading.py, test_calculations.py, test_own_questions.py, test_ocr.py, test_parsing.py, test_grounding.py, test_ask_api.py, test_prompts.py (D81).
 **Interview Q1:** *How do you test a RAG system for "any" document?* With documents nobody tuned on. A generator makes new PDFs with random facts and layouts from a seed; I fix problems on some seeds and report the score on seeds the code has never seen.
 **Interview Q2:** *Why let code check the AI's sums instead of trusting them?* A language model writes the most likely digits, not the calculated ones. Code recomputes every shown sum from the numbers in the sources, so a wrong result never reaches the student.
+
+## No daily question limit (D82, 2026-12-23)
+**Feature/why:** the owner tests a lot and hit the 15 questions a day. The limit only protected Groq's free answers.
+**How it works:** `MEMBER_ASK_PER_DAY=0` means no limit: `check_ask_limits` (`services/ask_limits.py`) skips the daily counter and returns None, so the chat shows no "questions left". The minute limit stays. On the laptop `docker-compose.yml` sets a very high `LLM_GLOBAL_DAILY_CAP`; when every Groq model is used up, the provider chain goes on with local Ollama.
+**Tests:** test_ask_limits.py::test_no_daily_limit_by_default (20 questions), Chat.test.tsx (no count on the screen).
+**Interview Q1:** *Why keep a limit per minute but not per day?* The minute limit stops a script that floods the server; a person never notices it. The day limit only shared a small free budget.
+**Interview Q2:** *What happens when the free AI budget is used up?* The chain tries the next provider. On the laptop that is a local model: slower and weaker, but free and without a limit.

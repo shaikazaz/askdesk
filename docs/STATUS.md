@@ -6,6 +6,10 @@ Only deploy (Prompt 10), reliability (Prompt 11), fixes and docs from here.
 ## Current
 Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fixed or decided (DECISIONS D63-D74, pending the owner), and the Groq checks from 8B are run. The building work is finished. Then the Principal Engineering Review Panel (2026-12-22): docs/review/PANEL-REVIEW.md, 9 small fixes, D75-D78. Next: the owner's hand check (docs/HUMAN-CHECKS.md), the decisions table, then hosting and the deploy (Prompt 10).
 
+## No daily question limit (2026-12-23, owner's request, D82)
+- [x] 15 questions a day removed for logged-in accounts; the laptop goes on with the local AI when Groq's free answers are used up (2 of 2 real answers right, 13-45 s each)
+- [ ] Owner: `docker compose up -d api worker` once, so the laptop's new server setting is loaded; set a daily number again before many students use the online server
+
 ## Any PDF (2026-12-23, owner's request "like ChatGPT or Claude", D81)
 - [x] Reads columns, tables without lines, boxes, charts with numbers, scans and unreadable fonts in the right order; limits against hostile pages
 - [x] The AI reads whole documents when they fit, reads on before "not found", and looks again for a part that is missing; sums are checked by code; answer-v8

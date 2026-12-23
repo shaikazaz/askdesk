@@ -188,8 +188,8 @@ class Settings(BaseSettings):
     # Question limits (SPEC E5). Days are counted in Asia/Kolkata.
     QUESTION_MAX_CHARS: int = 500
     MEMBER_ASK_PER_MINUTE: int = 10
-    # 9C Q1 (pending owner approval): Groq's free tier gives ~40 answers a day per model.
-    MEMBER_ASK_PER_DAY: int = 15
+    # Questions a day per account; 0 = no limit (owner, 2026-12-23, D82; it was 15).
+    MEMBER_ASK_PER_DAY: int = Field(default=0, ge=0)
     GUEST_ASK_PER_MINUTE: int = 5  # per IP
     GUEST_ASK_PER_DAY: int = 30  # per IP
     # Verified answers (SPEC F3, E5, E6): served for a near-identical question only.

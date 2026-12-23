@@ -1,7 +1,7 @@
 """Question limits (SPEC E5). Days are counted from midnight Asia/Kolkata.
 
 - Logged-in users (members, staff, admins): MEMBER_ASK_PER_MINUTE and MEMBER_ASK_PER_DAY
-  per account.
+  per account (0 a day = no daily limit, the default since D82).
 - Guests: GUEST_ASK_PER_MINUTE and GUEST_ASK_PER_DAY per IP address (guest accounts are
   free to create, so counting per account would not limit anything).
 - Workspace: DAILY_REQUEST_CAP LLM calls per day (DEMO_DAILY_CAP for the public demo), and
@@ -24,13 +24,15 @@ GLOBAL_IDENT = "all"
 
 async def check_ask_limits(redis: Redis, settings: Settings, *, user, ip: str) -> int | None:
     """Raise 429 if this question is over a limit (it is counted either way). Returns how
-    many questions the user has left today (None for guests), for the chat (SPEC E5)."""
+    many questions the user has left today (None: guests, or no daily limit), for the chat."""
     if user.is_guest:
         await ratelimit.hit(redis, "ask-guest-min", ip, settings.GUEST_ASK_PER_MINUTE, 60)
         await ratelimit.hit_daily(redis, "ask-guest-day", ip, settings.GUEST_ASK_PER_DAY)
         return None
     account = str(user.id)
     await ratelimit.hit(redis, "ask-user-min", account, settings.MEMBER_ASK_PER_MINUTE, 60)
+    if settings.MEMBER_ASK_PER_DAY == 0:
+        return None
     await ratelimit.hit_daily(redis, "ask-user-day", account, settings.MEMBER_ASK_PER_DAY)
     used = await ratelimit.daily_count(redis, "ask-user-day", account)
     return max(0, settings.MEMBER_ASK_PER_DAY - used)

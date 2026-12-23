@@ -228,6 +228,17 @@ describe('chat page', () => {
     expect(await screen.findByText(/12 of 15 questions left today/)).toBeInTheDocument()
   })
 
+  it('shows no question count when there is no daily limit (D82)', async () => {
+    mockApi({
+      'GET /me': json(makeMe()),
+      'POST /ask': streamResponse(['meta', { ...META, remaining_today: null, daily_limit: null }], ['done', done('Yes [S1].')]),
+    })
+    renderAt('/chat')
+    await typeAndAsk('Is there an exam?')
+    expect(await screen.findByText(/Yes/)).toBeInTheDocument()
+    expect(screen.queryByText(/questions left today/)).not.toBeInTheDocument()
+  })
+
   it('says when the backup AI answered (9C C7)', async () => {
     mockApi({
       'GET /me': json(makeMe()),

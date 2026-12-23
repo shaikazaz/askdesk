@@ -62,6 +62,9 @@ services:
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       OLLAMA_BASE_URL: http://host.docker.internal:11434
+      # D82, laptop only: no early stop for the whole server. When Groq's free answers are used
+      # up, the local Ollama model goes on for free. Production keeps its cap (80 calls a day).
+      LLM_GLOBAL_DAILY_CAP: ${LLM_GLOBAL_DAILY_CAP:-100000}
       WATCHFILES_FORCE_POLLING: "true"
       # Uploaded files: one named volume shared by the api (writes) and the worker (reads).
       STORAGE_DIR: /data/uploads
