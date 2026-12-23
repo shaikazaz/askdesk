@@ -2,9 +2,21 @@
 
 ## FEATURE FREEZE from 2026-12-17
 Only deploy (Prompt 10), reliability (Prompt 11), fixes and docs from here.
+One exception: the owner asked for new screens on 2026-12-23 (D84, below).
 
 ## Current
 Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fixed or decided (DECISIONS D63-D74, pending the owner), and the Groq checks from 8B are run. The building work is finished. Then the Principal Engineering Review Panel (2026-12-22): docs/review/PANEL-REVIEW.md, 9 small fixes, D75-D78. Next: the owner's hand check (docs/HUMAN-CHECKS.md), the decisions table, then hosting and the deploy (Prompt 10).
+
+## Final engineering prompt (2026-12-23, D83 + D84)
+- [x] Answers: every asked part has its own line or is named as missing ("Partial answer"); left-out table rows and second dates are added by code; sums always shown; mid-term dates never given as the regular exam; amended calendar before the old one
+- [x] Screens: library, past chats, staff overview, activity log, start page with last chats and documents, document search and categories, "Changes a part of", common questions and most used documents, "Try again"
+- [x] docs/ARCHITECTURE.md with every API endpoint
+- [x] Search on all question sets (no fact lost): owner's 11 questions 0.917 of the facts reach the AI (0.887 before), deep set 0.984 (same), pilot 1.0 (same), demo 0.982 (same)
+- [x] Tests on the final code: API 2803 passed, 39 skipped (repo-file tests run on the host: 39 passed); web 245 passed, 2 skipped; full Playwright matrix (phone and PC, Chromium and WebKit): 173 passed, 6 skipped, 5 failed. The 5: one was the laptop out of memory, four were the student test's old expectation about source 1; test fixed, both tests then pass on all four sizes
+- [x] Owner's 11 hard questions with real free Groq models: 7 right (result-date conflict, one office's events, sums, no subject-wise timetable, meetings, department events ...), some of them on the day's code before the last fixes
+- [ ] NOT verified with a Groq model after the last fixes (daily limits used up): own-01 (odd/even comparison; gpt-oss-120b right, gpt-oss-20b took the mid-term dates, fixed since), own-06 (even-semester timeline), own-09 (all assessment deadlines), own-10, own-11
+- [ ] The small local model (qwen2.5:3b, used when Groq's day is over) answers none of these 5 completely: it gives a part, and mostly names what is missing. Not good enough for hard questions
+- [ ] Owner: approve D83 and D84; Reprocess the published documents (tables over several pages keep their column names only after that); push
 
 ## No daily question limit (2026-12-23, owner's request, D82)
 - [x] 15 questions a day removed for logged-in accounts; the laptop goes on with the local AI when Groq's free answers are used up (2 of 2 real answers right, 13-45 s each)
