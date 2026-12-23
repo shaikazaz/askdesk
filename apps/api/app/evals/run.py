@@ -18,6 +18,11 @@ Sets (each split into a dev file and a frozen test file, SPEC H1):
          The pilot documents are the real college documents plus 5 synthetic upcoming
          documents and one new version, marked as synthetic in their footer. Reports in
          private/eval/reports/ (never committed: they hold real document titles and answers).
+  anypdf random fictional PDFs of many kinds made by app.evals.anypdf (D81): `--folder
+         /evals/anypdf/11`. They are read by today's parser into a workspace that exists only
+         inside this run's transaction.
+  auto   questions made by code from the published documents' own rows and sentences (D81,
+         evals/own_questions.py): for documents nobody wrote questions for.
 --split dev|test|all picks the files (default all). The test files are frozen: the runner
 refuses one whose SHA-256 differs from evals/frozen.json.
 """
@@ -25,6 +30,7 @@ refuses one whose SHA-256 differs from evals/frozen.json.
 import argparse
 import asyncio
 import datetime as dt
+import functools
 import hashlib
 import json
 import os
@@ -59,10 +65,10 @@ from app.providers.factory import get_embedder, get_llm_chain, get_search_rewrit
 from app.providers.openai_compat import key_is_set
 from app.services import profiles
 from app.services.answer import AskContext, answer_events
-from app.services.context import build_context
 from app.services.permissions import Viewer
 from app.services.prompts import workspace_today
 from app.services.query_rewrite import SearchRewrite, rewrite_for_search
+from app.services.reading import read_documents
 from app.services.retrieve import retrieve
 
 EVALS_DIR = Path(os.environ.get("EVALS_DIR", "/evals"))
@@ -95,6 +101,22 @@ def set_config(name: str, view: str | None = None) -> dict:
             "preview": False,
             "folder": PRIVATE_EVAL_DIR,
             "reports": PRIVATE_EVAL_DIR / "reports",
+        }
+    elif name == "auto":  # D81: questions made from the published documents themselves
+        cfg = {
+            "workspace": "cse",
+            "role": "member",
+            "preview": False,
+            "folder": PRIVATE_EVAL_DIR,
+            "reports": PRIVATE_EVAL_DIR / "reports",
+        }
+    elif name == "anypdf":
+        cfg = {
+            "workspace": None,  # made for this run, see add_folder()
+            "role": "member",
+            "preview": False,
+            "folder": EVALS_DIR / "anypdf",
+            "reports": EVALS_DIR / "anypdf" / "reports",
         }
     else:
         raise SystemExit(f"unknown set {name!r}")
@@ -250,44 +272,41 @@ def cached_reranker(settings: Settings, ws: Workspace, cache_path: Path):
     return rerank
 
 
-async def rechunk(
-    session: AsyncSession, ws: Workspace, settings: Settings, titles: list[str], cache: Path
-) -> int:
-    """D80: read the published documents whose title holds one of `titles` again with today's
-    parser and chunker, inside this run's transaction (rolled back at the end, like
-    everything here): what a real Reprocess would give, without touching the documents. The
-    embeddings are kept in a file, and the chunks too while the parser and chunker files
-    are unchanged, so a second run takes seconds."""
-    from app.ingest import chunking, parsing
-    from app.ingest.ocr import make_ocr
-    from app.services.ingest import prepare
-    from app.services.storage import DiskStorage
+class ChunkStore:
+    """Chunks and embeddings kept in two JSON files, so a second run takes seconds. The
+    chunks are read again when the parser or chunker files change."""
 
-    storage, embedder = DiskStorage(settings.STORAGE_DIR), get_embedder(settings)
-    vectors: dict[str, list[float]] = _load_cache(cache)
-    code = b"".join(Path(m.__file__).read_bytes() for m in (parsing, chunking))  # noqa: ASYNC240
-    chunk_cache = cache.with_name("chunks-" + cache.name)
-    read: dict[str, list[dict]] = _load_cache(chunk_cache)
-    version = hashlib.sha256(code + repr(settings.CHUNK_TOKENS).encode()).hexdigest()[:16]
-    documents = await session.scalars(
-        select(Document).where(Document.workspace_id == ws.id, Document.status == "published")
-    )
-    done = 0
-    for doc in documents.all():
-        if not any(t.lower() in doc.title.lower() for t in titles):
-            continue
-        key = f"{version}:{doc.id}:{doc.title}"
-        if key not in read:
+    def __init__(self, settings: Settings, cache: Path) -> None:
+        from app.ingest import chunking, ocr, parsing
+
+        self._settings, self._cache = settings, cache
+        self._vectors: dict[str, list[float]] = _load_cache(cache)
+        modules = [m for m in (parsing, chunking, ocr) if m is not None]
+        code = b"".join(Path(m.__file__).read_bytes() for m in modules)
+        for extra in ("layout",):  # reading order and tables without lines (D81)
+            path = Path(parsing.__file__).with_name(f"{extra}.py")
+            code += path.read_bytes() if path.exists() else b""
+        self._chunk_cache = cache.with_name("chunks-" + cache.name)
+        self._read: dict[str, list[dict]] = _load_cache(self._chunk_cache)
+        self._version = hashlib.sha256(code + repr(settings.CHUNK_TOKENS).encode()).hexdigest()[:16]
+
+    async def add(self, session: AsyncSession, ws: Workspace, doc: Document, data) -> None:
+        """Replace the document's chunks with what today's code makes of `data()`."""
+        from app.ingest.ocr import make_ocr
+        from app.services.ingest import prepare
+
+        key = f"{self._version}:{doc.sha256 or doc.id}:{doc.title}"
+        if key not in self._read:
             made = prepare(
-                storage.read(doc.storage_key),
+                data(),
                 doc.mime_type,
                 title=doc.title,
                 doc_date=doc.doc_date,
                 roll_pattern=(ws.settings or {}).get("roll_number_pattern"),
-                settings=settings,
-                ocr=make_ocr(settings),
+                settings=self._settings,
+                ocr=make_ocr(self._settings),
             )
-            read[key] = [
+            self._read[key] = [
                 {
                     "content": c.content,
                     "embed_text": text,
@@ -298,30 +317,105 @@ async def rechunk(
                 }
                 for c, text in zip(made.chunks, made.embed_texts, strict=True)
             ]
-            await asyncio.to_thread(_save_cache, chunk_cache, read)
-        chunks = read[key]
-        new = [t for t in dict.fromkeys(c["embed_text"] for c in chunks) if t not in vectors]
+            await asyncio.to_thread(_save_cache, self._chunk_cache, self._read)
+        chunks = self._read[key]
+        embedder = get_embedder(self._settings)
+        texts = dict.fromkeys(c["embed_text"] for c in chunks)
+        new = [t for t in texts if t not in self._vectors]
         for start in range(0, len(new), 32):
             part = new[start : start + 32]
             for text, vector in zip(part, await embedder.embed(part), strict=True):
-                vectors[text] = [round(x, 6) for x in vector]
+                self._vectors[text] = [round(x, 6) for x in vector]
         await session.execute(delete(Chunk).where(Chunk.document_id == doc.id))
         session.add_all(
             Chunk(
                 workspace_id=ws.id,
                 document_id=doc.id,
                 chunk_index=i,
-                embedding=vectors[c["embed_text"]],
+                embedding=self._vectors[c["embed_text"]],
                 **c,
             )
             for i, c in enumerate(chunks)
         )
         await session.flush()
-        done += 1
-        print(f"     read again: {len(chunks)} chunks ({len(new)} new embeddings)", flush=True)
         if new:
-            await asyncio.to_thread(_save_cache, cache, vectors)
+            await asyncio.to_thread(_save_cache, self._cache, self._vectors)
+        print(f"     read: {len(chunks)} chunks ({len(new)} new embeddings)", flush=True)
+
+
+async def rechunk(
+    session: AsyncSession, ws: Workspace, settings: Settings, titles: list[str], cache: Path
+) -> int:
+    """D80: read the published documents whose title holds one of `titles` again with today's
+    parser and chunker, inside this run's transaction (rolled back at the end, like
+    everything here): what a real Reprocess would give, without touching the documents."""
+    from app.services.storage import DiskStorage
+
+    storage, store = DiskStorage(settings.STORAGE_DIR), ChunkStore(settings, cache)
+    documents = await session.scalars(
+        select(Document).where(Document.workspace_id == ws.id, Document.status == "published")
+    )
+    done = 0
+    for doc in documents.all():
+        if any(t.lower() in doc.title.lower() for t in titles):
+            await store.add(session, ws, doc, functools.partial(storage.read, doc.storage_key))
+            done += 1
     return done
+
+
+async def add_folder(session: AsyncSession, settings: Settings, folder: Path) -> Workspace:
+    """D81: a workspace that exists only in this run, with the PDFs of one random set."""
+    from app.services.files import PDF_MIME
+    from app.services.vocabulary import refresh_vocabulary
+
+    ws = Workspace(slug=f"anypdf-{uuid.uuid4().hex[:8]}", name="Test Office")
+    session.add(ws)
+    await session.flush()
+    store = ChunkStore(settings, folder / "embeddings.json")
+    manifest = json.loads(await asyncio.to_thread((folder / "manifest.json").read_text, "utf-8"))
+    for item in manifest:
+        path = folder / item["file"]
+        data = await asyncio.to_thread(path.read_bytes)
+        doc = Document(
+            workspace_id=ws.id,
+            version_group_id=uuid.uuid4(),
+            title=item["title"],
+            original_filename=item["file"],
+            storage_key=uuid.uuid4().hex,
+            mime_type=PDF_MIME,
+            size_bytes=len(data),
+            sha256=hashlib.sha256(data).hexdigest(),
+            status="published",
+            doc_date=dt.date.fromisoformat(item["date"]),
+        )
+        session.add(doc)
+        await session.flush()
+        await store.add(session, ws, doc, path.read_bytes)
+    await refresh_vocabulary(session, ws.id)
+    return ws
+
+
+async def own_rows(session: AsyncSession, ws: Workspace, settings: Settings, args) -> list:
+    """D81: questions code makes from the published documents (evals/own_questions.py)."""
+    from app.evals.own_questions import make_rows
+
+    documents = (
+        await session.scalars(
+            select(Document)
+            .where(Document.workspace_id == ws.id, Document.status == "published")
+            .where(Document.visibility == "everyone")
+            .order_by(Document.title, Document.id)
+        )
+    ).all()
+    titles = [t.lower() for t in args.titles.split(",")] if args.titles else [""]
+    chosen = []
+    for doc in documents:
+        if any(t in doc.title.lower() for t in titles):
+            chunks = await session.scalars(
+                select(Chunk).where(Chunk.document_id == doc.id).order_by(Chunk.chunk_index)
+            )
+            chosen.append((doc, chunks.all()))
+    return make_rows(chosen, per_document=args.per_doc, today=workspace_today(ws, settings))
 
 
 async def run_retrieval(
@@ -349,12 +443,18 @@ async def run_retrieval(
             reranker=reranker,
         )
         hits = [(h.document.title, h.chunk.page) for h in found.result.candidates[:MRR_DEPTH]]
-        context = build_context(
+        reading = await read_documents(
+            session,
+            Viewer(workspace_id=ws.id, role=role),
+            row.question,
             found.result.candidates,
+            asked=found.asked,
+            settings=settings,
             budget=settings.CONTEXT_TOKEN_BUDGET,
-            max_sources=settings.SEARCH_TOP_N,
-            max_per_document=found.per_document or settings.CONTEXT_MAX_CHUNKS_PER_DOC,
+            per_document=found.per_document or settings.CONTEXT_MAX_CHUNKS_PER_DOC,
+            preview_drafts=preview,
         )
+        context = reading.context
         record = score_retrieval(
             row,
             hits,
@@ -639,7 +739,15 @@ def write_report(
 async def main_async(args: argparse.Namespace) -> int:
     cfg = set_config(args.set, args.view)
     settings, overrides = build_settings(args)
+    folder = Path(args.folder) if args.folder else None
+    if cfg["workspace"] is None:
+        if folder is None:
+            raise SystemExit("--set anypdf needs --folder")
+        cfg["folder"], cfg["name"] = folder, f"anypdf-{folder.name}"
+        args.questions = args.questions or str(folder / "questions.jsonl")
     paths = [Path(args.questions)] if args.questions else question_files(cfg, args.split)
+    if args.set == "auto":
+        cfg["workspace"], paths = args.workspace or cfg["workspace"], []
     check_frozen(paths)
     rows = load_many(paths)
     if args.rows_from:
@@ -667,11 +775,16 @@ async def main_async(args: argparse.Namespace) -> int:
                 bind=conn, join_transaction_mode="create_savepoint", expire_on_commit=False
             )
             try:
-                ws = await _workspace(session, cfg["workspace"])
+                if cfg["workspace"] is None:
+                    ws = await add_folder(session, settings, cfg["folder"])
+                else:
+                    ws = await _workspace(session, cfg["workspace"])
                 if args.rechunk:
                     folder = Path(args.out) if args.out else cfg["reports"]
                     cache = folder / f"embeddings-{cfg['name']}.json"
                     await rechunk(session, ws, settings, args.rechunk.split(","), cache)
+                if args.set == "auto":
+                    rows = await own_rows(session, ws, settings, args)
                 rewriter = None
                 if settings.QUERY_REWRITE:
                     reports = Path(args.out) if args.out else cfg["reports"]
@@ -721,7 +834,11 @@ async def main_async(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--set", choices=("demo", "dev", "pilot"), required=True)
+    parser.add_argument("--set", choices=("demo", "dev", "pilot", "anypdf", "auto"), required=True)
+    parser.add_argument("--workspace", help="set auto: the workspace (default: the pilot)")
+    parser.add_argument("--titles", help="set auto: only documents whose title has one of these")
+    parser.add_argument("--per-doc", type=int, default=8, help="set auto: questions per document")
+    parser.add_argument("--folder", help="set anypdf: the folder with the random PDFs")
     parser.add_argument("--split", choices=("all", "dev", "test"), default="all")
     parser.add_argument("--view", choices=("member", "staff"), help="who asks (default: set's)")
     parser.add_argument("--rows-from", help="the same rows as this earlier report")

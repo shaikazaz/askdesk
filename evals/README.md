@@ -67,3 +67,28 @@ CI (`tests/test_offline_evals.py`) runs the demo set's canary and injection rows
 `/ask` with fakes only and a deliberately leaky fake LLM: no planted secret may appear.
 
 Reports: `evals/reports/` (demo, committed) and `private/eval/reports/` (pilot, private).
+
+## Any PDF: random documents and questions from the document itself (D81)
+
+`anypdf` makes fictional PDFs of nine kinds (annual reports, contract + amendment, two-column
+paper, handbook, manual with a chart, invoice, CV, scanned notice, lab report) with random
+facts, layouts and questions. A new seed is a new set, so the code can't be tuned to a fixed
+list: tune on some seeds, then measure on seeds nobody looked at.
+
+```
+docker compose exec -T api python -m app.evals.anypdf make --seed 31 --copies 2 --out /evals/anypdf/31
+docker run --rm -v "D:/askdesk/evals/anypdf:/work" -w /app askdesk-playwright node /work/render.mjs /work/31
+docker compose exec -T api python -m app.evals.anypdf scan --out /evals/anypdf/31
+docker compose exec -T api python -m app.evals.run --set anypdf --folder /evals/anypdf/31
+# with AI answers, one question of each kind (about 55,000 tokens of the daily 200,000)
+docker compose exec -T api python -m app.evals.run --set anypdf --folder /evals/anypdf/31 --mode answer --llm groq --sample 1
+```
+
+The PDFs go into a workspace that exists only inside the run's transaction. `auto` asks your
+own published documents: code makes the questions from their table rows and sentences (no AI,
+no quota). Each is marked `needs_review`: it shows that a fact is findable, not that the
+document was read correctly.
+
+```
+docker compose exec -T api python -m app.evals.run --set auto --workspace cse --per-doc 5
+```

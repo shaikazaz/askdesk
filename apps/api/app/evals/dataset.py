@@ -55,7 +55,9 @@ DEEP_CATEGORIES = (
     "multi_hop",
     "adversarial",
 )
-ALL_CATEGORIES = CATEGORIES + DEEP_CATEGORIES
+# Random PDFs of many kinds (D81, app/evals/anypdf.py)
+ANYPDF_CATEGORIES = ("fact", "calculation", "picture", "scan", "reasoning", "summary", "missing")
+ALL_CATEGORIES = CATEGORIES + DEEP_CATEGORIES + ANYPDF_CATEGORIES
 # Prompt 8A called factual rows "clean"; old files and reports still say so.
 CATEGORY_ALIASES = {"clean": "factual"}
 LANGS = ("en", "hinglish", "te")

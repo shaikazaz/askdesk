@@ -28,3 +28,6 @@ infra/certs/*.pem
 
 # Hallmark design-tool records (9D): local only
 .hallmark/
+
+# Random test PDFs (app/evals/anypdf.py): made again from a seed
+evals/anypdf/*/
