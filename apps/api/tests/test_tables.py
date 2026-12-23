@@ -97,3 +97,135 @@ def test_docx_tables_use_the_same_format():
         data, "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
     ).blocks
     assert [b.text for b in blocks] == ["Member: Faculty, Books: 10, Days: 90"]
+
+
+# --- D85: found while checking the reader against the original PDFs ---
+
+
+def _lines(*items) -> list[str]:
+    return "\n".join(b.text for b in parse_pdf(build_pdf([list(items)])).blocks).split("\n")
+
+
+HEAD = ["No.", "Event", "Date"]
+
+
+def test_a_row_without_a_line_above_or_below_it_stays_in_the_table():
+    """A page break often cuts the line above the first row; that row was read as loose text."""
+    rows = [HEAD, ["1.", "Seed Fair", "10.12.2026"], ["2.", "Kite Day", "14.12.2026"]]
+    whole = _lines(Grid(rows))
+    assert whole == [
+        "No.: 1., Event: Seed Fair, Date: 10.12.2026",
+        "No.: 2., Event: Kite Day, Date: 14.12.2026",
+    ]
+    assert _lines(Grid(rows, open_top=True)) == whole
+    assert _lines(Grid(rows, open_bottom=True)) == whole
+    assert _lines(Grid(rows, open_top=True, open_bottom=True)) == whole
+
+
+def test_text_near_a_table_does_not_become_a_row():
+    rows = [HEAD, ["1.", "Seed Fair", "10.12.2026"]]
+    lines = _lines(Para("Events of the month:"), Grid(rows), Para("Dates may change."))
+    assert lines == [
+        "Events of the month:",
+        "No.: 1., Event: Seed Fair, Date: 10.12.2026",
+        "Dates may change.",
+    ]
+
+
+def test_the_second_line_of_a_long_name_joins_its_row():
+    rows = [HEAD, ["7.", "Garden", "24.11.2026"], ["", "Festival", ""], ["8.", "Expo", "1.12.2026"]]
+    assert table_rows_to_text(rows) == [
+        "No.: 7., Event: Garden Festival, Date: 24.11.2026",
+        "No.: 8., Event: Expo, Date: 1.12.2026",
+    ]
+
+
+def test_a_row_of_its_own_is_never_joined():
+    # a total, a second date, a row with two cells, and a table without numbers
+    total = [["No.", "Item", "Days"], ["1.", "Odd", "96"], ["", "Total days", ""]]
+    assert table_rows_to_text(total)[-1] == "Item: Total days"
+    date = [HEAD, ["1.", "Exams", "4.1.2027"], ["", "", "19.1.2027"]]
+    assert table_rows_to_text(date)[-1] == "Date: 19.1.2027"
+    two = [HEAD, ["1.", "Exams", "4.1.2027"], ["", "Results", "8.2.2027"]]
+    assert table_rows_to_text(two)[-1] == "Event: Results, Date: 8.2.2027"
+    plain = [["Office", "Work"], ["Library", "Books"], ["", "Reading room"]]
+    assert table_rows_to_text(plain)[-1] == "Work: Reading room"
+
+
+def test_a_column_name_with_letter_gaps_is_one_word():
+    rows = [["S. No.", "D a te"], ["1.", "03.06.2026"]]
+    assert table_rows_to_text(rows) == ["S. No.: 1., Date: 03.06.2026"]
+    for name in ("From D to", "Name of it", "A B C", "I to V"):  # real words stay
+        assert table_rows_to_text([["No.", name], ["1.", "x"]]) == [f"No.: 1., {name}: x"]
+
+
+def test_the_middle_of_a_bold_sentence_is_not_a_heading():
+    parsed = parse_pdf(
+        build_pdf(
+            [
+                [
+                    Para("Notice", size=18, bold=True),
+                    Para("Classes stay closed on Friday because of heavy rain in the town."),
+                    Para(
+                        "Note: All service teams (Hostels, Kitchen, Garden,\n"
+                        "Transport, etc.) will work in line with the\ncampus rules.",
+                        bold=True,
+                    ),
+                    Para("Contact", bold=True),
+                    Para("Ask at the front desk between nine and five on every working day."),
+                ]
+            ]
+        )
+    )
+    assert {b.section for b in parsed.blocks} == {"Notice", "Contact"}
+    text = "\n".join(b.text for b in parsed.blocks)
+    assert "Transport, etc.) will work in line with the\ncampus rules." in text
+
+
+def test_a_long_heading_over_two_lines_is_still_a_heading():
+    parsed = parse_pdf(
+        build_pdf(
+            [
+                [
+                    Para(
+                        "Rules for the use of the central library and\nthe reading rooms", bold=True
+                    ),
+                    Para("Books are lent for fourteen days to every member of the campus."),
+                ]
+            ]
+        )
+    )
+    assert {b.section for b in parsed.blocks} == {
+        "Rules for the use of the central library and the reading rooms"
+    }
+
+
+def test_a_small_section_keeps_its_heading_when_it_joins_the_next_one():
+    page = [
+        Para("Refund", size=14, bold=True),
+        Para("Not possible."),
+        Para("Fees", size=14, bold=True),
+        Para("The fee for the short course is 500 rupees and is paid at the front desk office."),
+    ]
+    chunks = chunk_blocks(parse_pdf(build_pdf([page])).blocks, max_tokens=200, overlap_tokens=20)
+    assert [c.section for c in chunks] == ["Fees"]
+    assert chunks[0].content.startswith("Refund\nNot possible.\n")
+
+
+def test_a_bold_note_at_the_end_of_a_page_is_not_under_the_next_heading():
+    pages = [
+        [
+            Para("Odd semester", size=16, bold=True),
+            Para("Classes are held on ninety working days between August and December."),
+            Para("Note: Holidays can change", bold=True),
+        ],
+        [
+            Para("Even semester", size=16, bold=True),
+            Para("Classes are held on eighty working days between January and May."),
+        ],
+    ]
+    chunks = chunk_blocks(parse_pdf(build_pdf(pages)).blocks, max_tokens=200, overlap_tokens=20)
+    first = [c for c in chunks if c.page == 1]
+    assert "Note: Holidays can change" in "\n".join(c.content for c in first)
+    assert {c.section for c in first} == {"Odd semester"}
+    assert "Even semester" not in "\n".join(c.content for c in first)

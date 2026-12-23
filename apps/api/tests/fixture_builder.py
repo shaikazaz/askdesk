@@ -42,6 +42,8 @@ class Grid:
     col_width: float = 150
     row_height: float = 20
     size: float = 10
+    open_top: bool = False  # no line above the first row (cut by a page break)
+    open_bottom: bool = False
 
 
 def _pdf_escape(text: str) -> bytes:
@@ -56,7 +58,16 @@ def _grid_ops(grid: "Grid", y: float) -> tuple[list[bytes], float]:
         bottom = y - (r + 1) * grid.row_height
         for c, cell in enumerate(row):
             x = 72 + c * grid.col_width
-            out.append(b"%g %g %g %g re S" % (x, bottom, grid.col_width, grid.row_height))
+            top, right = bottom + grid.row_height, x + grid.col_width
+            no_top = grid.open_top and r == 0
+            no_bottom = grid.open_bottom and r == len(grid.rows) - 1
+            if no_top or no_bottom:  # only the column lines and the other end
+                sides = [(x, bottom, x, top), (right, bottom, right, top)]
+                sides += [] if no_top else [(x, top, right, top)]
+                sides += [] if no_bottom else [(x, bottom, right, bottom)]
+                out += [b"%g %g m %g %g l S" % side for side in sides]
+            else:
+                out.append(b"%g %g %g %g re S" % (x, bottom, grid.col_width, grid.row_height))
             if cell:
                 out.append(
                     b"BT /F1 %g Tf %g %g Td (%s) Tj ET"
@@ -74,7 +85,8 @@ def _page_stream(paras: list) -> bytes:
             out.extend(ops)
             continue
         width = int(85 * 11 / para.size)  # Helvetica: about 85 characters per line at 11 pt
-        for line in textwrap.wrap(para.text, width) or [""]:
+        lines = para.text.split("\n") if "\n" in para.text else textwrap.wrap(para.text, width)
+        for line in lines or [""]:
             if y < 50:
                 raise ValueError("too much text for one page")
             font = "F2" if para.bold else "F1"

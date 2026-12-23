@@ -18,7 +18,7 @@ Errors raise ParseError with a message staff can read; the caller marks the docu
 import io
 import re
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
 
@@ -164,6 +164,43 @@ def _is_title_row(raw: list[str | None], cells: list[str]) -> bool:
     )
 
 
+_ROW_NUMBER = re.compile(r"\d{1,3}\s*[.)]?")
+_LETTER_GAPS = re.compile(r"[A-Z](?: [a-z]{1,2}){2,}")
+
+
+def _without_letter_gaps(name: str) -> str:
+    """A column name set with wide letter spacing: "D a te" is "Date"."""
+    gaps = _LETTER_GAPS.fullmatch(name) and re.search(r" [a-z](?: |$)", name)
+    return name.replace(" ", "") if gaps else name
+
+
+def _join_wrapped_cells(rows: list[list[str]], is_title: list[bool]) -> set[int]:
+    """In a numbered table, a row without a number and with one filled cell further right is
+    the second line of the cell above it: "7. | Guru Nanak | 24.11.2026" and "Jayanthi".
+    The text joins that cell; returns the rows that are used up."""
+    joined: set[int] = set()
+    above = None
+    for at, row in enumerate(rows):
+        if row and _ROW_NUMBER.fullmatch(row[0]):
+            above = at
+            continue
+        filled = [i for i, c in enumerate(row) if c]
+        rest = len(filled) == 1 and filled[0] > 0 and not is_title[at]
+        if above is None or not rest or not re.match(r"[A-Za-z(&/]", row[filled[0]]):
+            above = None
+            continue
+        i = filled[0]
+        if i >= len(rows[above]) or not rows[above][i] or _SUM_ROW.match(row[i]):
+            above = None
+            continue
+        rows[above][i] += " " + row[i]
+        joined.add(at)
+    return joined
+
+
+_SUM_ROW = re.compile(r"(?:grand\s+|sub)?-?totals?\b|note\b|sum\b", re.I)
+
+
 def table_lines(rows: list[list[str | None]]) -> list[TableLine]:
     """One line per row: "Header1: value, Header2: value".
 
@@ -196,10 +233,11 @@ def table_lines(rows: list[list[str | None]]) -> list[TableLine]:
     def distinct(row: list[str]) -> list[str]:
         return list(dict.fromkeys(c for c in row if c))
 
+    joined = _join_wrapped_cells(filled, is_title)
     header_at = next((i for i, r in enumerate(filled) if len(distinct(r)) >= 2), None)
     if header_at is None:  # one column, or only title rows: plain lines
         return [TableLine(" ".join(distinct(r)), False, None) for r in filled]
-    header = filled[header_at]
+    header = [_without_letter_gaps(c) for c in filled[header_at]]
     names = ", ".join(distinct(header))
     lines = [TableLine(" ".join(distinct(r)), False, None) for r in filled[:header_at]]
     above = [" ".join(distinct(r)) for r, t in zip(filled, is_title, strict=True) if t]
@@ -207,7 +245,7 @@ def table_lines(rows: list[list[str | None]]) -> list[TableLine]:
     title = above[-1] if above else None
     body = filled[header_at + 1 :]
     for at, row in enumerate(body, start=header_at + 1):
-        if row == header:
+        if row == filled[header_at] or at in joined:
             continue
         if is_title[at] and at + 1 < len(filled):  # the last row is never a title
             title = " ".join(distinct(row))
@@ -301,10 +339,43 @@ def _with_whole_numbers(row: list[str | None]) -> list[str | None]:
     return row
 
 
+def _with_open_ends(page, table):
+    """A table cut by a page break often has no line above its first row (or below its last
+    one): the column lines go on, but that row was outside the table and its cells got mixed
+    up. When the column lines go further than the table, the table ends where they end."""
+    x0, top, x1, bottom = table.bbox
+    borders = {round(x) for r in table.rows for c in r.cells if c for x in (c[0], c[2])}
+    upright = [e for e in page.edges if e["orientation"] == "v"]
+    highest, lowest = [], []
+    for x in borders:
+        near = [e for e in upright if abs(e["x0"] - x) <= 2]
+        highest += [min((e["top"] for e in near if e["bottom"] >= top - 2), default=top)]
+        lowest += [max((e["bottom"] for e in near if e["top"] <= bottom + 2), default=bottom)]
+
+    def end(ends: list[float], drawn: float) -> float:
+        far = sorted(e for e in ends if abs(e - drawn) > _OPEN_ROW)
+        same = far and far[-1] - far[0] <= _EDGE_SHIFT
+        return far[0] if same and len(far) >= 3 and len(far) >= 0.8 * len(ends) else drawn
+
+    first, last = end(highest, top), end(lowest, bottom)
+    if (first, last) == (top, bottom):
+        return table
+    box = (max(x0 - 1, 0), max(first - 1, 0), min(x1 + 1, page.width), min(last + 1, page.height))
+    lines = [y for y, drawn in ((first, top), (last, bottom)) if y != drawn]
+    whole = page.crop(box, strict=False).find_tables({"explicit_horizontal_lines": lines})
+    if len(whole) == 1 and len(whole[0].rows) > len(table.rows):
+        return whole[0]
+    return table
+
+
+_OPEN_ROW = 8  # points: shorter than any row with text
+
+
 def _ruled_tables(page) -> list[tuple[tuple, _Table]]:
     """Tables with drawn lines (2+ rows and 2+ columns): (box, table)."""
     found = []
     for table in page.find_tables():
+        table = _with_open_ends(page, table)
         rows = [_with_whole_numbers(r) for r in table.extract()]
         if len(rows) < 2 or max((len(r) for r in rows), default=0) < 2:
             continue  # a box drawn around a paragraph is not a table
@@ -582,6 +653,26 @@ def _is_heading(line: _Line, body_size: float, is_ocr: bool) -> bool:
     return bigger or short_bold
 
 
+def _goes_on_as_sentence(items: Sequence, at: int) -> bool:
+    """D85: a line in the middle of a bold sentence is not a heading: "Transport, etc.) will
+    operate in accordance with the" / "university requirements." The lines after it start
+    with a small letter, look the same, and end like a sentence. (A long heading also goes on
+    with a small letter, but has no full stop at its end.)"""
+    line = items[at]
+    for after in items[at + 1 :]:
+        if (
+            not isinstance(after, _Line)
+            or not after.text[:1].islower()
+            or (after.size, after.bold) != (line.size, line.bold)
+            or not 0 < after.top - line.top <= 1.7 * max(line.size, 1.0)
+        ):
+            return False
+        if after.text.endswith((".", ";")):
+            return True
+        line = after
+    return False
+
+
 def _same_heading(before: tuple[_Line, int], item: _Line, page: int) -> bool:
     """D81: the second line of a heading that is too long for one line."""
     line, at = before
@@ -718,12 +809,13 @@ def parse_pdf(data: bytes, *, ocr: OcrEngine | None = None) -> ParsedDocument:
     # D81: a heading with nothing under it yet. If the next line is a heading too, it would
     # vanish ("Norvale Limited" above "Annual Report 2024-25"): then it is kept as text.
     waiting: tuple[_Line, int] | None = None
+    outer: str | None = None  # the section before that heading
     # D83: (page, table, column names) of the last table: the next page may go on with it
     last: tuple[int, _Table, list[str | None]] | None = None
 
     for number, page in enumerate(pages, start=1):
         buffer: list[str] = []
-        for item in page.items:
+        for at, item in enumerate(page.items):
             if isinstance(item, _Line) and item.from_picture:
                 _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
                 blocks.append(Block(f"Text in a picture:\n{item.text}", number, section, True))
@@ -752,16 +844,19 @@ def parse_pdf(data: bytes, *, ocr: OcrEngine | None = None) -> ParsedDocument:
                 _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
             elif (number - 1, item.top, item.text) in repeated:  # header, footer or letterhead
                 continue
-            elif _is_heading(item, body_size, page.is_ocr):
+            elif _is_heading(item, body_size, page.is_ocr) and (
+                page.is_ocr or not _goes_on_as_sentence(page.items, at)
+            ):
                 _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
                 heading = item
                 if waiting is not None and _same_heading(waiting, item, number):
                     heading = replace(item, text=f"{waiting[0].text} {item.text}")
                     waiting = None
                 before, waiting = waiting, None
-                section = heading.text[:300]
-                if before is not None:
-                    blocks.append(Block(before[0].text, before[1], section))
+                if before is not None:  # D85: the last line of a page is not under the next one
+                    under = heading.text[:300] if before[1] == number else outer
+                    blocks.append(Block(before[0].text, before[1], under))
+                outer, section = section, heading.text[:300]
                 waiting = None if page.is_ocr else (heading, number)
                 open_table = None
             else:

@@ -465,8 +465,7 @@ def test_rows_know_their_title_row():
         (True, odd),
         (True, odd),
         (False, None),
-        (True, even),
-        (True, even),  # the rest of a long cell is a row, not a title
+        (True, even),  # D85: with the rest of its long cell, which is not a title either
         (True, even),
     ]
 
@@ -490,7 +489,8 @@ def test_a_title_merged_from_the_second_column_is_a_title():
         ["2.", None, "Last Day of Teaching", "20.05.2027", "Thursday", None],
     ]
     lines = table_lines(rows)
-    assert [line.title for line in lines if line.is_row] == [title] * 3
+    assert [line.title for line in lines if line.is_row] == [title] * 2
+    assert "Details: Commencement of Classes (all programmes)" in lines[1].text  # D85
     assert [line.text for line in lines if not line.is_row] == [title]
 
 

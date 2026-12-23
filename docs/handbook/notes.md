@@ -1342,3 +1342,13 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Tests:** test_library.py, test_role_matrix.py (every new endpoint, every role), test_attacks.py (other people's chats and documents), library.test.tsx, Documents.test.tsx, e2e/library.spec.ts (phone and PC).
 **Interview Q1:** *Why can an old answer be hidden from the person who got it?* It quotes a document that is now withdrawn or for staff only. If old chats kept the text, they would be a way around the permission filter.
 **Interview Q2:** *Why is the category guessed by simple words and not by AI?* It is only a filter in a list. Words are free, instant and testable, and staff can correct one with a click.
+
+## Reader checked against the originals (D85, 2026-12-24)
+**Feature/why:** the owner asked for a reprocess only after the new text was compared with the original PDFs.
+**How the check works:** every document was read outside the live index. A second PDF library (pdfium) gave the original's own words. Compared: every word, every date (lost or invented), every row number in a table (is one missing?), and the weekday beside each date. Pages with a difference were looked at by eye.
+**What it found:** an event row on top of a page without a line above it was outside the table; "Guru Nanak / Jayanthi" were two rows; "D a te"; the middle line of a bold note was taken as a heading and dropped; small sections lost their heading.
+**How it is fixed:** `ingest/parsing.py`: `_with_open_ends`, `_join_wrapped_cells`, `_without_letter_gaps`, `_goes_on_as_sentence`; `ingest/chunking.py`: `_with_its_heading`.
+**Limits:** scanned pages have no text of their own, so only a person can compare them. Words that the PDF itself splits ("Sport s") stay split.
+**Tests:** test_tables.py (open tables, wrapped names, totals are never joined, bold sentences, headings), test_chunking.py.
+**Interview Q1:** *All words were found, so why was a row still wrong?* A word check does not see structure. The row's words were there, but not with their column names. Counting the row numbers (85, 87) showed the hole.
+**Interview Q2:** *How do you change a live search index safely?* Back up and test the restore, build the new text beside the old one, compare it with the source, then swap in one database transaction.

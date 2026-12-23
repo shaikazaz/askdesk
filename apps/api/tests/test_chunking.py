@@ -154,7 +154,9 @@ def test_small_chunk_joins_the_next_one_which_keeps_its_section():
     merged = merge_small_chunks(
         [draft("Demo Nagar", section="DEMO COLLEGE"), draft(LONG, section="CIRCULAR")]
     )
-    assert [(c.content, c.section) for c in merged] == [(f"Demo Nagar\n{LONG}", "CIRCULAR")]
+    assert [(c.content, c.section) for c in merged] == [
+        (f"DEMO COLLEGE\nDemo Nagar\n{LONG}", "CIRCULAR")
+    ]
 
 
 def test_small_last_chunk_joins_the_previous_one():
@@ -163,7 +165,7 @@ def test_small_last_chunk_joins_the_previous_one():
     merged = merge_small_chunks(
         [draft(LONG, section="Rules"), draft("Registrar", section="Signed")]
     )
-    assert [(c.content, c.section) for c in merged] == [(f"{LONG}\nRegistrar", "Rules")]
+    assert [(c.content, c.section) for c in merged] == [(f"{LONG}\nSigned\nRegistrar", "Rules")]
 
 
 def test_small_chunks_never_cross_pages():

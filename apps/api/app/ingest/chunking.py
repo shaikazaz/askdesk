@@ -239,8 +239,17 @@ def count_real_words(text: str) -> int:
     return count
 
 
+def _with_its_heading(small: ChunkDraft, section: str | None) -> str:
+    """D85: a small piece that joins another section brings its own heading along: "Refund" /
+    "Not possible." must not read as a line of the next section."""
+    heading = small.section
+    if not heading or heading == section or heading in small.content:
+        return small.content
+    return f"{heading}\n{small.content}"
+
+
 def _merged(first: ChunkDraft, second: ChunkDraft, section: str | None) -> ChunkDraft:
-    content = f"{first.content}\n{second.content}"
+    content = f"{_with_its_heading(first, section)}\n{_with_its_heading(second, section)}"
     return ChunkDraft(
         content=content,
         page=first.page,
