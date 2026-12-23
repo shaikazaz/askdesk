@@ -46,8 +46,10 @@ test('a student signs up, confirms the email, logs in, asks and opens a citation
   await expect(viewer.locator('blockquote')).toBeVisible()
   // Version-aware: the revised rules (45 minutes) are cited, never the replaced v1 (30).
   await expect(viewer).toContainText('Examination Rules 2026 (Revised)')
-  await expect(viewer).toContainText('45 minutes')
-  await expect(viewer).not.toContainText('30 minutes')
+  // The AI reads whole documents (D81), so source 1 is the start of the page: open all of it.
+  await viewer.getByRole('button', { name: 'Open page 1' }).click()
+  await expect(viewer).toContainText('examination hall 45 minutes before')
+  await expect(viewer).not.toContainText('examination hall 30 minutes before')
   await page.screenshot({ path: info.outputPath('source-viewer.png') })
   await viewer.getByRole('button', { name: 'Close' }).click()
   await expect(viewer).toBeHidden()
