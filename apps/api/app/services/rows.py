@@ -1,0 +1,122 @@
+"""Table rows as records: the cells, the title and the page of every row (DECISIONS D83, D86).
+
+The reader stores a row as one line, "Details: Last Day of Teaching, Date: 30.11.2026, Day:
+Monday" (ingest/parsing.py). Here it becomes a record again, with the title it stands under
+("Odd Semester - AY 2026-27"), so code can look facts up instead of guessing from text."""
+
+import datetime as dt
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+
+from app.services.datecheck import find_dates
+from app.services.search import SearchHit
+
+_CELL = re.compile(r",\s+(?=[^,:]{1,70}:\s)")
+SERIAL = re.compile(r"^\d{1,4}\s*[.)]?$")
+WORD = re.compile(r"[a-z0-9]+")
+WEEKDAY = r"(?:mon|tues|wednes|thurs|fri|satur|sun)day"
+_TWO_DATES = re.compile(r"(\d{1,2}[./-]\d{1,2}[./-]\d{4})\s+(?=\d{1,2}[./-]\d{1,2}[./-]\d{4})")
+_TWO_DAYS = re.compile(rf"\b({WEEKDAY})\s+(?={WEEKDAY}\b)", re.I)
+ODD_EVEN = re.compile(r"\b(odd|even)\b", re.I)
+_MAX_TITLE = 100
+
+
+def plain(text: str) -> str:
+    return " ".join(WORD.findall(text.lower().replace("&", " and ")))
+
+
+def semester_of(text: str) -> str | None:
+    named = {m.lower() for m in ODD_EVEN.findall(text or "")}
+    return named.pop() if len(named) == 1 else None
+
+
+def cells_of(line: str) -> dict[str, str]:
+    """{"Name of the Event": "NSS Day", "Day": "Thursday"} of a table row as it is stored
+    (ingest/parsing.py); {} for a line that is no row."""
+    cells = {}
+    for part in _CELL.split(line.strip()):
+        name, sep, value = part.partition(": ")
+        if not sep or not name.strip() or not value.strip():
+            return {}
+        cells[name.strip()] = value.strip()
+    return cells if len(cells) > 1 else {}
+
+
+def spans(value: str) -> str:
+    return _TWO_DAYS.sub(r"\1 to ", _TWO_DATES.sub(r"\1 to ", value))
+
+
+@dataclass(frozen=True)
+class Row:
+    hit: SearchHit
+    text: str
+    cells: dict[str, str] = field(hash=False)
+    under: str = ""  # the title of its table
+
+    @property
+    def day(self) -> dt.date:
+        found = find_dates(self.text)
+        return found[0].day if found else dt.date.max
+
+    def line(self, without: str = "") -> str:
+        """The row as an answer line: "National Youth Day: 12.01.2027, Tuesday"."""
+        values = [
+            spans(v)
+            for v in self.cells.values()
+            if not SERIAL.match(v) and plain(v) != plain(without)
+        ]
+        return f"{values[0]}: {', '.join(values[1:])}" if len(values) > 1 else "".join(values)
+
+    @property
+    def about(self) -> str:
+        """Its text with the titles it stands under."""
+        return f"{self.hit.document.title} {self.hit.chunk.section or ''} {self.under} {self.text}"
+
+    @property
+    def name(self) -> str:
+        """What the row is about: its first cell in words."""
+        return next(
+            (v for v in self.cells.values() if not SERIAL.match(v) and not find_dates(v)), ""
+        )
+
+    @property
+    def semester(self) -> str | None:
+        return (
+            semester_of(self.under)
+            or semester_of(self.hit.chunk.section or "")
+            or semester_of(self.hit.document.title or "")
+        )
+
+    @property
+    def table(self) -> tuple:
+        """Rows of one table have the same one, also over a page break."""
+        first = next(iter(self.cells), "")
+        return self.hit.document.id, self.under or self.hit.chunk.section, first
+
+
+def rows_of(hits: Sequence[SearchHit]) -> list[Row]:
+    """Every row of one document once (neighbouring pieces share a row), each with the title
+    line above it. A sentence with a date is a row without cells: other code compares dates."""
+    rows: list[Row] = []
+    seen: set[tuple[str, str]] = set()
+    for hit in hits:
+        under, columns = "", None
+        for line in hit.chunk.content.splitlines():
+            cells = cells_of(line)
+            if not cells:
+                if find_dates(line):
+                    if (line, "") not in seen:
+                        seen.add((line, ""))
+                        rows.append(Row(hit, line, {}, under))
+                elif len(line) <= _MAX_TITLE and not re.match(r"\s*note\b", line, re.I):
+                    under, columns = line.strip(), None
+                continue
+            first = next(iter(cells))
+            if columns is not None and first != columns:
+                under = ""  # another table with no title of its own
+            columns = first
+            if (line, under) not in seen:
+                seen.add((line, under))
+                rows.append(Row(hit, line, cells, under))
+    return rows

@@ -19,6 +19,7 @@ from app.core.config import Settings
 from app.core.logging import get_logger
 from app.providers.base import (
     ChatMessage,
+    LLMBusy,
     LLMCut,
     LLMError,
     LLMNoRetry,
@@ -184,6 +185,13 @@ def _name(exc: Exception) -> str:
     return type(exc).__name__
 
 
+def _seconds(retry_after: str | None) -> float | None:
+    try:
+        return max(0.0, float(retry_after)) if retry_after else None
+    except ValueError:  # a date: rare, and no free provider sends one
+        return None
+
+
 def _raise_for_status(provider: str, response: httpx.Response) -> None:
     if response.status_code < 400:
         return
@@ -192,7 +200,10 @@ def _raise_for_status(provider: str, response: httpx.Response) -> None:
         # waiting for. Its message says which ("tokens per day (TPD)", "requests per day").
         if "per day" in response.text.lower():
             raise LLMNoRetry(f"{provider}: daily limit reached (HTTP 429)", kind="daily_limit")
-        raise LLMError(f"{provider}: rate limited (HTTP 429)")
+        raise LLMBusy(
+            f"{provider}: rate limited (HTTP 429)",
+            wait=_seconds(response.headers.get("retry-after")),
+        )
     if response.status_code >= 500 or response.status_code == 408:
         raise LLMError(f"{provider}: server error (HTTP {response.status_code})")
     # 4xx: wrong model name, bad key, ... The provider's message never holds our key.

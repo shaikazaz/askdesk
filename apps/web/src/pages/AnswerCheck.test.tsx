@@ -19,6 +19,11 @@ const RESULT = {
   named_documents: ['Circular 34'],
   academic_years: [2026],
   evidence: {
+    plan: {
+      complete: false,
+      missing: ['CLA-3, even semester'],
+      facts: [{ group: 'Even semester', text: 'CLA-1: 16.03.2027', from: ['p. 2: Details: CLA-1'] }],
+    },
     needs: ['odd semester', 'even semester'],
     rows: null,
     differences: [{ label: 'results', dates: [{ title: 'Calendar', date: '10.01.2027' }, { title: 'Circular 34', date: '12.01.2027' }] }],
@@ -46,6 +51,8 @@ const RESULT = {
   model: 'gpt-oss',
   prompt_version: 'answer-v7',
   latency_ms: 1200,
+  status: 'NOT_VERIFIED',
+  trace_id: 'abc123',
 }
 
 async function askIt(question = 'How long are the exams?') {
@@ -65,6 +72,10 @@ describe('check an answer', () => {
     const evidence = screen.getByRole('region', { name: 'What the code found itself' })
     expect(within(evidence).getByText('even semester')).toBeInTheDocument()
     expect(within(evidence).getByText('12.01.2027: Circular 34')).toBeInTheDocument()
+    expect(within(evidence).getByText(/CLA-1: 16\.03\.2027 \(p\. 2/)).toBeInTheDocument()
+    expect(within(evidence).getByText('CLA-3, even semester')).toBeInTheDocument()
+    expect(screen.getByText(/^Found, but not verified, gpt-oss/)).toBeInTheDocument()
+    expect(screen.getByText(/abc123/)).toBeInTheDocument()
     expect(screen.getByText('Not in the named source')).toBeInTheDocument()
     expect(screen.getByText('Numbers without a source: 99')).toBeInTheDocument()
     const sent = calls.find((c) => c.url.endsWith('/debug/ask'))!

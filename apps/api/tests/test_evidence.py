@@ -367,7 +367,9 @@ def sign_in(db_client, db_session, settings, workspace):
 
 
 @pytest.fixture
-async def member(db_session, workspace, sign_in):
+async def member(settings, db_session, workspace, sign_in, monkeypatch):
+    """The way with an AI; without one: tests/test_plan.py (D86)."""
+    monkeypatch.setattr(settings, "ANSWER_BY_CODE", False)
     await make_doc_with_chunks(db_session, workspace, EVENTS, title="Calendar AY 2026-27")
     await sign_in()
 

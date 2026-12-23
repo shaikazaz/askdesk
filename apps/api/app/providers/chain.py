@@ -9,7 +9,10 @@ provider has failed. Two independent checks:
      never turned into a fallback) if a public-demo-only client is about to be used.
 
 Order of work for one request: provider 1 (1 + LLM_RETRIES tries, with backoff) ->
-provider 2 -> ... -> AllProvidersFailed. A stream that fails after it has sent text is
+provider 2 -> ... -> AllProvidersFailed. When the free limit per minute is used up, the next
+cloud model is tried at once; when only the slow local model is left, the chain waits as long
+as the provider asks (LLM_BUSY_MAX_WAIT_SECONDS): that is faster than the local model, and its
+answers are much better (D86). A stream that fails after it has sent text is
 not retried (the reader has already seen part of an answer): StreamBroken.
 """
 
@@ -21,7 +24,15 @@ from urllib.parse import urlsplit
 
 from app.core.config import Settings
 from app.core.logging import get_logger
-from app.providers.base import ChatMessage, LLMClient, LLMCut, LLMError, LLMNoRetry, LLMResult
+from app.providers.base import (
+    ChatMessage,
+    LLMBusy,
+    LLMClient,
+    LLMCut,
+    LLMError,
+    LLMNoRetry,
+    LLMResult,
+)
 
 log = get_logger("app.providers.chain")
 
@@ -83,7 +94,9 @@ class LLMChain:
         backoff_seconds: float = 1.0,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         budget: Any = None,
+        busy_max_wait: float = 0,
     ) -> None:
+        self.busy_max_wait = busy_max_wait
         self.clients = list(clients)
         self.retries = max(0, retries)
         self.backoff_seconds = backoff_seconds
@@ -100,6 +113,7 @@ class LLMChain:
             retries=settings.LLM_RETRIES,
             backoff_seconds=settings.LLM_RETRY_BACKOFF_SECONDS,
             budget=budget,
+            busy_max_wait=settings.LLM_BUSY_MAX_WAIT_SECONDS,
         )
 
     async def _usable(self, client: LLMClient) -> bool:
@@ -120,9 +134,20 @@ class LLMChain:
             return demo_only + [c for c in self.clients if not is_public_demo_only(c)]
         return [c for c in self.clients if not is_public_demo_only(c)]
 
-    async def _wait(self, attempt: int) -> None:
-        if self.backoff_seconds > 0:
-            await self._sleep(self.backoff_seconds * (2**attempt))
+    async def _wait(self, attempt: int, busy: float = 0) -> None:
+        seconds = max(self.backoff_seconds * (2**attempt), busy)
+        if seconds > 0:
+            await self._sleep(seconds)
+
+    def _wait_for(self, client: LLMClient, exc: LLMError, scope: DataScope) -> float | None:
+        """Seconds to wait before the same provider is asked again; None: go on to the next."""
+        if not isinstance(exc, LLMBusy) or not exc.wait or not self.busy_max_wait:
+            return 0
+        clients = self.clients_for(scope)
+        others = clients[clients.index(client) + 1 :]
+        if exc.wait > self.busy_max_wait or any(c.provider != "ollama" for c in others):
+            return None
+        return exc.wait + 0.5
 
     def _attempts(self, scope: DataScope):
         for client in self.clients_for(scope):
@@ -133,12 +158,13 @@ class LLMChain:
         self, messages: Sequence[ChatMessage], *, scope: DataScope, **options
     ) -> LLMResult:
         errors: list[str] = []
+        busy: float = 0
         skip: set[int] = set()  # clients that said "don't try me again" (9C2 AN4)
         for client, attempt in self._attempts(scope):
             if id(client) in skip:
                 continue
             if attempt:
-                await self._wait(attempt - 1)
+                await self._wait(attempt - 1, busy)
             _guard(client, scope)
             if not await self._usable(client):  # 9E E3: its budget is used, or it is off today
                 skip.add(id(client))
@@ -151,6 +177,10 @@ class LLMChain:
                 if isinstance(exc, LLMNoRetry):
                     skip.add(id(client))
                     await self._no_retry(client, exc)
+                wait = self._wait_for(client, exc, scope)
+                busy = wait or 0
+                if wait is None:
+                    skip.add(id(client))
         raise AllProvidersFailed("; ".join(errors) or "no provider is allowed for this workspace")
 
     async def stream(
@@ -168,12 +198,13 @@ class LLMChain:
         NOT_FOUND gate is still holding the start of the reply). A failure then is not a
         broken answer: the next provider is tried, as if no text had arrived."""
         errors: list[str] = []
+        busy: float = 0
         skip: set[int] = set()
         for client, attempt in self._attempts(scope):
             if id(client) in skip:
                 continue
             if attempt:
-                await self._wait(attempt - 1)
+                await self._wait(attempt - 1, busy)
             _guard(client, scope)
             if not await self._usable(client):  # 9E E3
                 skip.add(id(client))
@@ -200,6 +231,10 @@ class LLMChain:
                 if isinstance(exc, LLMNoRetry):
                     skip.add(id(client))
                     await self._no_retry(client, exc)
+                wait = self._wait_for(client, exc, scope)
+                busy = wait or 0
+                if wait is None:
+                    skip.add(id(client))
                 continue
             if not sent_text:  # an empty reply still counts as an answer from this provider
                 yield StreamStarted(client.provider, client.model)

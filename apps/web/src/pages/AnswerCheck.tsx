@@ -50,12 +50,13 @@ type Evidence = {
   needs?: string[]
   rows?: { named: string; document: string; complete: boolean; rows: string[] } | null
   differences?: { label: string; dates: { title: string; date: string }[] }[]
+  plan?: { complete: boolean; missing: string[]; facts: { group: string; text: string; from: string[] }[] } | null
 }
 
 function EvidenceFound({ evidence: e }: { evidence: Evidence }) {
   const needs = e.needs ?? []
   const differences = e.differences ?? []
-  if (!needs.length && !e.rows && !differences.length) return null
+  if (!needs.length && !e.rows && !differences.length && !e.plan) return null
   return (
     <Section title="What the code found itself">
       {needs.length > 0 && (
@@ -73,6 +74,20 @@ function EvidenceFound({ evidence: e }: { evidence: Evidence }) {
           <List items={e.rows.rows} />
         </>
       )}
+      {e.plan && (
+        <>
+          <p className="text-sm font-medium text-ink-700">
+            Facts looked up in the tables ({e.plan.complete ? 'all found' : 'some are missing'})
+          </p>
+          <List items={e.plan.facts.map((f) => `${f.group ? `${f.group}: ` : ''}${f.text} (${f.from.join('; ')})`)} />
+          {e.plan.missing.length > 0 && (
+            <>
+              <p className="text-sm font-medium text-ink-700">Not found in the tables</p>
+              <List items={e.plan.missing} />
+            </>
+          )}
+        </>
+      )}
       {differences.map((d) => (
         <div key={d.label}>
           <p className="text-sm font-medium text-ink-700">Documents give different dates for {d.label}</p>
@@ -84,6 +99,15 @@ function EvidenceFound({ evidence: e }: { evidence: Evidence }) {
 }
 
 const score = (value: number | null | undefined) => (value == null ? '–' : value.toFixed(3))
+
+const STATUS_TEXT: Record<string, string> = {
+  COMPLETE: 'Complete',
+  PARTIAL: 'Partly answered',
+  CONFLICT: 'Documents disagree',
+  NOT_AVAILABLE: 'Not in the documents',
+  NOT_VERIFIED: 'Found, but not verified',
+  ERROR: 'Failed',
+}
 
 function Steps({ result: r }: { result: Result }) {
   const hits = r.hits ?? []
@@ -98,10 +122,11 @@ function Steps({ result: r }: { result: Result }) {
         )}
         <p className="rounded-lg border border-ink-200 bg-white p-3 whitespace-pre-wrap break-words text-ink-900">{r.answer}</p>
         <p className="text-sm text-ink-600">
-          {[r.model, r.prompt_version, r.latency_ms == null ? null : `${(r.latency_ms / 1000).toFixed(1)} s`]
+          {[r.status && STATUS_TEXT[r.status], r.model === 'table-rows' ? 'taken from the table rows, no AI' : r.model, r.prompt_version, r.latency_ms == null ? null : `${(r.latency_ms / 1000).toFixed(1)} s`]
             .filter(Boolean)
             .join(', ')}
         </p>
+        {r.trace_id && <p className="break-all text-sm text-ink-600">Trace ID in the logs: {r.trace_id}</p>}
       </Section>
       <Section title="Search">
         <p className="text-sm font-medium text-ink-700">Searched for</p>

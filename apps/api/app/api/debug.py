@@ -97,6 +97,8 @@ class DebugOut(BaseModel):
     model: str | None = None
     prompt_version: str | None = None
     latency_ms: int | None = None
+    status: str | None = Field(None, description="COMPLETE, PARTIAL, CONFLICT, ...")
+    trace_id: str | None = Field(None, description="The request id in every log line")
 
 
 @router.post("/ask", response_model=DebugOut)
@@ -174,4 +176,6 @@ async def debug_ask(
         model=last.get("model"),
         prompt_version=last.get("prompt_version"),
         latency_ms=last.get("latency_ms"),
+        status=last.get("status"),
+        trace_id=last.get("trace_id"),
     )

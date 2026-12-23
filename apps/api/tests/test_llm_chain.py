@@ -11,7 +11,7 @@ import pytest
 from pydantic import SecretStr
 
 from app.core.config import Settings
-from app.providers.base import LLMError
+from app.providers.base import LLMBusy, LLMError
 from app.providers.chain import (
     AllProvidersFailed,
     DataScope,
@@ -70,6 +70,56 @@ async def test_all_failing_raises_all_providers_failed():
     first = FakeLLM(provider="ollama", fail_times=ALWAYS_FAILS)
     with pytest.raises(AllProvidersFailed):
         await chain(first).complete(MESSAGES, scope=PRIVATE)
+
+
+class Busy(FakeLLM):
+    """The free limit per minute is used up for the first `times` calls (D86)."""
+
+    def __init__(self, *replies, wait, times=1, **kw):
+        super().__init__(list(replies), **kw)
+        self.wait, self.times = wait, times
+
+    def _next_reply(self, messages):
+        if self.times:
+            self.times -= 1
+            self.calls.append(list(messages))
+            raise LLMBusy("rate limited", wait=self.wait)
+        return super()._next_reply(messages)
+
+
+@pytest.mark.parametrize("streamed", [False, True])
+@pytest.mark.parametrize(
+    ("wait", "next_provider", "waits", "answer"),
+    [
+        (12, "ollama", [12.5], "good"),  # worth waiting for: the local model is slow and weak
+        (80, "ollama", [], "next"),  # too long
+        (12, "groq", [], "next"),  # another cloud model can answer now
+        (None, "ollama", [1.0], "good"),  # no Retry-After: the normal short retry
+    ],
+)
+async def test_limit_per_minute(streamed, wait, next_provider, waits, answer):
+    slept = []
+
+    async def sleep(seconds):
+        slept.append(seconds)
+
+    llms = LLMChain(
+        [
+            Busy("good", wait=wait, provider="groq", model="a"),
+            FakeLLM(["next"], provider=next_provider, model="b"),
+        ],
+        retries=1,
+        backoff_seconds=1,
+        busy_max_wait=45,
+        sleep=sleep,
+    )
+    if streamed:
+        pieces = await collect(llms.stream(MESSAGES, scope=PRIVATE))
+        text = "".join(p for p in pieces if isinstance(p, str))
+    else:
+        text = (await llms.complete(MESSAGES, scope=PRIVATE)).text
+    assert text == answer
+    assert slept == waits
 
 
 async def test_backoff_waits_grow():

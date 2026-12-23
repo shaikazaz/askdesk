@@ -30,6 +30,18 @@ from app.services.datecheck import _MONTHS, find_dates
 from app.services.dates import MONTHS
 from app.services.durations import dates_in
 from app.services.focus import academic_years_in, is_other_year
+from app.services.plan import Plan, closest_facts, make_plan
+from app.services.rows import (
+    ODD_EVEN,
+    SERIAL,
+    WEEKDAY,
+    WORD,
+    Row,
+    cells_of,
+    plain,
+    rows_of,
+    semester_of,
+)
 from app.services.search import SearchHit
 
 # --- 1. what a complete answer needs ----------------------------------------------------------
@@ -200,9 +212,6 @@ def without_midterm_dates(answer: str, question: str, sources: Mapping[int, Sour
 
 # --- 2. the table rows that fit the question --------------------------------------------------
 
-_CELL = re.compile(r",\s+(?=[^,:]{1,70}:\s)")
-_SERIAL = re.compile(r"^\d{1,4}\s*[.)]?$")
-_WORD = re.compile(r"[a-z0-9]+")
 _LISTS = re.compile(
     r"\b(?:list|lists|all|every|which|what|name|names|show|find|identify|give|how many)\b", re.I
 )
@@ -229,27 +238,12 @@ _PLAIN_WORDS = """
     year academic ay semester calendar according include including there how many total number
     per as their month months january february march april may june july august september
     october november december jan feb mar apr jun jul aug sep sept oct nov dec will have has
-    university college institute department
+    university college institute department exact exactly correct precise them
+    organise organize host conduct hold holds run runs
 """
 _PLAIN = frozenset(_PLAIN_WORDS.split())
 MAX_ROWS = 40
 ROW_DOCUMENTS = 5
-
-
-def cells_of(line: str) -> dict[str, str]:
-    """{"Name of the Event": "NSS Day", "Day": "Thursday"} of a table row as it is stored
-    (ingest/parsing.py); {} for a line that is no row."""
-    cells = {}
-    for part in _CELL.split(line.strip()):
-        name, sep, value = part.partition(": ")
-        if not sep or not name.strip() or not value.strip():
-            return {}
-        cells[name.strip()] = value.strip()
-    return cells if len(cells) > 1 else {}
-
-
-def _plain(text: str) -> str:
-    return " ".join(_WORD.findall(text.lower().replace("&", " and ")))
 
 
 def months_asked(question: str, years: set[int] | None) -> list[tuple[dt.date, dt.date]]:
@@ -295,48 +289,6 @@ def _in_months(text: str, months: Sequence[tuple[dt.date, dt.date]]) -> bool:
 
 
 @dataclass(frozen=True)
-class Row:
-    hit: SearchHit
-    text: str
-    cells: dict[str, str] = field(hash=False)
-
-    @property
-    def day(self) -> dt.date:
-        found = find_dates(self.text)
-        return found[0].day if found else dt.date.max
-
-    def line(self, without: str = "") -> str:
-        """The row as an answer line: "National Youth Day: 12.01.2027, Tuesday"."""
-        values = [
-            _spans(v)
-            for v in self.cells.values()
-            if not _SERIAL.match(v) and _plain(v) != _plain(without)
-        ]
-        return f"{values[0]}: {', '.join(values[1:])}" if len(values) > 1 else "".join(values)
-
-    @property
-    def about(self) -> str:
-        """Its text with the titles it stands under."""
-        return f"{self.hit.document.title} {self.hit.chunk.section or ''} {self.text}"
-
-    @property
-    def name(self) -> str:
-        """What the row is about: its first cell in words."""
-        return next(
-            (v for v in self.cells.values() if not _SERIAL.match(v) and not find_dates(v)), ""
-        )
-
-
-_WEEKDAY = r"(?:mon|tues|wednes|thurs|fri|satur|sun)day"
-_TWO_DATES = re.compile(r"(\d{1,2}[./-]\d{1,2}[./-]\d{4})\s+(?=\d{1,2}[./-]\d{1,2}[./-]\d{4})")
-_TWO_DAYS = re.compile(rf"\b({_WEEKDAY})\s+(?={_WEEKDAY}\b)", re.I)
-
-
-def _spans(value: str) -> str:
-    return _TWO_DAYS.sub(r"\1 to ", _TWO_DATES.sub(r"\1 to ", value))
-
-
-@dataclass(frozen=True)
 class RowChoice:
     rows: list[Row]
     named: str  # the cell value the question names ("Directorate of Student Affairs"), or ""
@@ -345,10 +297,10 @@ class RowChoice:
 
     def missing_in(self, answer: str) -> list[Row]:
         """The rows the answer does not name (most words of the name must be there)."""
-        said = set(_plain(answer).split())
+        said = set(plain(answer).split())
         out = []
         for row in self.rows:
-            words = [w for w in _plain(row.name).split() if len(w) > 2]
+            words = [w for w in plain(row.name).split() if len(w) > 2]
             if words and sum(w in said for w in words) < 0.7 * len(words):
                 out.append(row)
         return out
@@ -359,12 +311,12 @@ def _named_value(asked: str, rows: Sequence[Row]) -> str:
     best = ""
     for row in rows:
         for value in row.cells.values():
-            plain = _plain(value)
+            words = plain(value)
             if (
-                len(plain) > len(_plain(best))
-                and " " in plain
+                len(words) > len(plain(best))
+                and " " in words
                 and not find_dates(value)
-                and f" {plain} " in asked
+                and f" {words} " in asked
             ):
                 best = value
     return best
@@ -382,20 +334,13 @@ def choose_rows(
     if not _LISTS.search(question):
         return None
     months = months_asked(question, years)
-    asked = " " + " | ".join(_plain(t) for t in [question, *also]) + " "
+    asked = " " + " | ".join(plain(t) for t in [question, *also]) + " "
     found: list[RowChoice] = []
     for hits in list(pieces.values())[:ROW_DOCUMENTS]:
         title = hits[0].document.title if hits else ""
         if not hits or is_other_year(title, years):
             continue
-        rows: list[Row] = []
-        seen: set[str] = set()
-        for hit in hits:
-            for line in hit.chunk.content.splitlines():
-                cells = cells_of(line)
-                if cells and line not in seen:  # pieces overlap by a row
-                    seen.add(line)
-                    rows.append(Row(hit, line, cells))
+        rows = [r for r in rows_of(hits) if r.cells]
         named = _named_value(asked, rows)
         if not named and not months:
             continue
@@ -403,17 +348,21 @@ def choose_rows(
             r
             for r in rows
             if (not months or _in_months(r.text, months))
-            and (not named or any(_plain(named) in _plain(v) for v in r.cells.values()))
+            and (not named or any(plain(named) in plain(v) for v in r.cells.values()))
         ]
         if not named:  # only months: the rows must also be about the question's topic
-            topic = {w[:5] for w in set(_plain(question).split()) - _PLAIN if len(w) > 3}
+            topic = {w[:5] for w in set(plain(question).split()) - _PLAIN if len(w) > 3}
             topic -= {w for w in topic if w.isdigit()}
-            fits = [r for r in fits if any(w[:5] in topic for w in _plain(r.about).split())]
+            fits = [r for r in fits if any(w[:5] in topic for w in plain(r.about).split())]
         if not fits or len(fits) > MAX_ROWS:
             continue
-        columns = {w for r in fits for name in r.cells for w in _plain(name).split()}
+        columns = {w for r in fits for name in r.cells for w in plain(name).split()}
         # abbreviations in the question ("CSE") belong to the name found through `also`
-        left = set(_plain(question).split()) - _PLAIN - columns - set(_plain(named).split())
+        # the sentences that ask for the rows: "I'm planning activities. Show me all events of
+        # the Directorate ..." has its request in the second one (D86)
+        asking = [q for q in re.split(r"(?<=[.?!])\s+", question) if _asks_rows(q, named)]
+        left = set(plain(" ".join(asking) or question).split())
+        left -= _PLAIN | columns | set(plain(named).split())
         left -= {w for w in left if w.isdigit() or (named and _is_short_for(w, named))}
         found.append(RowChoice(fits, named, bool(named) and not left, title))
     if not found:
@@ -426,8 +375,14 @@ def choose_rows(
     )
 
 
+def _asks_rows(sentence: str, named: str) -> bool:
+    return bool(
+        "?" in sentence or _LISTS.search(sentence) or (named and plain(named) in plain(sentence))
+    )
+
+
 def _is_short_for(word: str, name: str) -> bool:
-    letters = "".join(w[0] for w in _plain(name).split() if w not in ("of", "and", "the", "for"))
+    letters = "".join(w[0] for w in plain(name).split() if w not in ("of", "and", "the", "for"))
     return len(word) > 1 and letters.endswith(word)
 
 
@@ -447,7 +402,6 @@ _EMPTY_WORDS = """
 """
 _EMPTY = frozenset(_EMPTY_WORDS.split())
 _OLD_COLUMN = re.compile(r"\b(?:earlier|old|original|previous|existing|before)\b", re.I)
-_ODD_EVEN = re.compile(r"\b(odd|even)\b", re.I)
 _SENTENCE = re.compile(r"(?<=[a-z)\d]\.)\s+(?=[A-Z])|(?<=\))\s*\.\s+")
 MIN_FACT_WORDS = 2
 _MAX_FACT = 260
@@ -470,27 +424,22 @@ class Difference:
 
 
 def _stems(text: str) -> frozenset[str]:
-    words = (_SAME.get(w, w) for w in _WORD.findall(text.lower()))
+    words = (_SAME.get(w, w) for w in WORD.findall(text.lower()))
     return frozenset(w[:5] for w in words if len(w) > 2 and not w.isdigit() and w not in _EMPTY)
-
-
-def _semester(text: str) -> str | None:
-    named = {m.lower() for m in _ODD_EVEN.findall(text)}
-    return named.pop() if len(named) == 1 else None
 
 
 def _facts_in(hit: SearchHit) -> list[DatedFact]:
     title = hit.document.title or ""
-    under = _semester(hit.chunk.section or "") or _semester(title)
+    under = semester_of(hit.chunk.section or "") or semester_of(title)
     out = []
     for line in hit.chunk.content.splitlines():
         cells = cells_of(line)
         if not cells and not find_dates(line):
-            under = _semester(line) or under
+            under = semester_of(line) or under
             continue
         if cells:
             now = {k: v for k, v in cells.items() if not _OLD_COLUMN.search(k)}
-            texts = [", ".join(v for v in now.values() if not _SERIAL.match(v))]
+            texts = [", ".join(v for v in now.values() if not SERIAL.match(v))]
         else:
             texts = _SENTENCE.split(line)
         for text in texts:
@@ -500,7 +449,7 @@ def _facts_in(hit: SearchHit) -> list[DatedFact]:
             label = text
             for d in reversed(dates):
                 label = label[: d.start] + " " + label[d.end :]
-            label = re.sub(rf"\(?\b{_WEEKDAY}\b\)?", " ", label, flags=re.I)
+            label = re.sub(rf"\(?\b{WEEKDAY}\b\)?", " ", label, flags=re.I)
             words = _stems(label)
             if len(words) >= MIN_FACT_WORDS:
                 out.append(
@@ -508,7 +457,7 @@ def _facts_in(hit: SearchHit) -> list[DatedFact]:
                         hit,
                         " ".join(label.split()).strip(" ,.:;-"),
                         words,
-                        _semester(text) or under,
+                        semester_of(text) or under,
                         tuple(dict.fromkeys(d.day for d in dates)),
                         " to ".join(dict.fromkeys(d.text for d in dates)),
                     )
@@ -576,7 +525,7 @@ def differences(
     when the question has all the words of its label ("Date of Result Declaration"). Strict on
     purpose: a missed difference is what we had before, a wrong one would confuse."""
     asked = _stems(question)
-    semesters = {m.lower() for m in _ODD_EVEN.findall(question)}
+    semesters = {m.lower() for m in ODD_EVEN.findall(question)}
     if _BOTH_SEMESTERS.search(question):
         semesters = {"odd", "even"}
     facts: list[DatedFact] = []
@@ -638,6 +587,14 @@ class Evidence:
     needs: list[Need] = field(default_factory=list)
     rows: RowChoice | None = None
     differences: list[Difference] = field(default_factory=list)
+    plan: Plan | None = None  # D86: every fact the question asks for, looked up in the rows
+    closest: list[Row] = field(default_factory=list)  # near the question, when it has no plan
+
+    @property
+    def direct(self) -> bool:
+        """The rows are the whole answer: no AI is needed to write it."""
+        rows = self.rows and self.rows.complete and self.rows.named
+        return bool(rows or (self.plan and (self.plan.complete or self.plan.disputed)))
 
     def notes(self, sources: Sequence[Source]) -> list[str]:
         """For the answer prompt, with the numbers the sources got."""
@@ -658,6 +615,21 @@ class Evidence:
                 )
             elif used:
                 notes.append(f"AskDesk chose table rows that may fit the question: {used}")
+        if self.plan and not self.rows:
+            facts = [
+                f"{f.group}: {f.text} [S{n}]"
+                for f in self.plan.facts
+                if (n := number.get(f.rows[0].hit.chunk.id))
+            ]
+            if facts:
+                notes.append("AskDesk looked up these facts in the tables: " + "; ".join(facts))
+            if self.plan.missing:
+                notes.append(
+                    "still to be found in the sources, or to be named as missing: "
+                    + "; ".join(self.plan.missing)
+                )
+            if self.plan.conflicts:
+                notes.append("another document gives a different date for one of them: say both")
         for d in self.differences:
             said = [
                 f'{f.shown} in "{f.hit.document.title}" [S{number[f.hit.chunk.id]}]'
@@ -674,14 +646,19 @@ class Evidence:
     @property
     def certain(self) -> bool:
         """Code alone can answer: a search that looks weak must not stop it."""
-        return bool(self.differences or (self.rows and self.rows.complete))
+        return bool(
+            self.differences
+            or (self.rows and self.rows.complete)
+            or (self.plan and self.plan.complete)
+        )
 
     def hits(self) -> list[SearchHit]:
         """The pieces the answer cannot do without, for the AI to read first. Of a long table
         only the chosen rows: eight rows from three pages, not three pages."""
         first = {f.hit.chunk.id: f.hit for d in self.differences for f in d.facts}
         by_piece: dict[object, list[Row]] = {}
-        for row in self.rows.rows if self.rows else ():
+        chosen = list(self.rows.rows) if self.rows else self.plan.rows() if self.plan else []
+        for row in chosen:
             by_piece.setdefault(row.hit.chunk.id, []).append(row)
         for one, rows in by_piece.items():
             chunk = rows[0].hit.chunk
@@ -709,6 +686,8 @@ class Evidence:
             }
             if self.rows
             else None,
+            "plan": self.plan.trace() if self.plan else None,
+            "closest": [r.line() or r.text for r in self.closest],
             "differences": [
                 {
                     "label": d.label,
@@ -732,6 +711,10 @@ def completed(
     number = {s.chunk_id: n for n, s in sources.items()}
     parts, added = [answer] if answer else [], []
     choice = evidence.rows
+    plan = evidence.plan
+    if not answer and plan and (plan.complete or plan.disputed):
+        parts.append(evidence.plan.answer(number))
+        added.append(evidence.plan.kind)
     if choice and choice.complete:
         rows = [r for r in choice.missing_in(answer) if r.hit.chunk.id in number]
         rows.sort(key=lambda r: r.day)
@@ -743,7 +726,8 @@ def completed(
                 )
             )
             added.append("rows")
-    for d in evidence.differences:
+    by_plan = not answer and plan is not None and plan.disputed  # it shows both dates itself
+    for d in [] if by_plan else evidence.differences:
         facts = [f for f in d.facts if f.hit.chunk.id in number]
         said = {day for _, _, day in dates_in(answer, [x for f in facts for x in f.days])}
         told = [f for f in facts if set(f.days) <= said]
@@ -766,6 +750,18 @@ def completed(
     return "\n\n".join(parts), added
 
 
+def current_pieces(
+    pieces: Mapping[object, Sequence[SearchHit]], years: set[int] | None
+) -> dict[object, Sequence[SearchHit]]:
+    """Without older editions of the same document and documents of other academic years."""
+    old = older_editions([hits[0].document for hits in pieces.values() if hits])
+    return {
+        k: hits
+        for k, hits in pieces.items()
+        if hits and k not in old and not is_other_year(hits[0].document.title or "", years)
+    }
+
+
 def gather(
     question: str,
     pieces: Mapping[object, Sequence[SearchHit]],
@@ -773,8 +769,21 @@ def gather(
     years: set[int] | None,
     also: Sequence[str] = (),
 ) -> Evidence:
+    current = current_pieces(pieces, years)
+    rows = choose_rows(question, pieces, years=years, also=also)
+    # the rows of a named office or department are a whole answer of their own
+    plan = (
+        None
+        if rows and rows.complete
+        else make_plan(question, current, months_asked(question, years))
+    )
+    if plan is not None and (plan.complete or plan.disputed or plan.kind == "check"):
+        rows = None
+    known = rows or (plan and plan.facts)
     return Evidence(
         needs=needs_of(question),
-        rows=choose_rows(question, pieces, years=years, also=also),
+        rows=rows,
         differences=differences(question, pieces, years),
+        plan=plan,
+        closest=[] if known else closest_facts(question, current),
     )

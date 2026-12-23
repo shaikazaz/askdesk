@@ -31,6 +31,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
+from app.core.errors import current_request_id
 from app.core.logging import get_logger
 from app.core.ratelimit import KOLKATA
 from app.core.security import utcnow
@@ -51,9 +52,14 @@ from app.services.calculations import asked_sums, unsaid_sums
 from app.services.catalog import CATALOG_TITLE
 from app.services.citations import NotFoundGate, check_citations, new_valid_citations
 from app.services.clarify import clarify_message, closest_documents, is_vague
-from app.services.context import Context, Source, add_catalog
+from app.services.context import Context, Source, add_catalog, build_context
 from app.services.datecheck import date_warnings
-from app.services.durations import asks_for_days, duration_notes, with_calendar_days
+from app.services.durations import (
+    asks_for_days,
+    duration_notes,
+    with_calendar_days,
+    with_right_day_counts,
+)
 from app.services.evidence import (
     Evidence,
     completed,
@@ -80,6 +86,7 @@ from app.services.query_rewrite import rewrite_for_search
 from app.services.reading import read_documents, read_evidence, read_further
 from app.services.retrieve import Retrieval, embed_many, retrieve
 from app.services.rewrite import Turn, rewrite_question
+from app.services.rows import Row
 from app.services.search import SearchHit
 from app.services.verified import find_verified_answer
 
@@ -198,6 +205,19 @@ class Outcome:
     # 9G G-E2: a close-call refusal still offers "Ask a coordinator"
     offer_coordinator: bool = False
     partial: bool = False  # D83: a part of the question has no answer
+    conflict: bool = False  # D86: two documents say different things about it
+
+    @property
+    def status(self) -> str:
+        """D86: how far the documents carry this answer, for the API and the staff view."""
+        reason = (self.checks or {}).get("reason")
+        if self.answer_type == "error":
+            return "ERROR"
+        if self.answer_type in ("not_found", "clarify"):
+            return "NOT_VERIFIED" if reason in ("check_removed", "no_citation") else "NOT_AVAILABLE"
+        if self.answer_type not in ("answer", "verified"):
+            return "NOT_AVAILABLE"
+        return "CONFLICT" if self.conflict else "PARTIAL" if self.partial else "COMPLETE"
 
 
 TRIED_WHEN_WEAK = 5  # hits listed for staff when search was too weak to call the LLM
@@ -325,8 +345,26 @@ async def searched_note(ctx: AskContext) -> str:
     return text + "."
 
 
+def closest_note(rows: Sequence[Row]) -> str:
+    """D86: "not in the documents" is more useful with what they do say near the question."""
+    if not rows:
+        return ""
+    lines = [
+        f"- {r.line() or r.text} ({r.hit.document.title}, page {r.hit.chunk.page})" for r in rows
+    ]
+    return "\n\nThe closest facts in the documents, which may not answer your question:\n\n" + (
+        "\n".join(lines)
+    )
+
+
 async def _nothing_found(
-    ctx: AskContext, question: str, found: Retrieval, *, reason: str, **kw
+    ctx: AskContext,
+    question: str,
+    found: Retrieval,
+    *,
+    reason: str,
+    closest: Sequence[Row] = (),
+    **kw,
 ) -> Outcome:
     """SPEC D12: not a dead end. A too-vague question gets a clarifying question listing the
     closest documents; any other question gets "not found" plus those documents, and what
@@ -346,6 +384,7 @@ async def _nothing_found(
         message = CHECK_REMOVED_MESSAGE
     else:
         message = f"{NOT_FOUND_MESSAGE} {await searched_note(ctx)}"
+    message += closest_note(closest)
     return Outcome("not_found", message, suggestions=suggestions, **kw)
 
 
@@ -401,6 +440,7 @@ async def _finish(ctx: AskContext, outcome: Outcome) -> Event:
         answer_type=outcome.answer_type,
         provider=outcome.provider,
         model=outcome.model,
+        status=outcome.status,
         latency_ms=message.latency_ms,
         citations=len(outcome.citations),
     )
@@ -414,6 +454,8 @@ async def _finish(ctx: AskContext, outcome: Outcome) -> Event:
         "provider": outcome.provider,
         "model": outcome.model,
         "prompt_version": outcome.prompt_version,
+        "status": outcome.status,
+        "trace_id": current_request_id(),  # the same id is in every log line of this question
     }
     if outcome.checks is not None:
         data["checks"] = outcome.checks
@@ -659,6 +701,45 @@ def _finished_part(text: str) -> str:
     return (f"{head}\n{last[: ends[-1].end()]}" if ends else head).strip()
 
 
+BY_CODE = ("askdesk", "table-rows")  # the "provider" and "model" of an answer without AI
+
+
+async def _from_rows(ctx: AskContext, evidence: Evidence, asker) -> Event | None:
+    """D86: an answer written by code from the table rows, with a source on every line."""
+    hits = evidence.hits()
+    sources = build_context(hits, budget=10**6).by_number()
+    if {h.chunk.id for h in hits} - {src.chunk_id for src in sources.values()}:
+        return None  # a piece is missing: the usual way
+    text, added = completed("", evidence, sources)
+    check = check_citations(text, set(sources))
+    if not added or not check.valid:
+        return None
+    shown = shown_numbers(check.text, check.valid)
+    citations = [sources[n].citation() | {"shown": shown[n]} for n in check.valid]
+    if ctx.settings.DATE_CHECK and not (evidence.plan and evidence.plan.kind == "check"):
+        warnings = date_warnings(check.text, [sources[n].content for n in check.valid])
+    else:
+        warnings = []
+    notes = audience_notes([sources[n] for n in check.valid], asker, shown)
+    citations = await annotate_citations(
+        ctx.session, ctx.viewer, check.text, citations, preview=ctx.preview_drafts
+    )
+    log.info("answered_by_code", facts=added)
+    provider, model = BY_CODE
+    return await _finish(
+        ctx,
+        Outcome(
+            "answer",
+            "\n\n".join([check.text, *warnings, *(["\n".join(notes)] if notes else [])]),
+            citations=citations,
+            checks={"by_code": added},
+            provider=provider,
+            model=model,
+            conflict=bool(evidence.differences or (evidence.plan and evidence.plan.conflicts)),
+        ),
+    )
+
+
 async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     s = ctx.settings
     scope = DataScope.of(ctx.workspace)
@@ -797,7 +878,10 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             keyword_hits=result.keyword_count,
         )
         yield await _finish(  # E3: no LLM call
-            ctx, await _nothing_found(ctx, standalone, found, reason="weak_search")
+            ctx,
+            await _nothing_found(
+                ctx, standalone, found, reason="weak_search", closest=evidence.closest
+            ),
         )
         return
 
@@ -814,6 +898,12 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
                 ),
             )
             return
+
+    # D86: code found every fact the question asks for: the rows are the answer
+    by_code = s.ANSWER_BY_CODE and evidence.direct
+    if by_code and (event := await _from_rows(ctx, evidence, asker)):
+        yield event
+        return
 
     # E2 + E1: prompt and streamed answer
     usage: list[LLMUsage] = []
@@ -1062,7 +1152,10 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             yield event
             return
         yield await _finish(
-            ctx, await _nothing_found(ctx, standalone, found, reason=reason, **common)
+            ctx,
+            await _nothing_found(
+                ctx, standalone, found, reason=reason, closest=evidence.closest, **common
+            ),
         )
         return
     # Grounding check: move a citation to the source the sentence's wording comes from, drop
@@ -1079,7 +1172,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     sums = asked_sums(standalone)  # D83: and the sums it asks for with its own numbers
     own_numbers = numbers_in(" ".join(sums).replace(",", ""))
     grounded = ground_answer(
-        check.text,
+        with_right_day_counts(check.text, [x.content for x in sources.values()]),
         sources,
         trusted_numbers=numbers_in(resolved) | counts | own_numbers,
         trusted_dates=day_months(resolved),
@@ -1104,7 +1197,13 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         yield await _finish(
             ctx,
             await _nothing_found(
-                ctx, standalone, found, reason="check_removed", checks=checks, **common
+                ctx,
+                standalone,
+                found,
+                reason="check_removed",
+                closest=evidence.closest,
+                checks=checks,
+                **common,
             ),
         )
         return
@@ -1155,6 +1254,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         checks=checks,
         backup_provider=backup,
         partial=cut or bool(gaps),
+        conflict=bool(evidence.differences or (evidence.plan and evidence.plan.conflicts)),
         **common,
     )
     yield await _finish(ctx, outcome)

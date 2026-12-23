@@ -224,6 +224,27 @@ def wrong_day_counts(
     return wrong - printed
 
 
+_PLAIN_DAYS = re.compile(r"\b(\d{1,3})(\s+(?:calendar\s+|total\s+)?days\b)", re.I)
+
+
+def with_right_day_counts(text: str, source_texts: Sequence[str]) -> str:
+    """D86: "24.05.2027 to 05.06.2027: 16 calendar days" -> 13. The dates are right and the sum
+    is not: correct the sum, because the line check would drop the whole line with its dates.
+    Only on a line with one range, and never for "exam days" or "working days"."""
+    known = {d for source in source_texts for _, _, d in dates_in(source)}
+    lines = []
+    for line in text.split("\n"):
+        ranges = [r for r in ranges_in(line, known) if r.start in known and r.end in known]
+        counts = _PLAIN_DAYS.findall(line)
+        if len(ranges) == 1 and len(counts) == 1:
+            wrong = wrong_day_counts(line, source_texts)
+            right = (ranges[0].end - ranges[0].start).days + 1
+            if int(counts[0][0]) in wrong:
+                line = _PLAIN_DAYS.sub(lambda m, n=right: f"{n}{m[2]}", line)
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def asks_for_days(question: str) -> bool:
     return bool(_ASKS_DAYS.search(question) and _DAY_WORD.search(question))
 

@@ -15,20 +15,23 @@ Every chunk comes from permissions.visible_chunks(): the one permission filter (
 
 import re
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 
+from sqlalchemy import case, func, literal
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.ingest.chunking import count_tokens
-from app.models import Chunk
+from app.models import Chunk, Document
 from app.services.context import Context, build_context
-from app.services.evidence import ROW_DOCUMENTS, Evidence, gather
+from app.services.evidence import ROW_DOCUMENTS, Evidence, current_pieces, gather
 from app.services.permissions import Viewer, visible_chunks
+from app.services.plan import Plan, other_dates, words_to_search
 from app.services.retrieve import Retrieval
-from app.services.search import ROW_MARKER, SearchHit, search_in_document
+from app.services.rows import rows_of
+from app.services.search import ROW_MARKER, SearchHit, any_word_query, search_in_document
 
 LABEL_TOKENS = 25  # "[S3] Title · 2026-01-12 · page 4", about
 MAX_SOURCES = 18
@@ -176,7 +179,50 @@ async def read_evidence(
     for document_id, hit in list(first.items())[:ROW_DOCUMENTS]:
         pieces = await _pieces(session, viewer, document_id, preview_drafts)
         out[document_id] = [SearchHit(c, hit.document, 0.0, None, None, None) for c in pieces]
-    return gather(question, out, years=found.years, also=found.queries)
+    evidence = gather(question, out, years=found.years, also=found.queries)
+    plan = evidence.plan
+    if plan and (plan.complete or plan.disputed) and plan.kind not in ("check", "totals"):
+        same = await _same_facts(session, viewer, plan, out, preview_drafts)
+        others = current_pieces({**out, **same}, found.years)
+        plan.conflicts += other_dates(
+            plan, [r for k in same if k in others for r in rows_of(same[k])]
+        )
+    return evidence
+
+
+SAME_FACT_PIECES = 20  # of all other documents, for one fact
+
+
+async def _same_facts(
+    session: AsyncSession,
+    viewer: Viewer,
+    plan: Plan,
+    read: Collection[uuid.UUID],
+    preview: bool,
+) -> dict[uuid.UUID, list[SearchHit]]:
+    """D86: rows answer without an AI only when no other document gives another date, so every
+    document this person may see is searched for the same facts, not only the best five."""
+    found: dict[uuid.UUID, dict[uuid.UUID, SearchHit]] = {}
+    for groups in words_to_search(plan):
+        queries = [func.to_tsquery("english", any_word_query(g)) for g in groups]
+        share = sum((case((Chunk.tsv.op("@@")(q), 1), else_=0) for q in queries), literal(0))
+        any_of = func.to_tsquery("english", any_word_query([w for g in groups for w in g]))
+        rows = await session.execute(
+            visible_chunks(viewer, preview_drafts=preview)
+            .add_columns(Document)
+            .where(
+                Chunk.document_id.not_in(read),
+                Chunk.tsv.op("@@")(any_of),
+                share >= max(2, round(0.7 * len(groups))),
+                func.coalesce(Chunk.embed_text, "").not_like(f"%{ROW_MARKER}%"),  # no single rows
+            )
+            .order_by(share.desc(), Document.doc_date.desc().nulls_last(), Chunk.id)
+            .limit(SAME_FACT_PIECES)
+        )
+        for chunk, document in rows.all():
+            hit = SearchHit(chunk, document, 0.0, None, None, None)
+            found.setdefault(document.id, {})[chunk.id] = hit
+    return {k: list(v.values()) for k, v in found.items()}
 
 
 async def read_documents(

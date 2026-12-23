@@ -38,6 +38,15 @@ class LLMCut(LLMError):
     """D81: hidden thinking used the whole answer budget, no text came: think less next time."""
 
 
+class LLMBusy(LLMError):
+    """D86: the free tier's limit per MINUTE is used up. `wait`: the seconds the provider asks
+    for (its Retry-After), None when it does not say."""
+
+    def __init__(self, message: str, *, wait: float | None = None) -> None:
+        super().__init__(message)
+        self.wait = wait
+
+
 class LLMNoRetry(LLMError):
     """9C2 AN4: trying the SAME provider again can't help (its daily limit is used up, or it
     refused the request with a 4xx): go straight to the next provider.

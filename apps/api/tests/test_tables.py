@@ -229,3 +229,75 @@ def test_a_bold_note_at_the_end_of_a_page_is_not_under_the_next_heading():
     assert "Note: Holidays can change" in "\n".join(c.content for c in first)
     assert {c.section for c in first} == {"Odd semester"}
     assert "Even semester" not in "\n".join(c.content for c in first)
+
+
+# --- D86: headers with two rows, tables side by side -----------------------------------------
+
+
+def _merged(*cells: tuple[str, int]) -> list[str | None]:
+    """A row with merged cells the way pdfplumber gives it: ("Month", 5) -> Month, None x 4."""
+    return [x for text, wide in cells for x in (text, *[None] * (wide - 1))]
+
+
+def test_every_number_keeps_its_month_under_a_header_with_two_rows():
+    rows = [
+        _merged(("Month", 5), ("Total\nWorking\ndays", 1)),
+        [*_merged(("Day", 1), ("July-26", 2), ("August-26", 2)), None],
+        ["Mon", "6", "13", "3", "H", "3"],
+        [*_merged(("Total\nDays", 1), ("0", 2), ("19", 2)), "19"],
+    ]
+    assert table_rows_to_text(rows) == [
+        "Day: Mon, July-26: 6, 13, August-26: 3, H, Total Working days: 3",
+        "Day: Total Days, July-26: 0, August-26: 19, Total Working days: 19",
+    ]
+
+
+def test_a_group_name_over_its_columns_stays_in_their_names():
+    rows = [
+        ["Roll No.", *_merged(("Marks", 2)), "Grade"],
+        [None, "Internal", "External", None],
+        ["21", "18", "55", "A"],
+        ["22", "12", "", "B"],
+    ]
+    assert table_rows_to_text(rows) == [
+        "Roll No.: 21, Marks Internal: 18, Marks External: 55, Grade: A",
+        "Roll No.: 22, Marks Internal: 12, Grade: B",
+    ]
+
+
+def test_the_first_row_of_data_is_not_a_second_header():
+    rows = [
+        ["Fee", *_merged(("Dates", 2))],
+        ["Tuition", "01.07.2026", "10.07.2026"],
+        ["Hostel", "02.07.2026", "12.07.2026"],
+    ]
+    assert table_rows_to_text(rows) == [
+        "Fee: Tuition, Dates: 01.07.2026, 10.07.2026",
+        "Fee: Hostel, Dates: 02.07.2026, 12.07.2026",
+    ]
+    plain = [["Name", "City"], ["Asha", "Pune"], ["Ravi", "Delhi"]]
+    assert table_rows_to_text(plain) == ["Name: Asha, City: Pune", "Name: Ravi, City: Delhi"]
+
+
+def test_two_tables_side_by_side_do_not_share_a_title():
+    """The long table on the left has no title; the short one beside it has. The rows on the
+    left were filed under the title of the right one ("Festivals on a weekend")."""
+    left = Grid([["No.", "Festival", "Date"]] + [[f"{i}.", f"Fest {i}", f"0{i}.09.2026"]
+        for i in range(1, 7)], col_width=70)  # fmt: skip
+    right = Grid(
+        [
+            ("Festivals on a weekend 2026",),
+            ["No.", "Festival", "Date"],
+            ["1.", "Lamps", "08.11.2026"],
+        ],
+        col_width=70,
+        x=320,
+        beside=True,
+    )
+    blocks = parse_pdf(build_pdf([[left, right]])).blocks
+    texts = [b.text for b in blocks]
+    title = texts.index("Festivals on a weekend 2026")
+    assert [t for t in texts if "Fest " in t] == texts[:6]
+    assert title == 6 and "Lamps" in texts[7]
+    assert {b.table_title for b in blocks[:6]} == {None}
+    assert blocks[7].table_title == "Festivals on a weekend 2026"

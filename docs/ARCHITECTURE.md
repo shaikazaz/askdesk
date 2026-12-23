@@ -51,7 +51,9 @@ flowchart LR
    come first; an older edition leaves when the amended one is published too.
 5. **Reading** (`reading.py`): whole documents when they fit, else the best pieces with neighbours.
 6. **Evidence by code** (`evidence.py`): which parts the question has (odd/even, regular/arrear ...),
-   which table rows fit, which dates differ between documents.
+   which table rows fit, which dates differ between documents. `plan.py` lists every fact the
+   question needs and looks each one up in the rows; when all are found, the rows are the answer
+   and steps 7 to 9 are skipped (`ANSWER_BY_CODE`). `date_audit.py` finds dates that cannot be right.
 7. **The AI writes** from numbered sources only (`prompts/answer_v8.txt`).
 8. **Checks** (`citations.py`, `grounding.py`, `durations.py`, `calculations.py`): a sentence without a
    source, or with a number or date its source does not have, is removed. Sums and day counts are

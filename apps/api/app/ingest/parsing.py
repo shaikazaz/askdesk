@@ -201,8 +201,59 @@ def _join_wrapped_cells(rows: list[list[str]], is_title: list[bool]) -> set[int]
 _SUM_ROW = re.compile(r"(?:grand\s+|sub)?-?totals?\b|note\b|sum\b", re.I)
 
 
+_DATA = re.compile(r"\d{1,2}[./-]\d{1,2}[./-]\d{2,4}|[\d\s.,/%()+-]+")
+
+
+def _spread(raw: list[str | None], above: list[str] | None = None) -> list[str]:
+    """The name of every column of a header row: a cell merged over several columns (None in
+    pdfplumber) names each of them. `above`: the names of the row above, for a cell that is
+    merged with the one over it."""
+    names: list[str] = []
+    for i, cell in enumerate(raw):
+        if cell is not None:
+            names.append(_clean(cell))
+        elif above and i < len(above) and above[i] and (i == 0 or above[i] != above[i - 1]):
+            names.append(above[i])
+        else:
+            names.append(names[-1] if names else "")
+    return names
+
+
+def _second_header(first: list[str | None], second: list[str | None]) -> list[str] | None:
+    """The column names of a header with two rows: "Month | Total Working days" over "Day |
+    July-26 | August-26 | ..." (D86). Before, the second row was read as data and every number
+    below it lost its month. Only when a merged cell of the first row is split by names (not by
+    numbers or dates) in the second."""
+    if len(first) != len(second):
+        return None
+    over = _spread(first)
+    starts = [i for i, c in enumerate(first) if _clean(c)]
+    split = False
+    names = [_without_letter_gaps(n) for n in _spread(second, over)]
+    for start, end in zip(starts, [*starts[1:], len(first)], strict=True):
+        if end - start < 2 or any(c is not None for c in first[start + 1 : end]):
+            continue
+        under = [_clean(c) for c in second[start:end] if _clean(c)]
+        if len(under) < 2:
+            continue
+        if any(_DATA.fullmatch(c) for c in under):
+            return None  # numbers or dates: the first row of data
+        split = True
+        if start > 0:  # "Marks" over "Internal | External"; over the row names it says nothing
+            for i in range(start, end):
+                if names[i] and names[i] != over[i]:
+                    names[i] = f"{over[i]} {names[i]}"
+    if not split:
+        return None
+    return [n or o for n, o in zip(names, over, strict=True)]
+
+
 def table_lines(rows: list[list[str | None]]) -> list[TableLine]:
     """One line per row: "Header1: value, Header2: value".
+
+    - A header cell merged over several columns names each of them, and a header may have two
+      rows ("Marks" over "Internal | External"): D86. Values of one row under the same name
+      stand together: "August-26: 3, 10, 17, 24, 31".
 
     - The header is the first row with at least two different non-empty cells. Rows above
       it (a table title) are kept as plain text.
@@ -217,6 +268,7 @@ def table_lines(rows: list[list[str | None]]) -> list[TableLine]:
     titles = {i for i, raw in enumerate(rows) if _is_title_row(raw, [_clean(c) for c in raw])}
     filled: list[list[str]] = []
     is_title: list[bool] = []
+    raws: list[list[str | None]] = []
     above_first = ""
     for at, raw in enumerate(rows):
         cells = [_clean(c) for c in raw]
@@ -227,6 +279,7 @@ def table_lines(rows: list[list[str | None]]) -> list[TableLine]:
         if any(cells):
             filled.append(cells)
             is_title.append(at in titles)
+            raws.append(list(raw))
     if not filled:
         return []
 
@@ -237,28 +290,38 @@ def table_lines(rows: list[list[str | None]]) -> list[TableLine]:
     header_at = next((i for i, r in enumerate(filled) if len(distinct(r)) >= 2), None)
     if header_at is None:  # one column, or only title rows: plain lines
         return [TableLine(" ".join(distinct(r)), False, None) for r in filled]
-    header = [_without_letter_gaps(c) for c in filled[header_at]]
+    header = [_without_letter_gaps(c) for c in _spread(raws[header_at])]
+    body_at = header_at + 1
+    more = body_at + 1 < len(filled) and not is_title[body_at]
+    if more and (both := _second_header(raws[header_at], raws[body_at])):
+        header, body_at = both, body_at + 1
     names = ", ".join(distinct(header))
     lines = [TableLine(" ".join(distinct(r)), False, None) for r in filled[:header_at]]
     above = [" ".join(distinct(r)) for r, t in zip(filled, is_title, strict=True) if t]
     above = above[: sum(is_title[:header_at])]
     title = above[-1] if above else None
-    body = filled[header_at + 1 :]
-    for at, row in enumerate(body, start=header_at + 1):
-        if row == filled[header_at] or at in joined:
+    body = filled[body_at:]
+    repeated = filled[header_at:body_at]
+    for at, row in enumerate(body, start=body_at):
+        if row in repeated or at in joined:
             continue
         if is_title[at] and at + 1 < len(filled):  # the last row is never a title
             title = " ".join(distinct(row))
             lines.append(TableLine(title, False, None))
             continue
-        parts = []
+        parts: list[tuple[str, list[str]]] = []
         for i, cell in enumerate(row):
             if not cell:
                 continue
             name = header[i] if i < len(header) else ""
-            parts.append(f"{name}: {cell}" if name and name != cell else cell)
+            name = "" if name == cell else name
+            if name and parts and parts[-1][0] == name:  # one name over several columns
+                parts[-1][1].append(cell)
+            else:
+                parts.append((name, [cell]))
         if parts:
-            lines.append(TableLine(", ".join(parts), True, names, title))
+            text = ", ".join(f"{n}: {', '.join(v)}" if n else ", ".join(v) for n, v in parts)
+            lines.append(TableLine(text, True, names, title))
     if not body:  # a header with no rows: keep its text
         lines.append(TableLine(names, False, None))
     return lines
@@ -805,7 +868,7 @@ def parse_pdf(data: bytes, *, ocr: OcrEngine | None = None) -> ParsedDocument:
     section: str | None = None
     # D80: (columns, title) of the last table, while nothing but tables followed it: a table
     # that goes on over the page break keeps its title
-    open_table: tuple[str, str] | None = None
+    open_table: tuple[str, str, int] | None = None  # ... and its page
     # D81: a heading with nothing under it yet. If the next line is a heading too, it would
     # vanish ("Norvale Limited" above "Annual Report 2024-25"): then it is kept as text.
     waiting: tuple[_Line, int] | None = None
@@ -831,9 +894,11 @@ def parse_pdf(data: bytes, *, ocr: OcrEngine | None = None) -> ParsedDocument:
                 for row in table_lines(rows):
                     title = row.title or above
                     if row.is_row and title is None and open_table and open_table[0] == row.header:
-                        title = open_table[1]
+                        # D86: only over a page break. A second table on the same page with the
+                        # same columns is another table ("Holidays" beside "Festivals")
+                        title = open_table[1] if open_table[2] < number else None
                     if row.is_row:
-                        open_table = (row.header or "", title) if title else None
+                        open_table = (row.header or "", title, number) if title else None
                     blocks.append(
                         Block(row.text, number, section, page.is_ocr, row.is_row, row.header, title)
                     )

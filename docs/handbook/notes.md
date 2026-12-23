@@ -1352,3 +1352,18 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Tests:** test_tables.py (open tables, wrapped names, totals are never joined, bold sentences, headings), test_chunking.py.
 **Interview Q1:** *All words were found, so why was a row still wrong?* A word check does not see structure. The row's words were there, but not with their column names. Counting the row numbers (85, 87) showed the hole.
 **Interview Q2:** *How do you change a live search index safely?* Back up and test the restore, build the new text beside the old one, compare it with the source, then swap in one database transaction.
+
+## Question planner: answers from table rows without an AI (D86, 2026-12-24)
+**Feature/why:** the owner's seven hard questions on the real calendar. The rows were found, but the AI (above all the small local one) skipped some, or its answer had no source and was dropped.
+**How it works:**
+- `ingest/parsing.py` (`_second_header`, `_spread`) joins a header of two rows; `ingest/layout.py` (`_side_by_side`) keeps two tables beside each other apart.
+- `services/rows.py`: a stored row becomes a record again: cells, the title of its table, its page, its semester.
+- `services/plan.py`: `make_plan` tries six readers: `_by_check` (wrong dates), `_by_codes` ("CLA-1, CLA-2"), `_by_range` ("after teaching ends until the results"), `_by_series` ("all Governing Body meetings"), `_by_fields` (one date or a list of them, and "how many days"), `_by_totals`. `find_row` accepts a row only when it has every word of the phrase, no other row fits equally well, and the row is not about something else ("exams" is not "exam registration"). A year in the question must be in the row. Before code answers, `_same_facts` (services/reading.py) searches every document this person may see for another date of the same thing; if there is one, the answer shows both, with the names of the documents, and its status is CONFLICT.
+- `services/date_audit.py`: impossible days, wrong weekdays, an end before its start, a year that does not fit the rows around it.
+- `services/answer.py`: `_from_rows` writes the answer without an AI when the plan is complete; `closest_note` adds near facts to "not found"; `Outcome.status` is COMPLETE, PARTIAL, CONFLICT, NOT_AVAILABLE, NOT_VERIFIED or ERROR.
+- `providers/chain.py` (`_wait_for`): waits for the better model when only the slow local one is left.
+- `python -m app.trace_document FILE.pdf --ask "..."` shows what was read and which records answer a question. No AI, no database, nothing is stored.
+**Limits:** it helps with schedules, deadlines and totals in tables. Contracts, papers and rules still need the AI: on 322 questions about such invented PDFs the planner answered none, right or wrong. English words only. Semesters are known as "odd" and "even".
+**Tests:** test_plan.py, test_unseen_schedules.py (24 random schedules, written to PDF and read back), test_trace_document.py, test_tables.py, test_llm_chain.py, AnswerCheck.test.tsx.
+**Interview Q1:** *Why answer without an AI at all?* When the question asks for facts that stand in table rows, the rows are the answer. Code copies them without a mistake, in milliseconds and free. The AI stays for questions that need reading.
+**Interview Q2:** *How do you stop such rules from giving wrong answers?* The plan must be complete: every phrase matches exactly one row and no word of the request is left over. Anything else goes to the AI. Tests check both sides: known facts are found, facts that are not there are never answered.

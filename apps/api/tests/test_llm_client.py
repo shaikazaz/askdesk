@@ -8,7 +8,7 @@ import structlog
 from pydantic import SecretStr
 
 from app.core.config import Settings
-from app.providers.base import LLMError, ProviderNotAvailableError
+from app.providers.base import LLMBusy, LLMError, ProviderNotAvailableError
 from app.providers.openai_compat import (
     OpenAICompatibleLLM,
     build_gemini,
@@ -123,6 +123,16 @@ async def test_a_daily_limit_says_so():
     per_minute = client_for(lambda r: httpx.Response(429, json={"error": "tokens per minute"}))
     with pytest.raises(LLMError, match="rate limited"):
         await per_minute.complete(MESSAGES)
+
+
+@pytest.mark.parametrize(("header", "wait"), [("12", 12.0), ("soon", None), (None, None)])
+async def test_the_limit_per_minute_says_how_long_to_wait(header, wait):
+    """D86: Groq's Retry-After, for LLMChain."""
+    headers = {"retry-after": header} if header else {}
+    llm = client_for(lambda r: httpx.Response(429, json={"error": "per minute"}, headers=headers))
+    with pytest.raises(LLMBusy) as busy:
+        await llm.complete(MESSAGES)
+    assert busy.value.wait == wait
 
 
 async def test_refused_request_raises_with_the_provider_message():

@@ -96,6 +96,9 @@ class Settings(BaseSettings):
     LLM_TEMPERATURE: float = 0.1
     LLM_RETRIES: int = Field(default=1, ge=0, le=3)  # extra tries per provider, then fallback
     LLM_RETRY_BACKOFF_SECONDS: float = 1.0
+    # D86: the free limit per minute is used up: wait this long at most for the better model
+    # before the slow local one answers. 0 = never wait.
+    LLM_BUSY_MAX_WAIT_SECONDS: float = Field(default=45, ge=0, le=90)
 
     # Search and context (SPEC D2-D4, E3)
     SEARCH_VECTOR_TOP_K: int = 40
@@ -165,6 +168,9 @@ class Settings(BaseSettings):
     READ_FURTHER: int = Field(default=1, ge=0, le=3)
     # D83: table rows, differing dates and the parts of a question, read by code
     EVIDENCE_BY_CODE: bool = True
+    # D86: when code found every fact the question asks for, answer with those rows and do not
+    # call the AI at all (services/plan.py)
+    ANSWER_BY_CODE: bool = True
     # At most this many chunks of one document in the answer context (owner, 2026-12-16):
     # one long document (the AY 2025-26 calendar had 5 of 8 sources in Q4) must not crowd
     # out short circulars. The freed places go to the next documents in the ranking.

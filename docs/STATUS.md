@@ -7,6 +7,18 @@ One exception: the owner asked for new screens on 2026-12-23 (D84, below).
 ## Current
 Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fixed or decided (DECISIONS D63-D74, pending the owner), and the Groq checks from 8B are run. The building work is finished. Then the Principal Engineering Review Panel (2026-12-22): docs/review/PANEL-REVIEW.md, 9 small fixes, D75-D78. Next: the owner's hand check (docs/HUMAN-CHECKS.md), the decisions table, then hosting and the deploy (Prompt 10).
 
+## Forensic audit of PDF answers (2026-12-24, D85 + D86)
+- [x] Root causes traced on a real calendar, not guessed: column names lost on continuation pages (D85) and in two-row headers (D86); one busy minute at Groq sent questions to the small local AI; no check of dates over a whole document; wrong reasons for "not found"
+- [x] Questions a table can answer are now answered from its rows by code, without AI: one date or several, CLA-1 to CLA-3, all meetings of a series, everything between two milestones, day counts, totals and differences, wrong dates. Anything that does not fit exactly goes to the AI
+- [x] "Check an answer" shows the status (COMPLETE, PARTIAL, CONFLICT, NOT_AVAILABLE), a trace ID and the facts that were looked up; `python -m app.trace_document` shows how a PDF was read
+- [x] Before code answers, every document the reader may see is searched for another date of the same thing; both dates are then shown with the names of the documents (status CONFLICT)
+- [x] Tests: the 3,039 API tests of the morning in parts (Windows, and Docker for scanned pages), then every test file near answering again on the final code: 955 passed, 1 skipped; repo checks 39 passed; web 245 passed, 2 skipped. Playwright was not run
+- [x] 45 student questions on the calendar, without any AI: 32 of 34 answered right, 0 wrong, 2 left to the AI; 11 of 11 questions that are not in the document were not answered. 107 trick questions found 2 wrong answers, both fixed
+- [x] Not the model, not Top-K: no model, prompt or search number was changed
+- [x] Owner's request: 31 old documents deleted, only the amended calendar stays (backup in private/backups)
+- [ ] Owner: approve D85 and D86; push
+- [ ] Code answers help with tables of dates and totals. Contracts, papers and free text still need the AI, and the small local AI is weak on hard questions
+
 ## Final engineering prompt (2026-12-23, D83 + D84)
 - [x] Answers: every asked part has its own line or is named as missing ("Partial answer"); left-out table rows and second dates are added by code; sums always shown; mid-term dates never given as the regular exam; amended calendar before the old one
 - [x] Screens: library, past chats, staff overview, activity log, start page with last chats and documents, document search and categories, "Changes a part of", common questions and most used documents, "Try again"

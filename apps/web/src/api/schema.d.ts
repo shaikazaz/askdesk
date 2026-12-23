@@ -1835,6 +1835,16 @@ export interface components {
             prompt_version?: string | null;
             /** Latency Ms */
             latency_ms?: number | null;
+            /**
+             * Status
+             * @description COMPLETE, PARTIAL, CONFLICT, ...
+             */
+            status?: string | null;
+            /**
+             * Trace Id
+             * @description The request id in every log line
+             */
+            trace_id?: string | null;
         };
         /** DeviceOut */
         DeviceOut: {

@@ -173,7 +173,29 @@ def _rows(segs: Sequence[Seg]) -> list[Line]:
             rows[-1].append(s)
         else:
             rows.append([s])
+    rows = _side_by_side(rows)
     return [Line(_with_mark(sorted(r, key=lambda s: s.x0))) for r in rows]
+
+
+def _side_by_side(rows: list[list[Seg]]) -> list[list[Seg]]:
+    """D86: of two tables next to each other the left one comes first, also when it is the
+    longer one and ends lower ("Holidays" beside "Festivals on a weekend")."""
+    out = list(rows)
+    for one in rows:
+        box = one[0]
+        if box.box is None:
+            continue
+        for at, other in enumerate(out):
+            if other is one:
+                break
+            right = other[0]
+            shared = min(box.bottom, right.bottom) - max(box.top, right.top)
+            shorter = min(box.bottom - box.top, right.bottom - right.top)
+            if right.box is not None and box.x1 <= right.x0 and shared > 0.5 * shorter:
+                out.remove(one)
+                out.insert(at, one)
+                break
+    return out
 
 
 _MARK = re.compile(r"^(?:[-\u2022*\u25aa\u25cf\u2013]|\(?[A-Za-z0-9]{1,2}(?:\.\d{1,2}){0,3}[.)]?)$")

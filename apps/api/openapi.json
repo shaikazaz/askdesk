@@ -4538,6 +4538,30 @@
               }
             ],
             "title": "Latency Ms"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status",
+            "description": "COMPLETE, PARTIAL, CONFLICT, ..."
+          },
+          "trace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trace Id",
+            "description": "The request id in every log line"
           }
         },
         "type": "object",
