@@ -1,16 +1,20 @@
 """OCR for scanned PDF pages with Tesseract (SPEC C6). Free and local: no data leaves the server.
 
-Used only for pages with no selectable text. One page at a time: the page is rendered to a
-grayscale image (at most OCR_DPI, 300, and fewer for huge pages), given to the `tesseract`
-program through stdin, and released before the next page. Tesseract runs with one thread
-(OMP_THREAD_LIMIT=1) to keep CPU and memory use low on the 8 GB laptop.
+Used for pages with no selectable text, and for pictures on pages with text (D81). One page at
+a time: the page is rendered to a grayscale image (at most OCR_DPI, 300, and fewer for huge
+pages), given to the `tesseract` program through stdin, and released before the next page.
+Tesseract runs with one thread (OMP_THREAD_LIMIT=1) to keep CPU and memory use low on the 8 GB
+laptop.
 """
 
 import io
 import math
 import os
+import re
 import shutil
 import subprocess
+
+from PIL import Image, ImageChops, ImageFilter, ImageOps
 
 from app.core.config import Settings
 from app.core.logging import get_logger
@@ -19,6 +23,9 @@ log = get_logger("app.ingest.ocr")
 
 MAX_PIXELS = 40_000_000  # about A3 at 300 DPI; bigger pages get a lower DPI
 MIN_DPI = 72
+MIN_WORD_CONFIDENCE = 40  # of 100: below it, a picture's shapes read as letters
+SURE_NUMBER_CONFIDENCE = 80  # for a number only the second look at a picture finds
+_NUMBER = re.compile(r"[-+]?\d[\d.,]*%?")
 
 
 class OcrError(Exception):
@@ -50,12 +57,12 @@ class TesseractOcr:
             return self.dpi
         return max(MIN_DPI, int(self.dpi * math.sqrt(MAX_PIXELS / pixels)))
 
-    def image_text(self, png: bytes, dpi: int) -> str:
+    def image_text(self, png: bytes, dpi: int, *extra: str) -> str:
         if self.binary is None:
             raise OcrError("Tesseract is not installed")
         try:
             result = subprocess.run(  # noqa: S603  # fixed program and arguments, no shell
-                [self.binary, "stdin", "stdout", "-l", self.language, "--dpi", str(dpi)],
+                [self.binary, "stdin", "stdout", "-l", self.language, "--dpi", str(dpi), *extra],
                 input=png,
                 capture_output=True,
                 timeout=self.timeout,
@@ -72,12 +79,85 @@ class TesseractOcr:
 
     def __call__(self, page) -> str:
         """OCR one pdfplumber page."""
+        png, dpi = self._png(page)
+        return self.image_text(png, dpi)
+
+    def words(self, page) -> list[dict]:
+        """D81: the words of a picture with their places (points), like pdfplumber gives them.
+        A chart is loose labels and numbers: only their places say which belong together."""
+        png, dpi = self._png(page, only_strokes)
+        words = tsv_words(self.image_text(png, dpi, "--psm", "12", "tsv"), 72 / dpi)
+        if not words:
+            return words
+        # Mode 12 finds loose text but skips a digit standing alone ("9" beside a bar);
+        # mode 6 finds it. Only clear numbers on an empty place are added.
+        again = tsv_words(
+            self.image_text(png, dpi, "--psm", "6", "tsv"), 72 / dpi, SURE_NUMBER_CONFIDENCE
+        )
+        return words + [
+            w
+            for w in again
+            if _NUMBER.fullmatch(w["text"]) and not any(_touch(w, o) for o in words)
+        ]
+
+    def _png(self, page, clean=None) -> tuple[bytes, int]:
         dpi = self.dpi_for(float(page.width), float(page.height))
         image = page.to_image(resolution=dpi).original.convert("L")
+        if clean is not None:
+            image = clean(image)
         buffer = io.BytesIO()
         image.save(buffer, format="PNG")
         del image
-        return self.image_text(buffer.getvalue(), dpi)
+        return buffer.getvalue(), dpi
+
+
+def only_strokes(image: Image.Image) -> Image.Image:
+    """Black strokes on white, without the solid bars and coloured boxes of a chart: beside a
+    bar Tesseract reads "39" as noise, and white text on a dark box is often missed. The
+    background is the picture with everything thinner than a bar removed."""
+    background = image.reduce(2)
+    dilate, erode = ImageFilter.MaxFilter(7), ImageFilter.MinFilter(7)
+    for step in (dilate, erode, erode, dilate):
+        for _ in range(3):
+            background = background.filter(step)
+    background = background.resize(image.size, Image.Resampling.NEAREST)
+    return ImageOps.invert(ImageOps.autocontrast(ImageChops.difference(image, background)))
+
+
+def _touch(a: dict, b: dict) -> bool:
+    return (
+        a["x0"] < b["x1"]
+        and b["x0"] < a["x1"]
+        and a["top"] < b["bottom"]
+        and b["top"] < a["bottom"]
+    )
+
+
+def tsv_words(tsv: str, scale: float, sure: float = MIN_WORD_CONFIDENCE) -> list[dict]:
+    """Tesseract's table output -> words. Top and bottom are those of the whole line, so a
+    "g" that hangs lower does not put a word on another line."""
+    words, line = [], (0.0, 0.0)
+    for raw in tsv.splitlines()[1:]:
+        cells = raw.split("\t")
+        if len(cells) < 12:
+            continue
+        left, top, width, height = (float(x) * scale for x in cells[6:10])
+        if cells[0] == "4":
+            line = (top, top + height)
+        if cells[0] != "5" or not cells[11].strip() or float(cells[10]) < sure:
+            continue
+        words.append(
+            {
+                "text": cells[11].strip(),
+                "x0": left,
+                "x1": left + width,
+                "top": line[0],
+                "bottom": line[1],
+                "size": round(line[1] - line[0], 1),
+                "fontname": "",
+            }
+        )
+    return words
 
 
 def make_ocr(settings: Settings) -> TesseractOcr | None:

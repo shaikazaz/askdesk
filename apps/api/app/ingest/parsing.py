@@ -19,7 +19,7 @@ import io
 import re
 from collections import Counter
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
 
 import docx
@@ -29,6 +29,7 @@ from docx.table import Table
 from docx.text.paragraph import Paragraph
 
 from app.core.logging import get_logger
+from app.ingest.layout import GAP, FoundTable, Seg, page_items, segments
 from app.ingest.ocr import OcrError
 from app.services.demo_only import SYNTHETIC_MARK
 from app.services.files import DOCX_MIME, PDF_MIME
@@ -234,45 +235,30 @@ class _Line:
     top: float
     size: float = 0.0
     bold: bool = False
+    from_picture: bool = False  # D81: read by OCR from a picture on a page with text
 
 
 @dataclass
 class _Page:
-    lines: list[_Line]
-    tables: list[tuple[float, list[TableLine]]] = field(default_factory=list)  # (top, rows)
+    # in reading order: a line, or the rows of one table
+    items: list[_Line | list[TableLine]]
     is_ocr: bool = False
     had_text: bool = True
 
-
-def _pdf_lines(page) -> list[_Line]:
-    lines = []
-    for raw in page.extract_text_lines(return_chars=True, strip=True):
-        chars = [c for c in raw["chars"] if c["text"].strip()]
-        text = raw["text"].strip()
-        if not chars or not text:
-            continue
-        lines.append(
-            _Line(
-                text=text,
-                top=float(raw["top"]),
-                size=round(max(c["size"] for c in chars), 1),
-                bold=all("bold" in (c.get("fontname") or "").lower() for c in chars),
-            )
-        )
-    return lines
+    @property
+    def lines(self) -> list[_Line]:
+        return [x for x in self.items if isinstance(x, _Line)]
 
 
-def _page_tables(page) -> tuple[list[tuple[float, list[TableLine]]], list[tuple]]:
-    """Real tables (2+ rows and 2+ columns) as (top, row texts), and their boxes."""
+def _ruled_tables(page) -> list[tuple[tuple, list[TableLine]]]:
+    """Tables with drawn lines (2+ rows and 2+ columns): (box, row texts)."""
     found = []
-    boxes = []
     for table in page.find_tables():
         rows = table.extract()
         if len(rows) < 2 or max((len(r) for r in rows), default=0) < 2:
             continue  # a box drawn around a paragraph is not a table
-        found.append((float(table.bbox[1]), table_lines(rows)))
-        boxes.append(table.bbox)
-    return found, boxes
+        found.append((table.bbox, table_lines(rows)))
+    return found
 
 
 def _outside(boxes: list[tuple]) -> Callable[[dict], bool]:
@@ -356,12 +342,91 @@ def _tiny_text_layer(lines: list[_Line]) -> bool:
     return letters < _TINY_TEXT_LETTERS or stamp
 
 
-def _read_page(page, ocr: OcrEngine | None) -> _Page:
-    tables, boxes = _page_tables(page)
+_CID = re.compile(r"\(cid:\d+\)|[\ue000-\uf8ff\ufffd]")
+
+
+def _unreadable_text(text: str) -> bool:
+    """D81: a font without a character map gives "(cid:12)(cid:7)": the page looks right on
+    the screen, but its text is lost, so it is read like a scan."""
+    marks = len(_CID.findall(text))
+    return marks >= 10 and marks > 0.2 * len(_CID.sub("", text).split())
+
+
+# D81: text inside a picture (a chart, a stamp, a pasted table) on a page with normal text
+_MIN_PICTURE = (110, 45)  # points: smaller ones are logos and icons
+_MIN_PICTURE_WORDS = 3
+_MAX_PICTURES = 40  # in one document: OCR takes about a second each
+
+
+def _pictures(page, seen: set, words: list[dict], tables: list[tuple]) -> list[tuple]:
+    """The boxes of the pictures worth reading: big enough, not seen before (a letterhead on
+    every page), and without selectable text on top (a scan that already has its text)."""
+    out = []
+    for image in page.images:
+        x0, x1 = max(image["x0"], 0), min(image["x1"], page.width)
+        top, bottom = max(image["top"], 0), min(image["bottom"], page.height)
+        if x1 - x0 < _MIN_PICTURE[0] or bottom - top < _MIN_PICTURE[1]:
+            continue
+        key = (image.get("srcsize"), round(x0), round(top), round(x1), round(bottom))
+        inside = sum(x0 <= w["x0"] <= x1 and top <= w["top"] <= bottom for w in words)
+        in_table = any(a <= x0 and b <= top and x1 <= c and bottom <= d for a, b, c, d in tables)
+        if key in seen or inside >= 5 or in_table or len(seen) >= _MAX_PICTURES:
+            continue
+        seen.add(key)
+        out.append((x0, top, x1, bottom))
+    return out
+
+
+def _placed_text(words: list[dict]) -> str:
+    """The words of a picture as lines: "Level 3 | 56"."""
+    out: list[str] = []
+    for item in page_items(words):
+        if isinstance(item, FoundTable):
+            out += [row.text for row in table_lines([list(r) for r in item.rows])]
+        else:
+            out.append(item.text)
+    return "\n".join(out)
+
+
+def _picture_lines(page, box: tuple, ocr: OcrEngine) -> list[_Line]:
+    placed = getattr(ocr, "words", None)  # a plain function (tests) gives text only
+    try:
+        crop = page.crop(box)
+        text = _placed_text(placed(crop)) if placed else ocr(crop)
+    except OcrError as exc:
+        log.warning("ocr_picture_failed", page=page.page_number, error=str(exc))
+        return []
+    lines = [" ".join(raw.split()).strip(_EDGE_JUNK + " ") for raw in text.splitlines()]
+    lines = [x for x in lines if _ALNUM.search(x)]
+    words = [w for x in lines for w in x.split() if _REAL_WORD.search(w) or w.isdigit()]
+    if len(words) < _MIN_PICTURE_WORDS:
+        return []  # a photo
+    return [_Line("\n".join(lines), float(box[1]), from_picture=True)]
+
+
+def _read_page(page, ocr: OcrEngine | None, seen_pictures: set | None = None) -> _Page:
+    ruled = _ruled_tables(page)
+    boxes = [box for box, _ in ruled]
     text_page = page.filter(_outside(boxes)) if boxes else page
-    lines = _pdf_lines(text_page)
-    if tables or (lines and not (ocr is not None and _tiny_text_layer(lines))):
-        return _Page(lines, tables)
+    words = text_page.extract_words(extra_attrs=["size", "fontname"])
+    plain = [_Line(s.text, s.top) for s in segments(words)]
+    scan = not ruled and (not plain or _tiny_text_layer(plain))
+    if ocr is not None and _unreadable_text(" ".join(w["text"] for w in words)):
+        scan = True
+    if not scan or (plain and ocr is None):
+        seen = seen_pictures if seen_pictures is not None else set()
+        pictures = [] if ocr is None else _pictures(page, seen, words, boxes)
+        items: list[_Line | list[TableLine]] = []
+        for item in page_items(words, [*boxes, *pictures]):
+            if isinstance(item, FoundTable):
+                items.append(table_lines([list(r) for r in item.rows]))
+            elif not isinstance(item, Seg):
+                items.append(_Line(item.text, item.top, item.size, item.bold))
+            elif item.box is not None and item.box < len(boxes):
+                items.append(ruled[item.box][1])
+            elif item.box is not None and ocr is not None:
+                items += _picture_lines(page, pictures[item.box - len(boxes)], ocr)
+        return _Page(items)
     if ocr is None:
         return _Page([], had_text=False)
     try:
@@ -369,7 +434,7 @@ def _read_page(page, ocr: OcrEngine | None) -> _Page:
     except OcrError as exc:
         log.warning("ocr_page_failed", page=page.page_number, error=str(exc))
         text = ""
-    return _Page(_ocr_lines(text), is_ocr=True, had_text=False)
+    return _Page(list(_ocr_lines(text)), is_ocr=True, had_text=False)
 
 
 _DATE_IN_LINE = re.compile(
@@ -419,6 +484,8 @@ def _is_heading(line: _Line, body_size: float, is_ocr: bool) -> bool:
     text = line.text
     if not any(ch.isalpha() for ch in text) or text.endswith((".", ",", ";", ":")):
         return False
+    if GAP in text and not is_ocr:  # D81: "Bill to | Bank": two things on one line
+        return False
     if is_ocr:
         return _is_ocr_heading(text)
     if len(text) > _MAX_HEADING_CHARS or _has_date_or_amount(text):
@@ -428,6 +495,15 @@ def _is_heading(line: _Line, body_size: float, is_ocr: bool) -> bool:
     bigger = line.size >= body_size * 1.15
     short_bold = line.bold and line.size >= body_size and len(text.split()) <= 12
     return bigger or short_bold
+
+
+def _same_heading(before: tuple[_Line, int], item: _Line, page: int) -> bool:
+    """D81: the second line of a heading that is too long for one line."""
+    line, at = before
+    close = 0 < item.top - line.top <= 1.7 * max(item.size, 1.0)
+    alike = line.size == item.size and line.bold == item.bold
+    numbered = bool(re.match(r"\d", item.text))
+    return at == page and close and alike and not numbered and len(line.text) >= 25
 
 
 def _letters(text: str) -> str:
@@ -455,7 +531,7 @@ class _RepeatedLines:
     """
 
     def __init__(self, pages: list[_Page]) -> None:
-        self.positions: set[tuple[int, float]] = set()  # (page index, line top)
+        self.positions: set[tuple[int, float, str]] = set()  # (page index, line top, text)
         self.words: set[str] = set()  # letterhead words, e.g. {"college", "nagar"}
         if len(pages) < 3:
             return
@@ -467,6 +543,8 @@ class _RepeatedLines:
             # stay in the text, or the guard (demo_only.is_synthetic_test) never sees it
             lines = [ln for ln in page.lines if ln.text and not _SYNTHETIC.search(ln.text)]
             if not page.is_ocr:
+                # by place on the page: with columns the footer is not the last line read
+                lines = sorted((x for x in lines if not x.from_picture), key=lambda x: x.top)
                 for ln in {id(x): x for x in lines[:1] + lines[-1:]}.values():
                     exact.setdefault(_DIGITS.sub("#", ln.text), []).append((i, ln))
                 continue
@@ -484,12 +562,12 @@ class _RepeatedLines:
         for members in [*exact.values(), *(m for _, m in fuzzy)]:
             if len({i for i, _ in members}) >= need:
                 for i, ln in members:
-                    self.positions.add((i, ln.top))
+                    self.positions.add((i, ln.top, ln.text))
                     self.words.update(
                         w for w in re.findall(r"[a-z]+", ln.text.lower()) if len(w) > 1
                     )
 
-    def __contains__(self, place: tuple[int, float]) -> bool:
+    def __contains__(self, place: tuple[int, float, str]) -> bool:
         return place in self.positions
 
 
@@ -528,14 +606,16 @@ def _flush(
 def parse_pdf(data: bytes, *, ocr: OcrEngine | None = None) -> ParsedDocument:
     pages: list[_Page] = []
     sizes: Counter[float] = Counter()
+    pictures: set = set()  # already read (a letterhead picture on every page)
     try:
         with pdfplumber.open(io.BytesIO(data)) as pdf:
             for page in pdf.pages:
-                read = _read_page(page, ocr)
+                read = _read_page(page, ocr, pictures)
                 pages.append(read)
                 if not read.is_ocr:
                     for ln in read.lines:
-                        sizes[ln.size] += len(ln.text)
+                        if not ln.from_picture:
+                            sizes[ln.size] += len(ln.text)
                 page.close()  # frees the page's cached objects
     except SoftTimeLimitExceeded:
         raise  # the 5-minute limit must reach the task, not become "unreadable"
@@ -550,13 +630,19 @@ def parse_pdf(data: bytes, *, ocr: OcrEngine | None = None) -> ParsedDocument:
     # D80: (columns, title) of the last table, while nothing but tables followed it: a table
     # that goes on over the page break keeps its title
     open_table: tuple[str, str] | None = None
+    # D81: a heading with nothing under it yet. If the next line is a heading too, it would
+    # vanish ("Norvale Limited" above "Annual Report 2024-25"): then it is kept as text.
+    waiting: tuple[_Line, int] | None = None
+
     for number, page in enumerate(pages, start=1):
-        items: list[tuple[float, _Line | list[TableLine]]] = [(ln.top, ln) for ln in page.lines]
-        items += page.tables
-        items.sort(key=lambda item: item[0])
         buffer: list[str] = []
-        for _top, item in items:
-            if isinstance(item, list):  # a table: one block per row
+        for item in page.items:
+            if isinstance(item, _Line) and item.from_picture:
+                _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
+                blocks.append(Block(f"Text in a picture:\n{item.text}", number, section, True))
+                waiting = None
+            elif isinstance(item, list):  # a table: one block per row
+                waiting = None
                 above = _title_above(buffer[-1]) if buffer else None
                 _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
                 for row in item:
@@ -573,16 +659,26 @@ def parse_pdf(data: bytes, *, ocr: OcrEngine | None = None) -> ParsedDocument:
                 blocks.append(Block(item.text, number, section, True, True, section))
             elif not item.text:  # paragraph break in OCR text
                 _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
-            elif (number - 1, item.top) in repeated:  # header, footer or letterhead
+            elif (number - 1, item.top, item.text) in repeated:  # header, footer or letterhead
                 continue
             elif _is_heading(item, body_size, page.is_ocr):
                 _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
-                section = item.text[:300]
+                heading = item
+                if waiting is not None and _same_heading(waiting, item, number):
+                    heading = replace(item, text=f"{waiting[0].text} {item.text}")
+                    waiting = None
+                before, waiting = waiting, None
+                section = heading.text[:300]
+                if before is not None:
+                    blocks.append(Block(before[0].text, before[1], section))
+                waiting = None if page.is_ocr else (heading, number)
                 open_table = None
             else:
                 buffer.append(item.text)
-                open_table = None
+                open_table = waiting = None
         _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
+    if waiting is not None:
+        blocks.append(Block(waiting[0].text, waiting[1], section))
     return ParsedDocument(
         blocks=blocks,
         page_count=len(pages),

@@ -407,3 +407,55 @@ def test_ocr_lines_get_the_date_repair():
     assert _clean_ocr_line('last teaching day will now be 02"4 December 2026') == (
         "last teaching day will now be 02 December 2026"
     )
+
+
+# --- D81: charts and pictures on a page with text ---------------------------------------------
+
+
+class ChartPage:
+    """A bar chart as Tesseract gets it: label, solid bar, value right of the bar."""
+
+    width, height = 360, 150
+
+    def __init__(self, values=(30, 39, 56)):
+        self.values = values
+
+    def to_image(self, resolution):
+        from types import SimpleNamespace
+
+        from PIL import Image, ImageDraw, ImageFont
+
+        k = resolution / 72
+        image = Image.new("RGB", (int(self.width * k), int(self.height * k)), "white")
+        draw = ImageDraw.Draw(image)
+        font = ImageFont.load_default(size=11 * k)
+        for i, value in enumerate(self.values):
+            y = 20 + 40 * i
+            draw.text((10 * k, y * k), f"Level {i + 1}", fill="black", font=font)
+            bar = (90 * k, (y - 3) * k, (90 + 3 * value) * k, (y + 15) * k)
+            draw.rectangle(bar, fill="#5b84b1")
+            draw.text(((96 + 3 * value) * k, y * k), str(value), fill="black", font=font)
+        return SimpleNamespace(original=image)
+
+
+def test_a_chart_keeps_each_value_beside_its_label():
+    from app.ingest.parsing import _placed_text
+
+    lines = _placed_text(TesseractOcr().words(ChartPage())).splitlines()
+    assert lines == ["Level 1 | 30", "Level 2 | 39", "Level 3 | 56"]
+
+
+def test_a_digit_standing_alone_in_a_chart_is_read():
+    from app.ingest.parsing import _placed_text
+
+    lines = _placed_text(TesseractOcr().words(ChartPage((40, 9, 8)))).splitlines()
+    assert lines == ["Level 1 | 40", "Level 2 | 9", "Level 3 | 8"]
+
+
+def test_unsure_words_of_a_picture_are_left_out():
+    head = "level\tpage\tblock\tpar\tline\tword\tleft\ttop\twidth\theight\tconf\ttext"
+    line = "4\t1\t1\t1\t1\t0\t10\t20\t200\t30\t-1\t"
+    good = "5\t1\t1\t1\t1\t1\t10\t22\t60\t20\t91.5\tLevel"
+    noise = "5\t1\t1\t1\t1\t2\t90\t22\t60\t20\t12.0\t|l|"
+    (word,) = ocr_module.tsv_words("\n".join([head, line, good, noise]), 0.5)
+    assert (word["text"], word["x0"], word["top"], word["bottom"]) == ("Level", 5, 10, 25)

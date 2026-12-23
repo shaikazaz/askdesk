@@ -122,3 +122,21 @@ def test_a_docx_timeout_is_not_reported_as_a_damaged_file(monkeypatch):
     monkeypatch.setattr(parsing.docx, "Document", slow)
     with pytest.raises(SoftTimeLimitExceeded):
         parsing.parse_docx(b"PK...")
+
+
+# --- D81: headings that would vanish, unreadable fonts, pictures on text pages ----------------
+
+
+def test_a_heading_with_nothing_under_it_is_kept_as_text():
+    title = Para("Norvale Limited", size=20, bold=True)
+    report = Para("Annual Report", size=15, bold=True)
+    pdf = build_pdf([[title, report, Para("The board met four times in the year.")]])
+    text = "\n".join(f"{b.section} {b.text}" for b in parse_pdf(pdf).blocks)
+    assert "Norvale Limited" in text and "Annual Report" in text
+
+
+def test_letters_without_a_character_map_count_as_unreadable():
+    from app.ingest.parsing import _unreadable_text
+
+    assert _unreadable_text("(cid:12)(cid:7)(cid:3)" * 10)
+    assert not _unreadable_text("A normal page with one odd sign (cid:12) in it.")
