@@ -24,8 +24,9 @@ or date is named here: words are compared with words.
 
 import datetime as dt
 import re
+from collections import Counter
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal, InvalidOperation
 
 from app.services.calculations import asked_sums
@@ -34,6 +35,7 @@ from app.services.datecheck import find_dates
 from app.services.rows import SERIAL, Row, plain, rows_of, semester_of
 
 MAX_FACTS = 40
+MAX_MOVE_DAYS = 200  # a revised date is at most so far from the first one
 
 # --- words -------------------------------------------------------------------------------------
 
@@ -221,7 +223,24 @@ def _scopes(question: str, rows: Sequence[Row]) -> list[str | None]:
 
 
 def _days(row: Row) -> tuple[dt.date, ...]:
-    return tuple(d.day for d in find_dates(row.text))
+    return row.days
+
+
+_LETTERHEAD = re.compile(r"\bref\b|\breference\b|\bcircular\b|\bletter\b|\bdated\b", re.I)
+
+
+def _real_tables(rows: Sequence[Row]) -> list[Row]:
+    """A letterhead ("Ref: ADC/21, dated: 01.12.2026") looks like a row: columns that no other
+    row has, named like one. It counts as a sentence."""
+    shared = Counter(tuple(r.cells) for r in rows)
+    return [
+        replace(r, cells={})
+        if shared[tuple(r.cells)] == 1
+        and any(_LETTERHEAD.search(k) for k in r.cells)
+        and not any(SERIAL.match(v) for v in r.cells.values())
+        else r
+        for r in rows
+    ]
 
 
 def find_row(phrase: str, rows: Sequence[Row], scope: str | None, *, extra=frozenset()):
@@ -271,8 +290,8 @@ def _closest_name(
 
 
 def _title(row: Row, scope: str | None) -> str:
-    if row.under:
-        return row.under
+    if row.under and len(row.under) <= 70 and not re.search(r"^[a-z]|\.\s|\.$", row.under):
+        return row.under  # a title, not half a sentence that stood above the table
     return f"{scope.capitalize()} semester" if scope else ""
 
 
@@ -761,24 +780,31 @@ def _by_check(question: str, rows: Sequence[Row]) -> Plan | None:
 # --- another document says something else ------------------------------------------------------
 
 
+def enough_words(count: int) -> int:
+    """How many words of a name another text must share to be about the same thing."""
+    return min(count, max(2, round(0.7 * count)))
+
+
 def other_dates(plan: Plan, others: Sequence[Row]) -> list[Row]:
     """Rows and sentences of other documents that date one of the plan's facts differently."""
     out = []
     for fact in plan.facts:
         row = fact.rows[0]
         name, days = words_of(row.name), set(_days(row))
-        if len(name) < 2 or not days:
-            continue
         # what makes it this thing and no other: "winter" break, "release" of a schedule
         own = name - (_GENERIC - _ABOUT) - _PEOPLE - _ONE_KIND - {"regular"}
+        if not days or (len(name) < 2 and not own):
+            continue
         for other in others:
             theirs = set(_days(other))
             if not theirs or theirs <= days:
                 continue
+            if min(abs((a - b).days) for a in theirs for b in days) > MAX_MOVE_DAYS:
+                continue  # Good Friday of another year is no other date of this one
             if row.semester and other.semester and row.semester != other.semester:
                 continue
             about = words_of(other.about)
-            if own <= about and len(name & about) >= max(2, round(0.7 * len(name))):
+            if own <= about and len(name & about) >= enough_words(len(name)):
                 out.append(other)
     return list({(r.hit.document.id, r.text): r for r in reversed(out)}.values())[::-1][:6]
 
@@ -790,7 +816,7 @@ def words_to_search(plan: Plan) -> list[list[list[str]]]:
     for fact in plan.facts:
         printed = fact.rows[0].name
         name = words_of(printed)
-        if len(name) >= 2 and _days(fact.rows[0]):
+        if (len(name) >= 2 or name - _GENERIC) and _days(fact.rows[0]):
             out[name] = [_forms(word, printed) for word in sorted(name)]
     return list(out.values())
 
@@ -858,7 +884,7 @@ def make_plan(
     """pieces: the text pieces of the documents that count (current editions of the academic
     year asked for), best document first. The first document that has every fact is the plan's;
     None: not a question of these kinds."""
-    documents = [rows_of(hits) for hits in pieces.values() if hits]
+    documents = [_real_tables(rows_of(hits)) for hits in pieces.values() if hits]
     best: Plan | None = None
     titles = " ".join(rows[0].hit.document.title or "" for rows in documents if rows)
     everything = [r for rows in documents for r in rows]

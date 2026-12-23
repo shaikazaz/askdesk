@@ -28,7 +28,7 @@ from app.models import Chunk, Document
 from app.services.context import Context, build_context
 from app.services.evidence import ROW_DOCUMENTS, Evidence, current_pieces, gather
 from app.services.permissions import Viewer, visible_chunks
-from app.services.plan import Plan, other_dates, words_to_search
+from app.services.plan import Plan, enough_words, other_dates, words_to_search
 from app.services.retrieve import Retrieval
 from app.services.rows import rows_of
 from app.services.search import ROW_MARKER, SearchHit, any_word_query, search_in_document
@@ -213,7 +213,7 @@ async def _same_facts(
             .where(
                 Chunk.document_id.not_in(read),
                 Chunk.tsv.op("@@")(any_of),
-                share >= max(2, round(0.7 * len(groups))),
+                share >= enough_words(len(groups)),
                 func.coalesce(Chunk.embed_text, "").not_like(f"%{ROW_MARKER}%"),  # no single rows
             )
             .order_by(share.desc(), Document.doc_date.desc().nulls_last(), Chunk.id)

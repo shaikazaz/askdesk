@@ -567,3 +567,38 @@ def test_another_break_is_not_another_date_of_this_break():
     storm = "Storm notice\nThursday, 04 November 2031 is declared a holiday for students."
     docs = plant(plan) | plant(storm, title="Storm Notice")
     assert gather("When is the winter break?", docs, years={2031}).direct
+
+
+def test_a_corrected_date_is_named_and_the_old_one_does_not_count():
+    """A notice prints "Printed as" and "Read as" in two columns: showing both dates without
+    the column names was as good as a wrong answer."""
+    notice = "Corrigendum\nS. No.: 6., Occasion: Harvest Feast, Printed as: 08.04.2032, Read as: "
+    notice += "07.04.2032, Day: Wednesday"
+    days = "Days off\n" + "\n".join([
+        "S. No.: 5., Occasion: Spring Feast, Date: 26.03.2032, Day: Friday",
+        "S. No.: 6., Occasion: Harvest Feast, Date: 08.04.2032, Day: Thursday",
+    ])  # fmt: skip
+    one = plant(notice, title="Corrigendum")
+    text = text_of(gather("When is the Harvest Feast?", one, years={2031}).plan)
+    assert "Printed as 08.04.2032, Read as 07.04.2032" in text
+    # what is on the old day: nothing, in the corrected notice
+    assert not gather("What is on 8 April 2032?", one, years={2031}).direct
+    both = dict([paper("List of days off", dt.date(2031, 12, 1), [days]),
+                 paper("Corrigendum", dt.date(2031, 12, 10), [notice])])  # fmt: skip
+    evidence = gather("When is the Harvest Feast?", both, years={2031})
+    assert evidence.plan.conflicts and "07.04.2032" in text_of(evidence.plan)
+    assert not gather("When is the Spring Feast?", both, years={2031}).plan.conflicts
+
+
+def test_a_letterhead_with_a_date_is_no_table_row():
+    letter = "Works Office\nRef: WO/21, dated: 01 December 2031\nAll gates stay open."
+    docs = plant(letter, title="Gate Notice") | plant(EVENTS)
+    assert not gather("What is happening on 1 December 2031?", docs, years={2031}).direct
+
+
+def test_the_same_feast_a_year_before_is_no_conflict():
+    old = "Days off\n" + task("Harvest Feast", "18.04.2031")
+    new = "Days off\n" + task("Harvest Feast", "07.04.2032")
+    docs = dict([paper("Days off, new", dt.date(2031, 12, 1), [new]),
+                 paper("Days off, old", dt.date(2030, 12, 1), [old])])  # fmt: skip
+    assert gather("When is the Harvest Feast?", docs, years=None).plan.complete

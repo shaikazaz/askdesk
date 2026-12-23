@@ -418,6 +418,24 @@ def missing_parts(answer: str) -> list[str]:
     return parts
 
 
+_PLACEHOLDER = re.compile(r"(not in the documents\**\s*:\s*)<([^<>\n]+)>", re.I)
+
+
+def without_placeholder(answer: str) -> str:
+    """D86: a small AI copies the brackets of "Not in the documents: <part>" from the prompt."""
+    return _PLACEHOLDER.sub(r"\1\2", answer)
+
+
+def only_missing(answer: str, question: str) -> bool:
+    """D86: every line only says what is not in the documents. A source marker on such a line
+    does not make it an answer; a line with a number of its own may hold a fact."""
+    lines = [x for x in answer.splitlines() if x.strip()]
+    asked = numbers_in(question)
+    return bool(lines) and all(
+        NOT_IN_DOCUMENTS.match(x) and numbers_in(_MARKER.sub(" ", x)) <= asked for x in lines
+    )
+
+
 def without_missing(answer: str) -> str:
     """The answer without the lines missing_parts reads."""
     lines = [x for x in answer.splitlines() if not _NOT_IN_DOCUMENTS_ANYWHERE.search(x)]

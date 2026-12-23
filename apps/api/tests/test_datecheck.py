@@ -192,3 +192,23 @@ def test_a_weekday_the_ai_made_up_is_corrected(answer, expected):
         "Meeting: 30th Council, Date: 30.10.2026, Day: Wednesday",
     ]
     assert with_right_weekdays(answer, sources) == expected
+
+
+RANGES = [
+    "Exams: 30.11.2026 to 12.12.2026, Monday to Saturday [S1]",
+    "The exams run from 30 November 2026 to 12 December 2026 (Monday to Saturday).",
+    "Exams: 30.11.2026 \u2013 12.12.2026, Monday \u2013 Saturday",
+    "From 01.07.2026 to 31.07.2026, Monday to Friday, 9 am",
+    "Held on 30.11.2026 and 12.12.2026, Monday and Saturday",
+]
+
+
+@pytest.mark.parametrize("line", RANGES)
+def test_the_weekdays_of_a_range_belong_to_no_single_date(line):
+    """D86: the demo showed "the document lists this date as Monday, but 12.12.2026 is a
+    Saturday" for a right row, and "Monday to Friday" could become "Friday to Friday"."""
+    row = "Activity: Exams, Date(s): 30.11.2026 to 12.12.2026, Day: Monday to Saturday"
+    assert date_warnings(line, [row]) == []
+    assert date_warnings(line, [line]) == []
+    assert with_right_weekdays(line, []) == line
+    assert with_right_weekdays(line, [row]) == line

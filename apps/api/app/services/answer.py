@@ -73,8 +73,10 @@ from app.services.grounding import (
     ground_answer,
     missing_parts,
     numbers_in,
+    only_missing,
     question_counts,
     without_missing,
+    without_placeholder,
 )
 from app.services.language import language_note
 from app.services.permissions import Viewer, document_filter
@@ -1140,9 +1142,10 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         ctx.trace["raw_answer"] = full
     if cut:
         full = _finished_part(full)
+    full = without_placeholder(full)
     allowed = set(sources)
     check = check_citations(full, allowed)
-    if gate.not_found or not check.has_citations:
+    if gate.not_found or not check.has_citations or only_missing(full, standalone):
         # D81: only "Not in the documents: ..." is an honest "not found", not a failed check
         nothing = gate.not_found or bool(missing_parts(full))
         if not nothing:

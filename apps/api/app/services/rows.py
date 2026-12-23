@@ -20,6 +20,10 @@ _TWO_DATES = re.compile(r"(\d{1,2}[./-]\d{1,2}[./-]\d{4})\s+(?=\d{1,2}[./-]\d{1,
 _TWO_DAYS = re.compile(rf"\b({WEEKDAY})\s+(?={WEEKDAY}\b)", re.I)
 ODD_EVEN = re.compile(r"\b(odd|even)\b", re.I)
 _MAX_TITLE = 100
+# "Earlier Date" beside "Revised Date", "Printed as" beside "Read as": no longer the date
+_OLD_COLUMN = re.compile(
+    r"\b(?:earlier|old|existing|original(?:ly)?|previous(?:ly)?|printed|superseded|instead)\b", re.I
+)
 
 
 def plain(text: str) -> str:
@@ -59,11 +63,21 @@ class Row:
         found = find_dates(self.text)
         return found[0].day if found else dt.date.max
 
+    @property
+    def days(self) -> tuple[dt.date, ...]:
+        """Its dates, without the ones a correction replaces (when it prints the new ones)."""
+        old = " ".join(v for k, v in self.cells.items() if _OLD_COLUMN.search(k))
+        valid = " ".join(v for k, v in self.cells.items() if not _OLD_COLUMN.search(k))
+        text = valid if old and find_dates(old) and find_dates(valid) else self.text
+        return tuple(d.day for d in find_dates(text))
+
     def line(self, without: str = "") -> str:
-        """The row as an answer line: "National Youth Day: 12.01.2027, Tuesday"."""
+        """The row as an answer line: "National Youth Day: 12.01.2027, Tuesday". With several
+        columns of dates each one is named: "Ugadi: Printed as 08.04.2027, Read as 07.04.2027"."""
+        dated = [k for k, v in self.cells.items() if find_dates(v)]
         values = [
-            spans(v)
-            for v in self.cells.values()
+            f"{k} {spans(v)}" if len(dated) > 1 and k in dated else spans(v)
+            for k, v in self.cells.items()
             if not SERIAL.match(v) and plain(v) != plain(without)
         ]
         return f"{values[0]}: {', '.join(values[1:])}" if len(values) > 1 else "".join(values)

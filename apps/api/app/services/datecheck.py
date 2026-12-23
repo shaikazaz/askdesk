@@ -115,36 +115,53 @@ def _touch(line: str, a_start: int, a_end: int, b_start: int, b_end: int) -> boo
     return _touches(line, a_end, b_start) or _touches(line, b_end, a_start)
 
 
-def printed_weekdays(text: str) -> list[tuple[dt.date, int]]:
-    """(date, weekday the text prints for it) for each unambiguous pair, line by line.
+_JOINED = re.compile(r"[\s(),]*(?:to|till|until|and|&|-|\u2013|\u2014)[\s(),]*", re.I)
+
+
+def _listed(line: str, a_start: int, a_end: int, b_start: int, b_end: int) -> bool:
+    """Two dates, or two weekdays, side by side or joined: "Monday to Saturday"."""
+    if _touch(line, a_start, a_end, b_start, b_end):
+        return True
+    between = line[a_end:b_start] if a_end <= b_start else line[b_end:a_start]
+    return _JOINED.fullmatch(between) is not None
+
+
+def _pairs(line: str) -> list[tuple[FoundDate, re.Match[str]]]:
+    """Each date with the weekday that belongs to it and to no other date.
 
     A pair must stand alone: a weekday that touches two dates, a weekday next to another
     weekday ("Tuesday Thursday") or a date next to another date ("18.12.2025 19.12.2025")
-    is part of a list whose columns may have been merged (OCR tables), so it is skipped."""
-    pairs: list[tuple[dt.date, int]] = []
-    for line in text.splitlines():
-        dates = find_dates(line)
-        if not dates:
+    is part of a list whose columns may have been merged (OCR tables), so it is skipped.
+    D86: so is a range; in "30.11.2026 to 12.12.2026, Monday to Saturday" the Monday stands
+    beside 12.12.2026 and belongs to 30.11.2026."""
+    dates, weekdays = find_dates(line), list(_WEEKDAY.finditer(line))
+    pairs = []
+    for match in weekdays:
+        near = [d for d in dates if _touch(line, match.start(), match.end(), d.start, d.end)]
+        if len(near) != 1:
             continue
-        weekdays = list(_WEEKDAY.finditer(line))
-
-        for match in weekdays:
-            near = [d for d in dates if _touch(line, match.start(), match.end(), d.start, d.end)]
-            if len(near) != 1:
-                continue
-            day = near[0]
-            in_weekday_list = any(
-                other is not match
-                and _touch(line, match.start(), match.end(), other.start(), other.end())
-                for other in weekdays
-            )
-            in_date_list = any(
-                other is not day and _touch(line, day.start, day.end, other.start, other.end)
-                for other in dates
-            )
-            if not in_weekday_list and not in_date_list:
-                pairs.append((day.day, _WEEKDAY_NAMES[match.group(1).lower()]))
+        day = near[0]
+        in_weekday_list = any(
+            other is not match
+            and _listed(line, match.start(), match.end(), other.start(), other.end())
+            for other in weekdays
+        )
+        in_date_list = any(
+            other is not day and _listed(line, day.start, day.end, other.start, other.end)
+            for other in dates
+        )
+        if not in_weekday_list and not in_date_list:
+            pairs.append((day, match))
     return pairs
+
+
+def printed_weekdays(text: str) -> list[tuple[dt.date, int]]:
+    """(date, weekday the text prints for it) for each unambiguous pair, line by line."""
+    return [
+        (day.day, _WEEKDAY_NAMES[match.group(1).lower()])
+        for line in text.splitlines()
+        for day, match in _pairs(line)
+    ]
 
 
 def date_warnings(answer: str, sources: list[str]) -> list[str]:
@@ -192,16 +209,9 @@ def with_right_weekdays(answer: str, sources: list[str]) -> str:
     printed = {pair for text in sources for pair in _weekdays_by_place(text)}
     lines = answer.split("\n")
     for i, line in enumerate(lines):
-        dates, names = find_dates(line), list(_WEEKDAY.finditer(line))
-        for name in reversed(names):
-            near = [d for d in dates if _touch(line, name.start(), name.end(), d.start, d.end)]
-            if len(near) != 1:
-                continue
-            day, said = near[0].day, _WEEKDAY_NAMES[name[1].lower()]
+        for found, name in reversed(_pairs(line)):
+            day, said = found.day, _WEEKDAY_NAMES[name[1].lower()]
             if said != day.weekday() and (day, said) not in printed:
-                lines[i] = (
-                    lines[i][: name.start()]
-                    + WEEKDAY_FULL[day.weekday()]
-                    + (lines[i][name.end() :])
-                )
+                line = line[: name.start()] + WEEKDAY_FULL[day.weekday()] + line[name.end() :]
+        lines[i] = line
     return "\n".join(lines)

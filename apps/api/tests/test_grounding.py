@@ -12,8 +12,10 @@ from app.services.grounding import (
     ground_answer,
     move_markers_before_stop,
     numbers_in,
+    only_missing,
     shared_run,
     split_sentences,
+    without_placeholder,
 )
 
 
@@ -744,3 +746,25 @@ def test_a_day_outside_the_period_is_still_removed():
     text = "On 9 October 2026 the mid exams take place (05.10.2026 to 08.10.2026) [S1]."
     question = "Is there any class on 9 October 2026?"
     assert ground_answer(text, {1: EXAMS}, question=question).kept == 0
+
+
+@pytest.mark.parametrize(
+    ("answer", "nothing"),
+    [
+        ("Not in the documents: the fee [S1]", True),
+        ("**Not in the documents:** the 3rd exam.\nNot in the documents: the hall", True),
+        ("Not in the documents: the fee. The exam is on 24.05.2027 [S1]", False),
+        ("The exam is on 24.05.2027 [S1]\nNot in the documents: the fee", False),
+        ("The fee is not in the documents, but the hall is B [S1]", False),
+        ("", False),
+    ],
+)
+def test_a_reply_that_only_says_what_is_missing(answer, nothing):
+    assert only_missing(answer, "When is the 3rd exam and what is the fee?") is nothing
+
+
+def test_brackets_copied_from_the_prompt_are_removed():
+    assert without_placeholder("Not in the documents: <the fee> [S1]") == (
+        "Not in the documents: the fee [S1]"
+    )
+    assert without_placeholder("Marks <40 fail, >75 pass") == "Marks <40 fail, >75 pass"

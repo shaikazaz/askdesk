@@ -989,12 +989,16 @@ async def test_the_first_answer_stays_when_reading_on_finds_nothing(
     assert len(done["citations"]) == 1
 
 
-async def test_only_missing_parts_is_an_honest_not_found(app, db_client, member):
-    use_llm(app, "Not in the documents: the date of the DBMS exam.")
+@pytest.mark.parametrize("part", ["the date of the DBMS exam.", "<the DBMS exam date> [S1]"])
+async def test_only_missing_parts_is_an_honest_not_found(app, db_client, member, part):
+    """D86: the local AI wrote "Not in the documents: <...> [S1]"; the source marker made it look
+    like an answer, and the brackets of the prompt reached the student."""
+    use_llm(app, f"Not in the documents: {part}")
     _, events = await ask(db_client, "When is the DBMS exam?")
     done = last(events)
     assert done["answer_type"] == "not_found"
     assert "couldn't check my answer" not in done["content"]
+    assert "<" not in done["content"]
 
 
 @pytest.mark.parametrize(
