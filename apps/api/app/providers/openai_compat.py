@@ -10,6 +10,7 @@ provider chain can retry or fall back. API keys are sent in a header and never l
 
 import json
 from collections.abc import AsyncIterator, Callable, Sequence
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -18,6 +19,7 @@ from app.core.config import Settings
 from app.core.logging import get_logger
 from app.providers.base import (
     ChatMessage,
+    LLMCut,
     LLMError,
     LLMNoRetry,
     LLMResult,
@@ -133,7 +135,7 @@ class OpenAICompatibleLLM:
             self._check_finish(data["choices"][0])
             if not text.strip() and data["choices"][0].get("finish_reason") == "length":
                 # 9C2 AN5: reasoning used the whole budget: not an answer, try the next one
-                raise LLMError(f"{self.provider}: the reply was cut before any text")
+                raise LLMCut(f"{self.provider}: the reply was cut before any text")
         usage = _usage(data.get("usage"))
         self._check_usage(messages, usage)
         return LLMResult(
@@ -164,7 +166,7 @@ class OpenAICompatibleLLM:
                             usage = _usage(event["usage"])
                             self._check_usage(messages, usage)
                             if on_usage:
-                                on_usage(usage)
+                                on_usage(replace(usage, cut=cut))
                         for choice in event.get("choices") or []:
                             self._check_finish(choice)
                             cut = cut or choice.get("finish_reason") == "length"
@@ -175,7 +177,7 @@ class OpenAICompatibleLLM:
             except httpx.TransportError as exc:  # also a timeout in the middle of the stream
                 raise LLMError(f"{self.provider}: connection failed ({_name(exc)})") from exc
         if cut and not got_text:  # 9C2 AN5: an empty, cut reply: let the chain fall back
-            raise LLMError(f"{self.provider}: the reply was cut before any text")
+            raise LLMCut(f"{self.provider}: the reply was cut before any text")
 
 
 def _name(exc: Exception) -> str:

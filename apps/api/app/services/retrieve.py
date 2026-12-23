@@ -61,6 +61,8 @@ class Retrieval:
     named: list[str] = field(default_factory=list)  # D80: titles of the documents it names
     years: set[int] | None = None  # D80: the academic years it is about (None: any)
     per_document: int = 0  # chunks of one document the context may take
+    # D81: the question and its parts with their vectors, to search inside one document
+    asked: list[tuple[str, Sequence[float] | None]] = field(default_factory=list)
 
     @property
     def catalog_titles(self) -> list[str]:
@@ -230,6 +232,7 @@ async def retrieve(
             merged = replace(merged, candidates=ordered, hits=ordered[: settings.SEARCH_TOP_N])
     per_document = settings.CONTEXT_MAX_CHUNKS_PER_DOC + (1 if len(parts) > 1 else 0)
     years, named_titles = None, []
+    asked = [(queries[i], v) for i, v in enumerate(vectors) if i == 0 or main <= i < parts_end]
     if settings.SEARCH_FOCUS and today is not None:  # D80
         years = years_asked(text, today)
         documents = (
@@ -242,7 +245,6 @@ async def retrieve(
         titles = {row.id: row.title for row in documents}
         named = named_documents(text, titles.items(), years)[:MAX_NAMED]
         named_titles = [titles[n] for n in named]
-        asked = [(queries[i], v) for i, v in enumerate(vectors) if i == 0 or main <= i < parts_end]
         best = [
             (
                 await search_in_document(
@@ -290,4 +292,5 @@ async def retrieve(
         named=named_titles,
         years=years,
         per_document=per_document,
+        asked=asked,
     )

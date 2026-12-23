@@ -19,6 +19,7 @@ class FakeLLM:
     - stream_chunk_size: how many characters each streamed piece has.
     - fail_times: the first N calls raise LLMError (to test retries and fallback).
     - fail_after_pieces: a stream raises LLMError after sending this many pieces.
+    - cut_first: the first stream reports that it hit max_tokens.
     - provider: the name it reports (tests use "gemini" to check the privacy rule).
     """
 
@@ -31,6 +32,7 @@ class FakeLLM:
         stream_chunk_size: int = 4,
         fail_times: int = 0,
         fail_after_pieces: int | None = None,
+        cut_first: bool = False,
     ) -> None:
         self.provider = provider
         self.model = model
@@ -38,7 +40,9 @@ class FakeLLM:
         self._responses = list(responses)
         self._chunk = max(1, stream_chunk_size)
         self._fail_times = fail_times
+        self._cut_first = cut_first
         self.calls: list[list[ChatMessage]] = []
+        self.stream_options: list[dict] = []  # of each stream call
 
     def _next_reply(self, messages: Sequence[ChatMessage]) -> str:
         self.calls.append(list(messages))
@@ -65,6 +69,7 @@ class FakeLLM:
 
     async def stream(self, messages: Sequence[ChatMessage], **options) -> AsyncIterator[str]:
         text = self._next_reply(messages)
+        self.stream_options.append(options)
         for index, start in enumerate(range(0, len(text), self._chunk)):
             if self._fail_after_pieces is not None and index >= self._fail_after_pieces:
                 raise LLMError("fake stream broke")
@@ -72,7 +77,8 @@ class FakeLLM:
         on_usage = options.get("on_usage")
         if on_usage:
             prompt_words = sum(len(m["content"].split()) for m in messages)
-            on_usage(LLMUsage(prompt_words, len(text.split())))
+            cut = self._cut_first and len(self.stream_options) == 1
+            on_usage(LLMUsage(prompt_words, len(text.split()), cut))
 
 
 class FakeEmbedder:

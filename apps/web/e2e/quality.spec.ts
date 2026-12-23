@@ -76,7 +76,7 @@ test('staff check an answer step by step', async ({ page }, info) => {
   await page.getByLabel('Question').fill('What time should I reach the examination hall before the exam?')
   await page.getByRole('button', { name: 'Check', exact: true }).click()
   await expect(page.getByRole('region', { name: 'Answer the student gets' })).toBeVisible()
-  await expect(page.getByText(/Given to the AI as S1/)).toBeVisible()
+  await expect(page.getByText('Given to the AI as S1', { exact: true })).toBeVisible()
   await page.getByText('Full prompt').click()
   await expect(page.getByText(/You are AskDesk/)).toBeVisible()
   await expectTouchTargets(page)

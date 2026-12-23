@@ -23,8 +23,8 @@ import re
 import time
 import uuid
 from collections.abc import AsyncIterator, Sequence
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import dataclass, field, replace
+from typing import Any, NamedTuple
 
 import anyio
 from sqlalchemy import func, select
@@ -37,7 +37,7 @@ from app.core.security import utcnow
 from app.ingest.chunking import count_tokens
 from app.ingest.pii import without_masked
 from app.models import Conversation, Document, Message, Workspace
-from app.providers.base import Embedder, EmbeddingError, LLMUsage
+from app.providers.base import ChatMessage, Embedder, EmbeddingError, LLMUsage
 from app.providers.chain import (
     AllProvidersFailed,
     DataScope,
@@ -50,11 +50,18 @@ from app.services import profiles
 from app.services.catalog import CATALOG_TITLE
 from app.services.citations import NotFoundGate, check_citations, new_valid_citations
 from app.services.clarify import clarify_message, closest_documents, is_vague
-from app.services.context import Source, add_catalog, build_context
+from app.services.context import Context, Source, add_catalog
 from app.services.datecheck import date_warnings
 from app.services.durations import asks_for_days, duration_notes, with_calendar_days
 from app.services.freshness import annotate_citations
-from app.services.grounding import day_months, ground_answer, numbers_in, question_counts
+from app.services.grounding import (
+    day_months,
+    ground_answer,
+    missing_parts,
+    numbers_in,
+    question_counts,
+    without_missing,
+)
 from app.services.language import language_note
 from app.services.permissions import Viewer, document_filter
 from app.services.personal_records import classify as classify_personal
@@ -62,12 +69,15 @@ from app.services.personal_records import close_call as personal_close_call
 from app.services.personal_records import reply_for as personal_reply
 from app.services.prompts import answer_messages, format_today, today_in_kolkata
 from app.services.query_rewrite import rewrite_for_search
-from app.services.retrieve import Retrieval, retrieve
+from app.services.reading import read_documents, read_further
+from app.services.retrieve import Retrieval, embed_many, retrieve
 from app.services.rewrite import Turn, rewrite_question
 from app.services.search import SearchHit
 from app.services.verified import find_verified_answer
 
 log = get_logger("app.services.answer")
+
+MISSING_PARTS = 4  # searched again, one vector each
 
 NOT_FOUND_MESSAGE = (
     "I couldn't find this in the published documents. "
@@ -82,6 +92,7 @@ CHECK_REMOVED_MESSAGE = (
 )
 LLM_DOWN_MESSAGE = "The AI helper is not available right now. Please try again in a few minutes."
 STREAM_BROKEN_MESSAGE = "The answer stopped halfway. Please ask again."
+CUT_MESSAGE = "This answer was cut short. Ask about one part at a time to see the rest."
 INTERNAL_MESSAGE = "Something went wrong while answering. Please try again."
 DAILY_CAP_MESSAGE = (
     "Today's AI answers are used up; verified answers still work. "
@@ -234,11 +245,15 @@ def question_notes(
 TRACE_HITS = 20
 
 
-def retrieval_trace(found: Retrieval, ranked: Sequence[SearchHit], context) -> dict[str, Any]:
+def retrieval_trace(
+    found: Retrieval, ranked: Sequence[SearchHit], context, read: Sequence[SearchHit] = ()
+) -> dict[str, Any]:
     """D80: what the search did, for the staff "why this answer?" view (never for students)."""
     used = {s.chunk_id: s.n for s in context.sources if s.chunk_id is not None}
     first = list(ranked[:TRACE_HITS])
     hits = first + [h for h in ranked[TRACE_HITS:] if h.chunk.id in used]
+    shown = {h.chunk.id for h in hits}  # D81: pieces read beyond the search's own
+    hits += [h for h in read if h.chunk.id not in shown]
     return {
         "queries": found.queries,
         "corrections": found.corrections,
@@ -546,15 +561,20 @@ def audience_notes(
 ) -> list[str]:
     """ "Source 2 is for ME students, not ECE." for every cited branch-specific source (the
     number the student sees, 9G)."""
-    notes = []
+    told: dict[str, list[int]] = {}  # who -> the sources for them: one line, not one each
     for s in cited:
         if s.applies.everyone:
             continue
-        line = f"Source {(shown or {}).get(s.n, s.n)} is for {profiles.audience(s.applies)}"
+        who = profiles.audience(s.applies)
         if profiles.fit(s.applies, asker) == "other" and asker.programme:
-            line += f", not {asker.programme}"
-        notes.append(line + ".")
-    return notes
+            who += f", not {asker.programme}"
+        told.setdefault(who, []).append((shown or {}).get(s.n, s.n))
+    return [
+        f"Source {numbers[0]} is for {who}."
+        if len(numbers) == 1
+        else f"Sources {profiles.listed([str(n) for n in numbers])} are for {who}."
+        for who, numbers in told.items()
+    ]
 
 
 def _meta_event(ctx: AskContext, standalone: str) -> Event:
@@ -572,6 +592,43 @@ def _meta_event(ctx: AskContext, standalone: str) -> Event:
             "daily_limit": s.MEMBER_ASK_PER_DAY if ctx.remaining_today is not None else None,
         },
     )
+
+
+class _Partial(NamedTuple):
+    """D81: an answer that says one part is missing, or whose end was cut."""
+
+    text: str
+    sources: dict[int, Source]
+    provider: str | None
+    model: str | None
+    cut: bool
+
+
+def _joined(
+    first: _Partial, text: str, sources: dict[int, Source]
+) -> tuple[str, dict[int, Source]]:
+    """The first answer without its "not in the documents" lines, then what the second reading
+    found for them; its sources get the numbers after the first ones."""
+    offset = max(first.sources, default=0)
+    text = check_citations(text, set(sources)).text  # 【S3】 and other spellings -> [S3]
+    for n in sorted(sources, reverse=True):  # [S12] before [S1]
+        text = re.sub(rf"\bS{n}\b(?=[^\[\]]*\])", f"S{n + offset}", text)
+    moved = {
+        n + offset: replace(
+            src, n=n + offset, label=src.label.replace(f"[S{n}]", f"[S{n + offset}]", 1)
+        )
+        for n, src in sources.items()
+    }
+    return f"{without_missing(first.text)}\n\n{text.strip()}".strip(), {**first.sources, **moved}
+
+
+def _finished_part(text: str) -> str:
+    """A cut reply without its unfinished end: "exams: 20" reads like a fact."""
+    head, _, last = text.rstrip().rpartition("\n")
+    if re.search(r"[.!?\])】*]$", last):
+        return text
+    ends = list(re.finditer(r"[.!?\]](?=\s)", last))
+    return (f"{head}\n{last[: ends[-1].end()]}" if ends else head).strip()
 
 
 async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
@@ -666,20 +723,33 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         top_n=s.SEARCH_TOP_N,
     )
     catalog_tokens = count_tokens(found.catalog_text) if found.catalog_text else 0
-    context = build_context(
+    budget = max(s.CONTEXT_TOKEN_BUDGET - catalog_tokens, s.CONTEXT_TOKEN_BUDGET // 3)
+    reading = await read_documents(  # D81: whole documents when they fit
+        ctx.session,
+        ctx.viewer,
+        standalone,
         ranked,
-        budget=s.CONTEXT_TOKEN_BUDGET - catalog_tokens,
-        max_sources=s.SEARCH_TOP_N,
-        max_per_document=found.per_document or s.CONTEXT_MAX_CHUNKS_PER_DOC,
+        asked=found.asked,
+        settings=s,
+        budget=budget,
+        per_document=found.per_document or s.CONTEXT_MAX_CHUNKS_PER_DOC,
+        preview_drafts=ctx.preview_drafts,
     )
-    if found.catalog_text:  # D13: list questions also see the document catalog
-        context = add_catalog(context, found.catalog_text, today.isoformat(), CATALOG_TITLE)
-    chosen = {src.chunk_id for src in context.sources if src.chunk_id is not None}
+
+    def with_catalog(context: Context) -> Context:
+        if not found.catalog_text:  # D13: list questions also see the document catalog
+            return context
+        return add_catalog(context, found.catalog_text, today.isoformat(), CATALOG_TITLE)
+
+    context = with_catalog(reading.context)
+    chosen = {src.chunk_id for src in reading.best.sources}
     ctx.sources_tried = tried_sources(
         [h for h in ranked if h.chunk.id in chosen] if chosen else result.hits[:TRIED_WHEN_WEAK]
     )
     if ctx.trace is not None:
-        ctx.trace |= retrieval_trace(found, ranked, context) | {"question_used": standalone}
+        ctx.trace |= retrieval_trace(found, ranked, context, reading.hits) | {
+            "question_used": standalone
+        }
     if found.weak or not context.sources:
         log.info(
             "weak_search",
@@ -693,7 +763,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
 
     # 9E E1: the rules differ by branch and we don't know the asker's: ask (no LLM call)
     if asker.programme is None:
-        branch_sources = branch_specific(context.sources[:BRANCH_CHECK_TOP])
+        branch_sources = branch_specific(reading.best.sources[:BRANCH_CHECK_TOP])
         if len({tuple(s.applies.programmes) for s in branch_sources}) >= 2:
             yield await _finish(
                 ctx,
@@ -706,25 +776,40 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             return
 
     # E2 + E1: prompt and streamed answer
-    notes = question_notes(found, standalone, context.sources)
-    notes += [n for n in [profiles.profile_note(asker)] if n]  # 9E E1: who is asking
-    messages = answer_messages(
-        workspace_name=ctx.workspace.name,
-        question=standalone,
-        sources_text=context.text,
-        today=today,
-        version=s.ANSWER_PROMPT_VERSION,
-        notes=notes,
-    )
-    if ctx.trace is not None:
-        ctx.trace |= {"notes": notes, "prompt": messages}
-    sources = context.by_number()
-    allowed = set(sources)
     usage: list[LLMUsage] = []
+    spent: list[LLMUsage] = []  # one per reading
     gate = NotFoundGate()
     full = ""
     cited: set[int] = set()
     provider = model = None
+    read = reading.read
+    passes_left = s.READ_FURTHER if s.READ_WHOLE_DOCUMENTS and not found.catalog_text else 0
+    first: _Partial | None = None  # an unfinished answer, while a better one is made
+    effort = {"reasoning_effort": s.LLM_REASONING_EFFORT} if s.LLM_REASONING_EFFORT else {}
+    cut = False
+
+    def prompt_for(
+        context: Context, only: Sequence[str] = ()
+    ) -> tuple[list[str], list[ChatMessage]]:
+        asked = standalone
+        if only:
+            asked += "\n\nThe rest is answered already. Answer only this part: " + "; ".join(only)
+        notes = question_notes(found, standalone, context.sources)
+        notes += [n for n in [profiles.profile_note(asker)] if n]  # 9E E1: who is asking
+        return notes, answer_messages(
+            workspace_name=ctx.workspace.name,
+            question=asked,
+            sources_text=context.text,
+            today=today,
+            version=s.ANSWER_PROMPT_VERSION,
+            notes=notes,
+        )
+
+    notes, messages = prompt_for(context)
+    if ctx.trace is not None:
+        ctx.trace |= {"notes": notes, "prompt": messages}
+    sources = context.by_number()
+    allowed = set(sources)
 
     def citation_events() -> list[Event]:
         found = new_valid_citations(full, allowed, cited)
@@ -748,76 +833,150 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     def still_hidden() -> bool:  # 9C2 AN7: nothing of this reply was shown yet
         return not gate.decided or gate.not_found
 
-    try:
-        async for item in ctx.chain.stream(
-            messages, scope=scope, on_usage=usage.append, still_hidden=still_hidden
-        ):
-            if isinstance(item, StreamStarted):
-                # a new attempt (the first, or the next provider after a hidden failure)
-                provider, model = item.provider, item.model
-                full, gate, cited = "", NotFoundGate(), set()
-                continue
-            full += item
-            shown = gate.feed(item)
-            if shown:
-                if ctx.first_token_ms is None:
-                    ctx.first_token_ms = _ms(ctx)  # 9E E6
-                yield Event("token", {"text": shown})
-            if not gate.not_found:
+    # D81: "not found" after reading a part of the documents is only a guess: read on in the
+    # best ones (services/reading.py) before saying it to the student. The same when one part
+    # of the question is missing: only that part is asked again and added to the answer.
+    while True:
+        try:
+            async for item in ctx.chain.stream(
+                messages, scope=scope, on_usage=usage.append, still_hidden=still_hidden, **effort
+            ):
+                if isinstance(item, StreamStarted):
+                    # a new attempt (the first, or the next provider after a hidden failure)
+                    provider, model = item.provider, item.model
+                    full, gate, cited = "", NotFoundGate(), set()
+                    continue
+                full += item
+                shown = gate.feed(item)
+                if first is not None:  # quiet: "done" brings the better of the two answers
+                    continue
+                if shown:
+                    if ctx.first_token_ms is None:
+                        ctx.first_token_ms = _ms(ctx)  # 9E E6
+                    yield Event("token", {"text": shown})
+                if not gate.not_found:
+                    for event in citation_events():
+                        yield event
+            tail = gate.finish()
+            if tail and first is None:
+                yield Event("token", {"text": tail})
                 for event in citation_events():
                     yield event
-        tail = gate.finish()
-        if tail:
-            yield Event("token", {"text": tail})
-            for event in citation_events():
+        except AllProvidersFailed as exc:
+            # E6: retries and fallback are done -> a verified answer if one matches, else a
+            # friendly message.
+            log.warning("all_llm_providers_failed", error=str(exc)[:300])
+            if first is not None:
+                full, sources, provider, model, cut = first
+                gate.not_found = False
+                break
+            if spent:  # D81: the second look could not run; the first one said "not found"
+                gate.not_found = True
+                break
+            events = (
+                None
+                if ctx.skip_verified or not ctx.verified_matching  # 9C2 TR2
+                else await _verified(ctx, standalone, vector, reason="outage")
+            )
+            if events is None:
+                outcome = Outcome("error", LLM_DOWN_MESSAGE, error_code="llm_unavailable")
+                events = [await _finish(ctx, outcome)]
+            for event in events:
                 yield event
-    except AllProvidersFailed as exc:
-        # E6: retries and fallback are done -> a verified answer if one matches, else a
-        # friendly message.
-        log.warning("all_llm_providers_failed", error=str(exc)[:300])
-        events = (
-            None
-            if ctx.skip_verified or not ctx.verified_matching  # 9C2 TR2
-            else await _verified(ctx, standalone, vector, reason="outage")
+            return
+        except StreamBroken:
+            if first is not None:
+                full, sources, provider, model, cut = first
+                gate.not_found = False
+                break
+            # 9C2 AN10: the tokens were spent anyway; save estimates (the provider sent no usage)
+            yield await _finish(
+                ctx,
+                Outcome(
+                    "error",
+                    STREAM_BROKEN_MESSAGE,
+                    provider=provider,
+                    model=model,
+                    prompt_version=s.ANSWER_PROMPT_VERSION,
+                    error_code="stream_broken",
+                    prompt_tokens=estimate_tokens(messages),
+                    completion_tokens=count_tokens(full),
+                ),
+            )
+            return
+        spent.append(usage[-1] if usage else LLMUsage(None, None))
+        if first is not None:
+            cut = bool(usage and usage[-1].cut)
+            good = not (gate.not_found or cut) and check_citations(full, set(sources)).has_citations
+            if not first.cut:  # still missing the same: the first answer says it already
+                good = good and len(missing_parts(full)) < len(missing_parts(first.text))
+            if good and not first.cut:
+                full, sources = _joined(first, full, sources)
+            elif not good:
+                full, sources, provider, model, cut = first
+            gate.not_found = False
+            break
+        cut = bool(usage and usage[-1].cut) and not gate.not_found
+        if cut and provider == "groq" and s.READ_FURTHER:
+            # its thinking used up the answer's room: once more without it
+            if not await _use_llm(ctx):
+                break
+            log.info("answer_cut_asking_again")
+            first, usage = _Partial(full, sources, provider, model, cut=True), []
+            effort = {"reasoning_effort": "none"}
+            continue
+        missing = [] if gate.not_found else missing_parts(full)
+        if not (gate.not_found or missing) or passes_left < 1:
+            break
+        passes_left -= 1
+        asked = found.asked
+        if missing:
+            texts = missing[:MISSING_PARTS]
+            vectors = await embed_many(ctx.embedder, texts)
+            asked = [*zip(texts, vectors, strict=True), *found.asked]
+        more = await read_further(
+            ctx.session,
+            ctx.viewer,
+            ranked,
+            read,
+            asked=asked,
+            settings=s,
+            budget=s.CONTEXT_TOKEN_BUDGET,
+            preview_drafts=ctx.preview_drafts,
         )
-        if events is None:
-            outcome = Outcome("error", LLM_DOWN_MESSAGE, error_code="llm_unavailable")
-            events = [await _finish(ctx, outcome)]
-        for event in events:
-            yield event
-        return
-    except StreamBroken:
-        # 9C2 AN10: the tokens were spent anyway; save estimates (the provider sent no usage)
-        yield await _finish(
-            ctx,
-            Outcome(
-                "error",
-                STREAM_BROKEN_MESSAGE,
-                provider=provider,
-                model=model,
-                prompt_version=s.ANSWER_PROMPT_VERSION,
-                error_code="stream_broken",
-                prompt_tokens=estimate_tokens(messages),
-                completion_tokens=count_tokens(full),
-            ),
-        )
-        return
+        if more is None or not await _use_llm(ctx):
+            break
+        log.info("reading_further", sources=len(more.context.sources))
+        if missing:
+            first = _Partial(full, sources, provider, model, cut=False)
+        read |= more.read
+        context, usage = more.context, []
+        notes, messages = prompt_for(context, missing[:MISSING_PARTS])
+        sources = context.by_number()
+        allowed = set(sources)
+        if ctx.trace is not None:
+            ctx.trace |= retrieval_trace(found, ranked, context, more.hits)
+            ctx.trace |= {"notes": notes, "prompt": messages}
 
-    tokens = usage[-1] if usage else LLMUsage(None, None)
     common = {
         "provider": provider,
         "model": model,
         "prompt_version": s.ANSWER_PROMPT_VERSION,
-        "prompt_tokens": tokens.prompt_tokens or estimate_tokens(messages),
-        "completion_tokens": tokens.completion_tokens or count_tokens(full),
+        "prompt_tokens": sum(u.prompt_tokens or estimate_tokens(messages) for u in spent),
+        "completion_tokens": sum(u.completion_tokens or count_tokens(full) for u in spent),
     }
     if ctx.trace is not None:
         ctx.trace["raw_answer"] = full
+    if cut:
+        full = _finished_part(full)
+    allowed = set(sources)
     check = check_citations(full, allowed)
     if gate.not_found or not check.has_citations:
-        if not gate.not_found:
+        # D81: only "Not in the documents: ..." is an honest "not found", not a failed check
+        nothing = gate.not_found or bool(missing_parts(full))
+        if not nothing:
             log.info("answer_without_valid_citations", invalid=check.invalid)
-        reason = "model_not_found" if gate.not_found else "no_citation"
+        reason = "model_not_found" if nothing else "no_citation"
         yield await _finish(
             ctx, await _nothing_found(ctx, standalone, found, reason=reason, **common)
         )
@@ -876,6 +1035,8 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         if warnings:
             log.info("answer_date_warning", count=len(warnings))
             text = text.rstrip() + "\n\n" + "\n".join(warnings)
+    if cut:
+        text = text.rstrip() + "\n\n" + CUT_MESSAGE
     # 9E E1: always say who a branch-specific rule is for (code, not the model's memory)
     for_whom = audience_notes([sources[n] for n in final.valid], asker, shown)
     if for_whom:

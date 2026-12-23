@@ -89,8 +89,14 @@ def test_a_source_that_does_not_fit_is_skipped_but_smaller_ones_still_fit():
     assert [s.content for s in ctx.sources] == [small, "Another short fact."]
 
 
-def test_default_budget_is_6000(settings):
-    assert settings.CONTEXT_TOKEN_BUDGET == 6000
+def test_the_default_budget_fits_the_free_plan(settings):
+    """D81: Groq's free plan takes 8,000 tokens a minute, prompt and reserved answer together;
+    the prompt's own text is about 1,200 and our count runs about a third too low."""
+    whole = (settings.CONTEXT_TOKEN_BUDGET + 1200) * 4 / 3 + settings.LLM_MAX_TOKENS
+    assert settings.CONTEXT_TOKEN_BUDGET >= 3000 and whole <= 8300
+
+
+def test_the_budget_is_kept():
     many = [hit(" ".join([f"w{i}"] * 400)) for i in range(20)]
     assert build_context(many).tokens <= 6000
 

@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 
 from app.core.config import Settings
 from app.core.logging import get_logger
-from app.providers.base import ChatMessage, LLMClient, LLMError, LLMNoRetry, LLMResult
+from app.providers.base import ChatMessage, LLMClient, LLMCut, LLMError, LLMNoRetry, LLMResult
 
 log = get_logger("app.providers.chain")
 
@@ -195,6 +195,8 @@ class LLMChain:
                 if sent_text and not (still_hidden is not None and still_hidden()):
                     raise StreamBroken(str(exc)) from exc
                 errors.append(str(exc))
+                if isinstance(exc, LLMCut):
+                    options["reasoning_effort"] = "none"  # gpt-oss: its smallest, "low"
                 if isinstance(exc, LLMNoRetry):
                     skip.add(id(client))
                     await self._no_retry(client, exc)

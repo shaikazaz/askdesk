@@ -77,7 +77,7 @@ async def test_answer_streams_meta_tokens_citations_done(app, db_client, member)
     assert (done["provider"], done["model"], done["prompt_version"]) == (
         "ollama",
         "qwen-fake",
-        "answer-v7",
+        "answer-v8",
     )
 
 
@@ -98,7 +98,7 @@ async def test_the_answer_and_question_are_saved(app, db_client, db_session, mem
     assert (answer.provider, answer.model, answer.prompt_version) == (
         "ollama",
         "qwen-fake",
-        "answer-v7",
+        "answer-v8",
     )
     conversation = await db_session.get(Conversation, uuid.UUID(done["conversation_id"]))
     assert conversation.user_id == member.id
@@ -472,10 +472,13 @@ async def test_answer_markers_after_the_full_stop_are_tidied(app, db_client, mem
 
 
 # --- context: at most 2 chunks per document (owner, 2026-12-16) ----------------------------
+# D81: the best documents are now read completely, so this rule holds for the search's own
+# choice (READ_WHOLE_DOCUMENTS off), and the circular must keep its place in both cases.
 
 
+@pytest.mark.parametrize(("whole", "rows_read"), [(False, 2), (True, 8)])
 async def test_one_long_document_cannot_crowd_out_a_circular(
-    app, db_client, db_session, ws, member
+    app, db_client, db_session, ws, member, whole, rows_read
 ):
     """Q4 of the owner's run: the AY 2025-26 calendar took 5 of 8 places."""
     rows = [f"Last teaching day row {i}: DBMS exam calendar entry {i}." for i in range(1, 9)]
@@ -486,19 +489,23 @@ async def test_one_long_document_cannot_crowd_out_a_circular(
         ["Circular 10: the last teaching day is now 02 December 2026."],
         title="Circular 10",
     )
+    app.state.settings = app.state.settings.model_copy(update={"READ_WHOLE_DOCUMENTS": whole})
     llm = use_llm(app, "The last teaching day is 02 December 2026 [S1].")
     await ask(db_client, "What is the last teaching day of the DBMS exam calendar?")
     prompt = all_prompt_text(llm)
-    assert prompt.count("Academic Calendar AY 2025-26 ·") == 2
+    assert prompt.count("Academic Calendar AY 2025-26 ·") == rows_read
     assert "Circular 10 ·" in prompt
-    sources = llm.calls[0][1]["content"]
-    assert 3 <= sum(line.startswith("[S") for line in sources.splitlines()) <= 8
+    if not whole:
+        sources = llm.calls[0][1]["content"]
+        assert 3 <= sum(line.startswith("[S") for line in sources.splitlines()) <= 8
 
 
 async def test_the_cap_comes_from_settings(app, db_client, db_session, ws, member):
     rows = [f"Last teaching day row {i}: DBMS exam calendar entry {i}." for i in range(1, 9)]
     await make_doc_with_chunks(db_session, ws, rows, title="Academic Calendar AY 2025-26")
-    app.state.settings = app.state.settings.model_copy(update={"CONTEXT_MAX_CHUNKS_PER_DOC": 4})
+    app.state.settings = app.state.settings.model_copy(
+        update={"CONTEXT_MAX_CHUNKS_PER_DOC": 4, "READ_WHOLE_DOCUMENTS": False}
+    )
     llm = use_llm(app, "Row 1 [S1].")
     await ask(db_client, "What is the last teaching day of the DBMS exam calendar?")
     assert all_prompt_text(llm).count("Academic Calendar AY 2025-26 ·") == 4
@@ -886,3 +893,123 @@ async def test_row_117_an_answer_worked_out_in_the_head_reaches_the_student(
     use_llm(app, "Aap 30 classes miss kar sakte ho [S1].")
     _, events = await ask(db_client, "40 classes hui, kitni miss kar sakta?")
     assert last(events)["answer_type"] == "not_found"
+
+
+# --- reading further before "not found" (D81) ------------------------------------------------
+
+
+async def long_document(db_session, ws) -> None:
+    filler = " ".join(f"General remark {i} about the hostel handbook." for i in range(70))
+    parts = [f"Hostel handbook part {n}. {filler}" for n in range(14)]
+    parts[12] += " A lost hostel key costs 640 rupees."
+    await make_doc_with_chunks(db_session, ws, parts, title="Hostel handbook")
+
+
+async def test_not_found_reads_on_in_the_document_first(app, db_client, db_session, member, ws):
+    await long_document(db_session, ws)
+    llm = use_llm(app, "NOT_FOUND", "NOT_FOUND")
+    _, events = await ask(db_client, "What does the hostel handbook say about the hostel?")
+    assert last(events)["answer_type"] == "not_found"
+    first, second = (c[-1]["content"] for c in llm.calls)
+    pages = [set(re.findall(r"Hostel handbook part (\d+)\.", text)) for text in (first, second)]
+    assert pages[0] and pages[1] and not pages[0] & pages[1]  # only unread parts, never twice
+
+
+async def test_the_second_look_can_answer(app, db_client, db_session, member, ws):
+    await long_document(db_session, ws)
+    reply = "The hostel handbook has general remarks [S1]."
+    use_llm(app, "NOT_FOUND", reply)
+    _, events = await ask(db_client, "What does the hostel handbook say about the hostel?")
+    done = last(events)
+    assert done["answer_type"] == "answer" and done["content"] == reply
+    assert "NOT_FOUND" not in shown_text(events)
+    assert len(done["citations"]) == 1
+
+
+async def test_a_document_read_completely_gets_no_second_call(app, db_client, member):
+    llm = use_llm(app, "NOT_FOUND")
+    await ask(db_client, "When is the DBMS exam?")
+    assert len(llm.calls) == 1
+
+
+async def test_when_the_second_look_fails_it_is_still_not_found(
+    app, db_client, db_session, member, ws
+):
+    await long_document(db_session, ws)
+    # the first call answers, every later one fails
+    llm = FakeLLM(["NOT_FOUND"], provider="ollama")
+    use_llms(app, llm)
+    original = llm._next_reply
+
+    def only_once(messages):
+        llm._fail_times = 99 if llm.calls else 0
+        return original(messages)
+
+    llm._next_reply = only_once
+    _, events = await ask(db_client, "What does the hostel handbook say about the hostel?")
+    assert last(events)["answer_type"] == "not_found"  # not "the AI helper is not available"
+
+
+PARTIAL = "The handbook has general remarks [S1].\n\nNot in the documents: the price of a lost key."
+KEY_QUESTION = "What does the hostel handbook say about the hostel, and what about a lost key?"
+
+
+@pytest.mark.parametrize("marker", ["[S1]", "【S1】"])
+async def test_a_missing_part_is_looked_for_in_the_unread_pages(
+    app, db_client, db_session, member, ws, marker
+):
+    await long_document(db_session, ws)
+    llm = use_llm(app, PARTIAL, f"A lost hostel key costs 640 rupees {marker}.")
+    _, events = await ask(db_client, KEY_QUESTION)
+    done = last(events)
+    assert len(llm.calls) == 2
+    assert "Answer only this part: the price of a lost key" in llm.calls[1][-1]["content"]
+    # both answers, and the second one's source under its own number
+    general, key = done["content"].split("\n\n")
+    assert general == "The handbook has general remarks [S1]."
+    assert re.fullmatch(r"A lost hostel key costs 640 rupees \[S\d+\]\.", key)
+    assert len(done["citations"]) == 2
+    assert done["citations"][0]["chunk_id"] != done["citations"][1]["chunk_id"]
+    assert shown_text(events) == PARTIAL  # the second reading is quiet; "done" replaces the text
+    first, second = (c[-1]["content"] for c in llm.calls)
+    parts = [set(re.findall(r"Hostel handbook part (\d+)\.", text)) for text in (first, second)]
+    assert parts[1] and not parts[0] & parts[1]
+
+
+@pytest.mark.parametrize("second", ["NOT_FOUND", PARTIAL, "No source mark here."])
+async def test_the_first_answer_stays_when_reading_on_finds_nothing(
+    app, db_client, db_session, member, ws, second
+):
+    await long_document(db_session, ws)
+    llm = use_llm(app, PARTIAL, second)
+    _, events = await ask(db_client, KEY_QUESTION)
+    done = last(events)
+    assert len(llm.calls) == 2 and done["answer_type"] == "answer"
+    assert done["content"] == PARTIAL
+    assert len(done["citations"]) == 1
+
+
+async def test_only_missing_parts_is_an_honest_not_found(app, db_client, member):
+    use_llm(app, "Not in the documents: the date of the DBMS exam.")
+    _, events = await ask(db_client, "When is the DBMS exam?")
+    done = last(events)
+    assert done["answer_type"] == "not_found"
+    assert "couldn't check my answer" not in done["content"]
+
+
+@pytest.mark.parametrize(
+    ("second", "shown"),
+    [("The exam is on 12 November 2025 [S1].", "second"), ("No source mark.", "first")],
+)
+async def test_an_answer_cut_by_long_thinking_is_asked_again(app, db_client, member, second, shown):
+    half = "The DBMS exam is on 12 November 2025 [S1]. It is in hall"
+    llm = FakeLLM([half, second], provider="groq", cut_first=True)
+    use_llms(app, llm)
+    app.state.settings = app.state.settings.model_copy(update={"LLM_REASONING_EFFORT": "medium"})
+    _, events = await ask(db_client, "When is the DBMS exam?")
+    done = last(events)
+    assert [o.get("reasoning_effort") for o in llm.stream_options] == ["medium", "none"]
+    assert (done["content"] == second) is (shown == "second")
+    assert "12 November 2025" in done["content"]
+    assert "in hall" not in done["content"]  # an unfinished sentence is never shown
+    assert ("cut short" in done["content"]) is (shown == "first")

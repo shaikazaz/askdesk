@@ -273,3 +273,21 @@ async def test_a_failure_while_nothing_was_shown_falls_back():
                 backoff_seconds=0,
             ).stream(MESSAGES, scope=PRIVATE, still_hidden=lambda: False)
         )
+
+
+async def test_after_a_reply_cut_by_thinking_the_next_attempt_thinks_less():
+    from app.providers.base import LLMCut
+
+    seen = []
+
+    class Thinker(FakeLLM):
+        async def stream(self, messages, **options):
+            seen.append(options.get("reasoning_effort"))
+            if len(seen) == 1:
+                raise LLMCut("groq: the reply was cut before any text")
+            async for piece in super().stream(messages, **options):
+                yield piece
+
+    c = chain(Thinker(["ok"], provider="groq"), retries=1)
+    out = [p async for p in c.stream(MESSAGES, scope=PRIVATE)]
+    assert seen == [None, "none"] and out[-1] == "ok"

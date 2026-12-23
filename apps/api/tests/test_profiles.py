@@ -47,6 +47,22 @@ def test_labels_say_who_a_document_is_for():
     assert applies_label(AppliesTo(["ECE"], [2], [])) == "For ECE, 2nd year"
     assert applies_label(AppliesTo(["ECE", "EEE"], [], ["UG"])) == "For ECE and EEE, UG"
     assert audience(AppliesTo(["ME"], [], [])) == "ME students"
+    assert audience(AppliesTo(["CSE", "ECE", "ME"], [1, 2], [])) == (
+        "CSE, ECE and ME 1st and 2nd year students"
+    )
+
+
+def test_sources_for_the_same_students_share_one_line():
+    from types import SimpleNamespace
+
+    from app.services.answer import audience_notes
+
+    me, ece = AppliesTo(["ME"], [], []), AppliesTo(["ECE"], [], [])
+    cited = [SimpleNamespace(n=n, applies=a) for n, a in ((4, me), (6, me), (7, ece))]
+    assert audience_notes(cited, Profile("ECE", 2), {4: 1, 6: 2, 7: 3}) == [
+        "Sources 1 and 2 are for ME students, not ECE.",
+        "Source 3 is for ECE students.",
+    ]
 
 
 def test_fit():

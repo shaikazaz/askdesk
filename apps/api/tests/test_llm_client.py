@@ -293,7 +293,9 @@ async def test_complete_logs_a_cut_answer_too():
 
 
 def test_answers_have_room_for_reasoning_by_default():
-    assert make_settings().LLM_MAX_TOKENS >= 2000
+    """2,000 with the model's own thinking; 1,500 is enough when it thinks less (D81)."""
+    settings = make_settings()
+    assert settings.LLM_REASONING_EFFORT == "low" and settings.LLM_MAX_TOKENS >= 1500
 
 
 # --- 9C2 AN3, AN4, AN5 --------------------------------------------------------------------

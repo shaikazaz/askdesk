@@ -23,6 +23,7 @@ class LLMResult:
 class LLMUsage:
     prompt_tokens: int | None
     completion_tokens: int | None
+    cut: bool = False  # the reply hit max_tokens: its end is missing (D81)
 
 
 class ProviderNotAvailableError(RuntimeError):
@@ -31,6 +32,10 @@ class ProviderNotAvailableError(RuntimeError):
 
 class LLMError(Exception):
     """A provider call failed (timeout, HTTP error, bad reply). Callers may fall back."""
+
+
+class LLMCut(LLMError):
+    """D81: hidden thinking used the whole answer budget, no text came: think less next time."""
 
 
 class LLMNoRetry(LLMError):

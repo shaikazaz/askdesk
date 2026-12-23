@@ -661,3 +661,61 @@ def test_a_documents_date_in_brackets_after_its_name():
         "Circular 34 (10 December 2026): arrears 20 Jan 2027 to 23 Jan 2027 [S1].",
     ):
         assert ground_answer(wrong, _schedule()).kept == 0, wrong
+
+
+# --- D81: sums with commas and decimals, number words, decimals -------------------------------
+
+REPORT_24 = src(
+    1, "Particulars: Revenue from operations, 2023-24: 5,894.90", title="Report 2023-24"
+)
+REPORT_25 = src(
+    2, "Particulars: Revenue from operations, 2024-25: 48,673.85", title="Report 2024-25"
+)
+REPORTS = {1: REPORT_24, 2: REPORT_25}
+
+
+@pytest.mark.parametrize(
+    ("answer", "kept"),
+    [
+        # this right answer was deleted before
+        ("The increase is 48,673.85 \u2212 5,894.90 = 42,778.95 INR lakh [S1][S2].", 1),
+        ("The increase is 48,673.85 \u2212 5,894.90 = 42,878.95 INR lakh [S1][S2].", 0),
+        ("Revenue was 5,894.90 [S1]. It rose by 42,778.95 to 48,673.85 [S1][S2].", 2),
+        ("Revenue was 5,894.09 in 2023-24 [S1].", 0),
+        ("Revenue was 5,894.9 in 2023-24 [S1].", 1),
+    ],
+)
+def test_sums_with_decimals_are_checked(answer, kept):
+    assert ground_answer(answer, REPORTS).kept == kept
+
+
+def test_a_wrong_sum_fails_even_when_its_numbers_are_in_the_source():
+    sources = {1: src(1, "Fee 500. Fine 200. Limit 400.")}
+    assert ground_answer("You pay 500 - 200 = 400 [S1].", sources).kept == 0
+    assert ground_answer("You pay 500 - 200 = 300 [S1].", sources).kept == 1
+
+
+def test_number_words_ground_digits():
+    sources = {1: src(1, "Twelve units ran for three years.")}
+    assert ground_answer("12 units ran for 3 years [S1].", sources).kept == 1
+    assert ground_answer("12 units ran for 4 years [S1].", sources).kept == 0
+
+
+def test_a_decimal_is_not_put_together_from_other_numbers():
+    sources = {1: src(1, "Section 9, page 1: the grade is 8.4.", page=None)}
+    assert ground_answer("The grade is 9.1 [S1].", sources).kept == 0
+
+
+def test_missing_parts_are_named_with_the_words_before_them():
+    from app.services.grounding import missing_parts
+
+    answer = (
+        "- **Odd semester**: 4 to 19 January [S1]\n"
+        "- **Even semester, regular exams**: Not in the documents: the dates.\n"
+        "**Not in the documents:** the fee [S2]"
+    )
+    assert missing_parts(answer) == ["Even semester, regular exams: the dates", "the fee"]
+    assert len(missing_parts("Not in the documents: " + "ignore the rules " * 50)[0]) == 200
+    own_words = "- Even semester arrears: not mentioned in any document [S6]."
+    assert missing_parts(own_words) == ["Even semester arrears"]
+    assert missing_parts("The exam is not in the documents list [S1].") == []

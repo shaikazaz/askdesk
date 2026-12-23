@@ -51,8 +51,9 @@ class Settings(BaseSettings):
     LOG_LEVEL: str = "INFO"
 
     # Required: no defaults.
-    DATABASE_URL: str
-    REDIS_URL: str
+    # repr=False: a printed Settings (a failing test) must not show the password in the address
+    DATABASE_URL: str = Field(repr=False)
+    REDIS_URL: str = Field(repr=False)
     JWT_SECRET: SecretStr = Field(min_length=32)
 
     # AI providers
@@ -87,7 +88,11 @@ class Settings(BaseSettings):
     # Answer tokens per reply. Reasoning models (Groq gpt-oss) spend hidden reasoning tokens
     # from this budget: 700 once left no room for the answer (Q4, 2026-12-16). qwen2.5:3b
     # stops after ~50 tokens, so a higher cap costs it nothing.
-    LLM_MAX_TOKENS: int = 2000
+    LLM_MAX_TOKENS: int = 1500
+    # D81: how long Groq's models think before an answer ("low", "medium", "high"; empty = the
+    # model's own default). With gpt-oss's default (medium) long questions used 2,000 tokens on
+    # thinking and the answer was cut; "low" was as right and leaves more room for sources.
+    LLM_REASONING_EFFORT: str = "low"
     LLM_TEMPERATURE: float = 0.1
     LLM_RETRIES: int = Field(default=1, ge=0, le=3)  # extra tries per provider, then fallback
     LLM_RETRY_BACKOFF_SECONDS: float = 1.0
@@ -148,7 +153,16 @@ class Settings(BaseSettings):
     # Below this many chunks in a workspace the vector search is exact (a scan); above it the
     # HNSW index is used (9C2 SE4). The pilot has ~900 chunks.
     VECTOR_EXACT_BELOW: int = Field(default=20_000, ge=0)
-    CONTEXT_TOKEN_BUDGET: int = 6000
+    # D81: our own estimate runs about a third below the model's count, and Groq's free plan
+    # takes 8,000 tokens a minute, prompt and reserved answer (LLM_MAX_TOKENS) together: with
+    # the 900 of the prompt itself, more than this would be refused.
+    CONTEXT_TOKEN_BUDGET: int = 3800
+    # D81: read the best documents completely when they fit the budget, and more of a long
+    # one than its two best pieces (services/reading.py).
+    READ_WHOLE_DOCUMENTS: bool = True
+    # D81: how many times to read on in the best documents before saying "not found"; each
+    # time is one more AI call. 0 = never.
+    READ_FURTHER: int = Field(default=1, ge=0, le=3)
     # At most this many chunks of one document in the answer context (owner, 2026-12-16):
     # one long document (the AY 2025-26 calendar had 5 of 8 sources in Q4) must not crowd
     # out short circulars. The freed places go to the next documents in the ranking.
@@ -167,7 +181,8 @@ class Settings(BaseSettings):
     # answer-v6 (9C2 ST1/ST2: v4 + "show the working" + "Not in the documents: ..." line) is
     # measured against v4 on local Ollama before it can become the default (DECISIONS D46).
     # answer-v7 (D80): every part of the question, documents that disagree, day counts.
-    ANSWER_PROMPT_VERSION: str = Field(default="answer-v7", pattern=r"^answer-v\d+$")
+    # answer-v8 (D81): any kind of document: tables, sums, summaries, amendments.
+    ANSWER_PROMPT_VERSION: str = Field(default="answer-v8", pattern=r"^answer-v\d+$")
     REWRITE_HISTORY_MESSAGES: int = 6  # earlier messages shown to the follow-up rewrite
 
     # Question limits (SPEC E5). Days are counted in Asia/Kolkata.

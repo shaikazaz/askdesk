@@ -128,15 +128,21 @@ def applies_label(applies: AppliesTo) -> str | None:
     return "For " + ", ".join(parts)
 
 
+def listed(words) -> str:
+    """ "A", "A and B", "A, B and C"."""
+    *rest, last = words
+    return f"{', '.join(rest)} and {last}" if rest else last
+
+
 def audience(applies: AppliesTo) -> str:
     """ "ECE students" / "2nd year students": who a branch-specific rule is for."""
     who = []
     if applies.programmes:
-        who.append(" and ".join(applies.programmes))
+        who.append(listed(applies.programmes))
     if applies.years:
-        who.append(" and ".join(ordinal(y) for y in applies.years) + " year")
+        who.append(listed([ordinal(y) for y in applies.years]) + " year")
     if applies.levels:
-        who.append(" and ".join(applies.levels))
+        who.append(listed(applies.levels))
     return " ".join(who) + " students"
 
 

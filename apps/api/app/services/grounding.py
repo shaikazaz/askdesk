@@ -38,13 +38,24 @@
    go. One wrong number used to delete a list of six right dates.
 10. Tables (D80): a Markdown table is read as a list, one item per row, before the checks
    (each table line used to need its own citation, so the header and rows were dropped).
+11. Sums (D81): a calculation with commas, decimals or currency is checked by code
+   (services/calculations.py); "3 years" is grounded by "three years" and "4.2 million" by
+   "4,200,000"; a decimal ("9.1") must be a number of the source, not two of its digits.
 If no unit is left, the caller turns the answer into "not found".
 """
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
+from decimal import Decimal
 
+from app.services.calculations import (
+    checked_sums,
+    implied_sums,
+    number_words,
+    unknown_decimals,
+    values_in,
+)
 from app.services.context import Source
 from app.services.datecheck import find_dates
 from app.services.durations import checked_day_counts, wrong_day_counts
@@ -354,6 +365,13 @@ def _role_fits(unit: str, n: int, attend: set[int], miss: set[int]) -> bool:
 
 NOT_IN_DOCUMENTS = re.compile(r"^\s*\**not in the documents\**\s*:", re.I)
 
+_NOT_IN_DOCUMENTS_ANYWHERE = re.compile(
+    r"\bnot in the documents\**\s*:"
+    # the same said in the model's own words
+    r"|\b(?:(?:is|are|was|were) )?not (?:mentioned|found|given|stated|specified|listed|available)"
+    r" in (?:any|the)(?: \w+)? (?:documents?|sources?)\b",
+    re.IGNORECASE,
+)
 # 9C2 ST1: the question's own counts and percentages ("40 classes held", "72% hai") need no
 # source. Ordinals, years and dates do: "the 5th convocation" must not ground "5th" (a
 # near-miss question about a convocation the documents don't list).
@@ -380,6 +398,28 @@ def _says_what_is_missing(unit: str) -> bool:
     "Not in the documents: [S1] [S2] ..." instead of answering)."""
     rest = NOT_IN_DOCUMENTS.sub("", _MARKER.sub(" ", unit), count=1)
     return len(_WORD.findall(rest)) >= 2
+
+
+MISSING_PART_CHARS = 200  # it goes into the next question: a topic, not a text
+
+
+def missing_parts(answer: str) -> list[str]:
+    """D81: what the answer itself says it could not find, one text per line, with the words
+    before the phrase ("Even semester, regular exams: Not in the documents: the dates")."""
+    parts = []
+    for line in answer.splitlines():
+        if _NOT_IN_DOCUMENTS_ANYWHERE.search(line):
+            text = " ".join(_MARKER.sub(" ", _NOT_IN_DOCUMENTS_ANYWHERE.sub(" ", line)).split())
+            text = text.replace("*", "").strip(" -•.:")
+            if _WORD.search(text):
+                parts.append(text[:MISSING_PART_CHARS])
+    return parts
+
+
+def without_missing(answer: str) -> str:
+    """The answer without the lines missing_parts reads."""
+    lines = [x for x in answer.splitlines() if not _NOT_IN_DOCUMENTS_ANYWHERE.search(x)]
+    return "\n".join(lines).strip()
 
 
 def day_months(text: str) -> set[tuple[int, int]]:
@@ -454,6 +494,32 @@ def _without_denied(unit: str, question: str) -> str:
     return _DENIED.sub(strip, unit)
 
 
+def _sums(
+    unit: str, cited: Sequence[Source], question: str, stated: str, trusted: set[int]
+) -> tuple[list[str], list[str]]:
+    """D81: (numbers of the unit that code worked out itself, wrong results and unknown
+    decimals)."""
+    plain = "\n".join(_LIST_ITEM.sub("", x, count=1) for x in _MARKER.sub("", unit).splitlines())
+    known: set = set()
+    for s in cited:
+        known |= values_in(f"{s.title}\n{s.section or ''}\n{s.content}")
+    before = values_in(_MARKER.sub("", stated))
+    known |= before | {Decimal(n) for n in trusted}
+    sums = checked_sums(plain, known | values_in(question))
+    # what the unit itself states and a source confirms, for "it rose by ..."
+    own = {v for v in values_in(plain) if v in known}
+    results = [*sums.results, *implied_sums(plain, sorted(own | before))]
+    # a full number for "4.2 million", or the other way round
+    results += [
+        m.group(0)
+        for m in re.finditer(r"\d+(?:,\d+)*(?:\.\d+)?(?:\s*[A-Za-z]+)?", plain)
+        if (full := values_in(m.group(0))) and max(full) >= 1000 and max(full) in known
+    ]
+    inputs = [str(i) for i in sums.inputs]
+    known |= {v for x in results for v in values_in(x)} | sums.inputs
+    return [*results, *inputs], [*sums.wrong, *unknown_decimals(plain, known)]
+
+
 def _missing_numbers(
     unit: str,
     cited: list[int],
@@ -464,10 +530,12 @@ def _missing_numbers(
     worked_out: set[int] | None = None,
     counts: set[int] = frozenset(),
     question: str = "",
+    stated: str = "",
 ) -> list[int]:
     """worked_out (9G): filled with the results this unit's checked arithmetic produced.
     counts (9G): the student's own counts, for the attendance numbers (implied_attendance).
-    question (D80): for the student's numbers that the answer denies."""
+    question (D80): for the student's numbers that the answer denies.
+    stated (D81): the sentences kept so far; a sum may use their numbers."""
     unit = _without_denied(unit, question)
     allowed: set[int] = set(trusted)
     for n in cited:
@@ -495,13 +563,20 @@ def _missing_numbers(
     short_years = {int(m.group(1)) for m in _SHORT_YEAR.finditer(unit)}
     chosen = [sources[n] for n in cited]
     wrong: set[int] = set()
+    if whole_dates:
+        results, unknown = _sums(unit, chosen, question, stated, trusted)
+        fits = numbers_in(" ".join(results))
+        allowed |= fits | set().union(*(number_words(s.content) for s in chosen), set())
+        if worked_out is not None:
+            worked_out |= fits
+        wrong |= {n for x in unknown for n in numbers_in(x)}
     if whole_dates:  # D80: "16 days" worked out from the two dates next to it
         texts = [s.content for s in chosen]
         documents = {s.document_id for s in chosen}
         rules = [s.content for s in sources.values() if s.document_id in documents]
         plain = _MARKER.sub("", unit)
         fits = checked_day_counts(plain, texts, rules)
-        wrong = wrong_day_counts(plain, texts, rules) - trusted
+        wrong |= wrong_day_counts(plain, texts, rules) - trusted
         if worked_out is not None:
             worked_out |= fits - allowed
         allowed = allowed | fits
@@ -633,6 +708,7 @@ def ground_answer(
             whole_dates,
             counts=counts,
             question=question,
+            stated="\n".join(units[:-1]),
         )
         covers[paragraph] = [] if missing_last else cover
     carried: set[int] = set()  # results of checked arithmetic in kept sentences (9G)
@@ -679,6 +755,9 @@ def ground_answer(
                 worked_out=new_results,
                 counts=counts,
                 question=question,
+                stated="\n".join(u for _, us, _ in kept_paragraphs for u in us)
+                + "\n"
+                + "\n".join(kept_units),
             )
             if missing:
                 ungrounded += 1
