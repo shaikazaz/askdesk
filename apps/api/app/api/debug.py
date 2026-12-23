@@ -78,6 +78,7 @@ class DebugOut(BaseModel):
     parts: list[str] = []
     named_documents: list[str] = []
     academic_years: list[int] = []
+    evidence: dict[str, Any] = {}  # D83: the parts, table rows and dates found by code
     weak: bool | None = None
     best_similarity: float | None = None
     rerank: bool = Field(description="Is the optional AI reranking on? (off by default)")

@@ -25,7 +25,9 @@ from app.core.config import Settings
 from app.ingest.chunking import count_tokens
 from app.models import Chunk
 from app.services.context import Context, build_context
+from app.services.evidence import ROW_DOCUMENTS, Evidence, gather
 from app.services.permissions import Viewer, visible_chunks
+from app.services.retrieve import Retrieval
 from app.services.search import ROW_MARKER, SearchHit, search_in_document
 
 LABEL_TOKENS = 25  # "[S3] Title · 2026-01-12 · page 4", about
@@ -153,6 +155,30 @@ def _digest(hit: SearchHit, pieces: Sequence[Chunk], budget: int) -> list[Search
     return out
 
 
+async def read_evidence(
+    session: AsyncSession,
+    viewer: Viewer,
+    question: str,
+    found: Retrieval,
+    ranked: Sequence[SearchHit],
+    *,
+    settings: Settings,
+    preview_drafts: bool = False,
+) -> Evidence:
+    """D83: what code can take itself from every text piece of the best documents
+    (services/evidence.py)."""
+    if not settings.EVIDENCE_BY_CODE:
+        return Evidence()
+    first: dict[uuid.UUID, SearchHit] = {}
+    for hit in ranked:
+        first.setdefault(hit.document.id, hit)
+    out = {}
+    for document_id, hit in list(first.items())[:ROW_DOCUMENTS]:
+        pieces = await _pieces(session, viewer, document_id, preview_drafts)
+        out[document_id] = [SearchHit(c, hit.document, 0.0, None, None, None) for c in pieces]
+    return gather(question, out, years=found.years, also=found.queries)
+
+
 async def read_documents(
     session: AsyncSession,
     viewer: Viewer,
@@ -164,18 +190,19 @@ async def read_documents(
     budget: int,
     per_document: int,
     preview_drafts: bool = False,
+    needed: Sequence[SearchHit] = (),  # D83: read these before anything else
 ) -> Reading:
     best = build_context(
         ranked, budget=budget, max_sources=settings.SEARCH_TOP_N, max_per_document=per_document
     )
     by_id = {h.chunk.id: h for h in ranked}
     chosen = [by_id[s.chunk_id] for s in best.sources if s.chunk_id in by_id]
-    if not chosen or not settings.READ_WHOLE_DOCUMENTS:
+    if not settings.READ_WHOLE_DOCUMENTS or not (chosen or needed):
         return Reading(best, best, chosen)
     order = list(dict.fromkeys(h.document.id for h in chosen))
     first = {d: next(h for h in chosen if h.document.id == d) for d in order}
 
-    if is_summary_question(question):
+    if chosen and is_summary_question(question):
         pieces = await _pieces(session, viewer, order[0], preview_drafts)
         if sum(_cost(c) for c in pieces) > budget:
             hits = _digest(first[order[0]], pieces, budget)
@@ -183,9 +210,14 @@ async def read_documents(
             return Reading(context, best, hits)
 
     shelf, whole = _Shelf(budget), []
+    for hit in needed:
+        shelf.take(hit)
+    order += [d for d in dict.fromkeys(h.document.id for h in needed) if d not in first]
     for hit in first.values():
         shelf.take(hit)
     for n, document_id in enumerate(order):
+        if document_id not in first:
+            continue
         if n < READ_DOCUMENTS:
             pieces = await _pieces(session, viewer, document_id, preview_drafts)
             hits = [

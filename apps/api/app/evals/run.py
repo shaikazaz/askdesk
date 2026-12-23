@@ -68,7 +68,7 @@ from app.services.answer import AskContext, answer_events
 from app.services.permissions import Viewer
 from app.services.prompts import workspace_today
 from app.services.query_rewrite import SearchRewrite, rewrite_for_search
-from app.services.reading import read_documents
+from app.services.reading import read_documents, read_evidence
 from app.services.retrieve import retrieve
 
 EVALS_DIR = Path(os.environ.get("EVALS_DIR", "/evals"))
@@ -443,11 +443,22 @@ async def run_retrieval(
             reranker=reranker,
         )
         hits = [(h.document.title, h.chunk.page) for h in found.result.candidates[:MRR_DEPTH]]
+        viewer = Viewer(workspace_id=ws.id, role=role)
+        evidence = await read_evidence(
+            session,
+            viewer,
+            row.question,
+            found,
+            found.result.candidates,
+            settings=settings,
+            preview_drafts=preview,
+        )
         reading = await read_documents(
             session,
-            Viewer(workspace_id=ws.id, role=role),
+            viewer,
             row.question,
             found.result.candidates,
+            needed=evidence.hits(),
             asked=found.asked,
             settings=settings,
             budget=settings.CONTEXT_TOKEN_BUDGET,

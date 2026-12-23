@@ -47,12 +47,14 @@ from app.providers.chain import (
 )
 from app.providers.openai_compat import estimate_tokens
 from app.services import profiles
+from app.services.calculations import asked_sums, unsaid_sums
 from app.services.catalog import CATALOG_TITLE
 from app.services.citations import NotFoundGate, check_citations, new_valid_citations
 from app.services.clarify import clarify_message, closest_documents, is_vague
 from app.services.context import Context, Source, add_catalog
 from app.services.datecheck import date_warnings
 from app.services.durations import asks_for_days, duration_notes, with_calendar_days
+from app.services.evidence import Evidence, completed, unmet
 from app.services.freshness import annotate_citations
 from app.services.grounding import (
     day_months,
@@ -69,7 +71,7 @@ from app.services.personal_records import close_call as personal_close_call
 from app.services.personal_records import reply_for as personal_reply
 from app.services.prompts import answer_messages, format_today, today_in_kolkata
 from app.services.query_rewrite import rewrite_for_search
-from app.services.reading import read_documents, read_further
+from app.services.reading import read_documents, read_evidence, read_further
 from app.services.retrieve import Retrieval, embed_many, retrieve
 from app.services.rewrite import Turn, rewrite_question
 from app.services.search import SearchHit
@@ -189,6 +191,7 @@ class Outcome:
     suggestions: list[dict] = field(default_factory=list)
     # 9G G-E2: a close-call refusal still offers "Ask a coordinator"
     offer_coordinator: bool = False
+    partial: bool = False  # D83: a part of the question has no answer
 
 
 TRIED_WHEN_WEAK = 5  # hits listed for staff when search was too weak to call the LLM
@@ -225,7 +228,10 @@ def _rewriter(ctx: AskContext, scope: DataScope):
 
 
 def question_notes(
-    found: Retrieval, question: str = "", sources: Sequence[Source] = ()
+    found: Retrieval,
+    question: str = "",
+    sources: Sequence[Source] = (),
+    evidence: Evidence | None = None,
 ) -> list[str]:
     """What AskDesk worked out about the question, for the answer prompt (answer-v3+)."""
     notes = [f"{n} (resolved from today's date)" for n in found.date_notes]  # SPEC D10
@@ -239,6 +245,10 @@ def question_notes(
     notes += duration_notes(
         question, [(s.n, s.content) for s in sources], [s.document_id for s in sources]
     )
+    if evidence is not None:  # D83: what a complete answer needs, and what code found
+        notes += evidence.notes(sources)
+    if sums := asked_sums(question):
+        notes.append("worked out by AskDesk from the question's own numbers: " + "; ".join(sums))
     return notes
 
 
@@ -406,6 +416,8 @@ async def _finish(ctx: AskContext, outcome: Outcome) -> Event:
         data["suggestions"] = outcome.suggestions
     if outcome.offer_coordinator:
         data["offer_coordinator"] = True
+    if outcome.partial:
+        data["partial"] = True
     if outcome.verified_answer_id is not None:
         data["verified"] = {
             "id": str(outcome.verified_answer_id),
@@ -594,6 +606,12 @@ def _meta_event(ctx: AskContext, standalone: str) -> Event:
     )
 
 
+def _gaps(text: str, sources: dict[int, Source], evidence: Evidence) -> list[str]:
+    """D83: the parts of the question the answer has nothing about: what it says itself, or
+    what the question's own list of parts shows."""
+    return missing_parts(text) or [n.label for n in unmet(evidence.needs, text, sources)]
+
+
 class _Partial(NamedTuple):
     """D81: an answer that says one part is missing, or whose end was cut."""
 
@@ -722,6 +740,16 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         lambda h: profiles.fit(profiles.applies_of(getattr(h.document, "applies_to", None)), asker),
         top_n=s.SEARCH_TOP_N,
     )
+    # D83: what code can read itself: the question's parts, table rows, differing dates
+    evidence = await read_evidence(
+        ctx.session,
+        ctx.viewer,
+        standalone,
+        found,
+        ranked,
+        settings=s,
+        preview_drafts=ctx.preview_drafts,
+    )
     catalog_tokens = count_tokens(found.catalog_text) if found.catalog_text else 0
     budget = max(s.CONTEXT_TOKEN_BUDGET - catalog_tokens, s.CONTEXT_TOKEN_BUDGET // 3)
     reading = await read_documents(  # D81: whole documents when they fit
@@ -734,6 +762,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         budget=budget,
         per_document=found.per_document or s.CONTEXT_MAX_CHUNKS_PER_DOC,
         preview_drafts=ctx.preview_drafts,
+        needed=evidence.hits(),
     )
 
     def with_catalog(context: Context) -> Context:
@@ -748,9 +777,10 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     )
     if ctx.trace is not None:
         ctx.trace |= retrieval_trace(found, ranked, context, reading.hits) | {
-            "question_used": standalone
+            "question_used": standalone,
+            "evidence": evidence.trace(),
         }
-    if found.weak or not context.sources:
+    if (found.weak and not evidence.certain) or not context.sources:
         log.info(
             "weak_search",
             best_similarity=result.best_similarity,
@@ -794,7 +824,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         asked = standalone
         if only:
             asked += "\n\nThe rest is answered already. Answer only this part: " + "; ".join(only)
-        notes = question_notes(found, standalone, context.sources)
+        notes = question_notes(found, standalone, context.sources, evidence)
         notes += [n for n in [profiles.profile_note(asker)] if n]  # 9E E1: who is asking
         return notes, answer_messages(
             workspace_name=ctx.workspace.name,
@@ -810,6 +840,31 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         ctx.trace |= {"notes": notes, "prompt": messages}
     sources = context.by_number()
     allowed = set(sources)
+    first_sources = sources  # the ones that hold the evidence, also after reading further
+
+    async def from_documents(**common) -> Event | None:
+        """D83: the AI gave no answer that passes the checks, but code has the facts."""
+        text, added = completed("", evidence, first_sources)
+        if not added:
+            return None
+        log.info("answered_by_code", facts=added)
+        check = check_citations(text, set(first_sources))
+        numbers = shown_numbers(check.text, check.valid)
+        citations = [first_sources[n].citation() | {"shown": numbers[n]} for n in check.valid]
+        citations = await annotate_citations(
+            ctx.session, ctx.viewer, check.text, citations, preview=ctx.preview_drafts
+        )
+        for_whom = audience_notes([first_sources[n] for n in check.valid], asker, numbers)
+        return await _finish(
+            ctx,
+            Outcome(
+                "answer",
+                "\n\n".join([check.text, *(["\n".join(for_whom)] if for_whom else [])]),
+                citations=citations,
+                checks={"by_code": added},
+                **common,
+            ),
+        )
 
     def citation_events() -> list[Event]:
         found = new_valid_citations(full, allowed, cited)
@@ -878,6 +933,8 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
                 if ctx.skip_verified or not ctx.verified_matching  # 9C2 TR2
                 else await _verified(ctx, standalone, vector, reason="outage")
             )
+            if events is None and (event := await from_documents()):
+                events = [event]
             if events is None:
                 outcome = Outcome("error", LLM_DOWN_MESSAGE, error_code="llm_unavailable")
                 events = [await _finish(ctx, outcome)]
@@ -908,11 +965,15 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         if first is not None:
             cut = bool(usage and usage[-1].cut)
             good = not (gate.not_found or cut) and check_citations(full, set(sources)).has_citations
-            if not first.cut:  # still missing the same: the first answer says it already
-                good = good and len(missing_parts(full)) < len(missing_parts(first.text))
             if good and not first.cut:
-                full, sources = _joined(first, full, sources)
-            elif not good:
+                joined, both = _joined(first, full, sources)
+                # still missing the same: the first answer says it already
+                good = len(_gaps(joined, both, evidence)) < len(
+                    _gaps(first.text, first.sources, evidence)
+                )
+                if good:
+                    full, sources = joined, both
+            if not good:
                 full, sources, provider, model, cut = first
             gate.not_found = False
             break
@@ -925,7 +986,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             first, usage = _Partial(full, sources, provider, model, cut=True), []
             effort = {"reasoning_effort": "none"}
             continue
-        missing = [] if gate.not_found else missing_parts(full)
+        missing = [] if gate.not_found else _gaps(full, sources, evidence)
         if not (gate.not_found or missing) or passes_left < 1:
             break
         passes_left -= 1
@@ -977,6 +1038,9 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         if not nothing:
             log.info("answer_without_valid_citations", invalid=check.invalid)
         reason = "model_not_found" if nothing else "no_citation"
+        if event := await from_documents(**common):
+            yield event
+            return
         yield await _finish(
             ctx, await _nothing_found(ctx, standalone, found, reason=reason, **common)
         )
@@ -992,10 +1056,12 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         resolved = ""
     # 9C2 ST1: counts and percentages the student wrote ("40 classes held") need no source
     counts = question_counts(standalone)
+    sums = asked_sums(standalone)  # D83: and the sums it asks for with its own numbers
+    own_numbers = numbers_in(" ".join(sums).replace(",", ""))
     grounded = ground_answer(
         check.text,
         sources,
-        trusted_numbers=numbers_in(resolved) | counts,
+        trusted_numbers=numbers_in(resolved) | counts | own_numbers,
         trusted_dates=day_months(resolved),
         whole_dates=s.GROUNDING_WHOLE_DATES,
         question=standalone,
@@ -1012,6 +1078,9 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         # Counts only: the dropped text and numbers may hold personal data (SPEC I4).
         log.info("answer_checked", kept=grounded.kept, **checks)
     if grounded.kept == 0:
+        if event := await from_documents(**common):
+            yield event
+            return
         yield await _finish(
             ctx,
             await _nothing_found(
@@ -1022,6 +1091,11 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     shown_text = grounded.text
     if asks_for_days(standalone):  # D80: "11 exam days" alone -> "16 calendar days, 11 ..."
         shown_text = with_calendar_days(shown_text, [x.content for x in sources.values()])
+    if not cut:  # D83: rows and dates the answer left out, from the sources, by code
+        shown_text, added = completed(shown_text, evidence, sources)
+        if added:
+            checks["by_code"] = added
+            log.info("answer_completed_by_code", facts=added)
     final = check_citations(shown_text, allowed)
     # 9G: the student sees "Source 1, 2, ..." in the order the answer cites them (an answer
     # citing only [S2] said "Source 2" with no Source 1); [S#] in the text stays as it is
@@ -1035,6 +1109,12 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         if warnings:
             log.info("answer_date_warning", count=len(warnings))
             text = text.rstrip() + "\n\n" + "\n".join(warnings)
+    if left := unsaid_sums(sums, text):
+        text = text.rstrip() + "\n\nWorked out from the numbers in your question: "
+        text += "; ".join(left) + "."
+    gaps = _gaps(final.text, sources, evidence)
+    if gaps and not missing_parts(final.text):  # the answer does not say it itself
+        text = text.rstrip() + "\n\nI found nothing I could check about: " + "; ".join(gaps) + "."
     if cut:
         text = text.rstrip() + "\n\n" + CUT_MESSAGE
     # 9E E1: always say who a branch-specific rule is for (code, not the model's memory)
@@ -1049,6 +1129,12 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     # C7 + 9E E3: "backup AI" also when a later Groq model (same provider) answered
     backup = bool(primary) and (provider, model) != (primary[0].provider, primary[0].model)
     outcome = Outcome(
-        "answer", text, citations=citations, checks=checks, backup_provider=backup, **common
+        "answer",
+        text,
+        citations=citations,
+        checks=checks,
+        backup_provider=backup,
+        partial=cut or bool(gaps),
+        **common,
     )
     yield await _finish(ctx, outcome)

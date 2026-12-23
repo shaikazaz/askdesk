@@ -253,6 +253,60 @@ def implied_sums(text: str, stated: Sequence[Decimal]) -> list[str]:
     return found
 
 
+_ASKED = (
+    ("+", re.compile(r"\b(?:total|sum|combined?|altogether|together|add(?:ed)?|plus)\b", re.I)),
+    ("-", re.compile(r"\b(?:difference|subtract|minus|gap|how many (?:more|less|fewer))\b", re.I)),
+    ("/", re.compile(r"\b(?:average|mean)\b", re.I)),
+)
+_ASKED_NUMBER = re.compile(rf"(?<![\w.,/:-])(?:{_CURRENCY}\s*)?({_DIGITS})(?![\w]|[./:-]\d)", re.I)
+_NAME_NUMBER = re.compile(
+    r"\b(?:circular|notification|notice|order|page|section|rule|clause|no)"
+    r"\.?\s*(?:no\.?\s*)?$|\b(?:january|february|march|april|may|june|july|august|september|october|"
+    r"november|december)\s*$",
+    re.I,
+)
+_SEMESTER_NUMBER = re.compile(r"\b(?:semester|sem|year)\s*$", re.I)
+_MONTH_AFTER = re.compile(
+    r"\s*(?:st|nd|rd|th)?\s*(?:of\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)", re.I
+)
+
+
+def asked_sums(question: str) -> list[str]:
+    """D83: the sums the student asks for with their own numbers, worked out by code: "odd has
+    96 working days and even has 91, give the total and the difference" -> ["96 + 91 = 187",
+    "96 - 91 = 5"]. [] when the numbers come from the documents, or are years and dates."""
+    numbers = []
+    for m in _ASKED_NUMBER.finditer(question):
+        before, after = question[: m.start()], question[m.end() :]
+        year = len(m[1]) == 4 and m[1].startswith(("19", "20"))
+        # "semester 7" is a name, "the even semester 91" is a count
+        ordinal = _SEMESTER_NUMBER.search(before) and _decimal(m[1]) <= 12
+        if not (year or ordinal or _NAME_NUMBER.search(before) or _MONTH_AFTER.match(after)):
+            numbers.append(m[1])
+    if not 2 <= len(numbers) <= 6:
+        return []
+    values = [_decimal(n) for n in numbers]
+    out = []
+    for sign, words in _ASKED:
+        if not words.search(question):
+            continue
+        if sign == "+":
+            out.append(f"{' + '.join(numbers)} = {sum(values):,}")
+        elif sign == "-" and len(values) == 2:
+            pair = sorted(zip(values, numbers, strict=True), reverse=True)
+            out.append(f"{pair[0][1]} - {pair[1][1]} = {pair[0][0] - pair[1][0]:,}")
+        elif sign == "/":
+            mean = (sum(values) / len(values)).quantize(Decimal("0.01")).normalize()
+            out.append(f"({' + '.join(numbers)}) / {len(values)} = {mean:,f}")
+    return out
+
+
+def unsaid_sums(sums: Sequence[str], answer: str) -> list[str]:
+    """Those whose result the answer does not say."""
+    said = values_in(answer)
+    return [s for s in sums if _decimal(s.rpartition("= ")[2]) not in said]
+
+
 def unknown_decimals(text: str, known: set[Decimal]) -> list[str]:
     """Decimal numbers of the text that are not one of the known values: "9.1" must not pass
     because a source has a 9 and a 1 somewhere. Rounding a known value is fine."""

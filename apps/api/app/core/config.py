@@ -163,6 +163,8 @@ class Settings(BaseSettings):
     # D81: how many times to read on in the best documents before saying "not found"; each
     # time is one more AI call. 0 = never.
     READ_FURTHER: int = Field(default=1, ge=0, le=3)
+    # D83: table rows, differing dates and the parts of a question, read by code
+    EVIDENCE_BY_CODE: bool = True
     # At most this many chunks of one document in the answer context (owner, 2026-12-16):
     # one long document (the AY 2025-26 calendar had 5 of 8 sources in Q4) must not crowd
     # out short circulars. The freed places go to the next documents in the ranking.

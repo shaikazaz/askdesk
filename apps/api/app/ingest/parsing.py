@@ -238,10 +238,19 @@ class _Line:
     from_picture: bool = False  # D81: read by OCR from a picture on a page with text
 
 
+@dataclass(frozen=True)
+class _Table:
+    """One table as found on a page. Its rows become text later (parse_pdf): a table that goes
+    on after a page break needs the column names of the page before (D83)."""
+
+    rows: list[list[str | None]]
+    edges: tuple[int, ...] = ()  # where its columns start (drawn tables only)
+
+
 @dataclass
 class _Page:
-    # in reading order: a line, or the rows of one table
-    items: list[_Line | list[TableLine]]
+    # in reading order: a line, or one table
+    items: list[_Line | _Table]
     is_ocr: bool = False
     had_text: bool = True
 
@@ -250,15 +259,90 @@ class _Page:
         return [x for x in self.items if isinstance(x, _Line)]
 
 
-def _ruled_tables(page) -> list[tuple[tuple, list[TableLine]]]:
-    """Tables with drawn lines (2+ rows and 2+ columns): (box, row texts)."""
+def _without_stray_spaces(page):
+    """D83: some PDFs (Word lists with tabs) hold a space drawn on top of a letter; sorted by
+    place it splits the word: "Natio nal Youth Day". Such spaces are dropped."""
+    lines: dict[int, list[dict]] = {}
+    for ch in page.chars:
+        if ch["text"].strip():
+            lines.setdefault(round(ch["top"] / 4), []).append(ch)
+    stray = set()
+    for ch in page.chars:
+        if ch["text"] != " ":
+            continue
+        middle, near = (ch["x0"] + ch["x1"]) / 2, round(ch["top"] / 4)
+        letters = [c for k in (near - 1, near, near + 1) for c in lines.get(k, ())]
+        if any(
+            c["x0"] + 0.5 < middle < c["x1"] - 0.5 and abs(c["bottom"] - ch["bottom"]) < 3
+            for c in letters
+        ):
+            stray.add((ch["x0"], ch["top"]))
+    if not stray:
+        return page
+    return page.filter(
+        lambda o: (
+            not (
+                o.get("object_type") == "char" and o["text"] == " " and (o["x0"], o["top"]) in stray
+            )
+        )
+    )
+
+
+_LONE_DOT = re.compile(r"^\s*\.(?=\s)|\n\s*\.(?=\n)")
+
+
+def _with_whole_numbers(row: list[str | None]) -> list[str | None]:
+    """D83: "101." wider than its cell: its dot falls into the next one ("101" | ". Expo")."""
+    row = list(row)
+    for i in range(len(row) - 1):
+        number, after = row[i], row[i + 1]
+        if number and after and number.strip().isdigit() and _LONE_DOT.search(after):
+            row[i], row[i + 1] = f"{number.strip()}.", _LONE_DOT.sub("", after, count=1)
+    return row
+
+
+def _ruled_tables(page) -> list[tuple[tuple, _Table]]:
+    """Tables with drawn lines (2+ rows and 2+ columns): (box, table)."""
     found = []
     for table in page.find_tables():
-        rows = table.extract()
+        rows = [_with_whole_numbers(r) for r in table.extract()]
         if len(rows) < 2 or max((len(r) for r in rows), default=0) < 2:
             continue  # a box drawn around a paragraph is not a table
-        found.append((table.bbox, table_lines(rows)))
+        edges = tuple(sorted({round(c[0]) for r in table.rows for c in r.cells if c}))
+        found.append((table.bbox, _Table(rows, edges)))
     return found
+
+
+_EDGE_SHIFT = 3  # points: the same column on the next page
+# "2024-25", "31 March 2025": as often a column name as a value, so it decides nothing
+_PERIOD = re.compile(
+    r"(?:\d{1,2}\s+[A-Za-z]{3,9},?\s+)?\b(?:19|20)\d\d(?:\s*[-\u2013]\s*\d{2,4})?\b(?![./-]\d)"
+)
+
+
+def _header_row(rows: list[list[str | None]]) -> list[str | None] | None:
+    """The row table_lines() takes the column names from."""
+    return next((r for r in rows if len({_clean(c) for c in r} - {""}) >= 2), None)
+
+
+def _goes_on(before: _Table, header: list[str | None], table: _Table) -> bool:
+    """D83: the table is the rest of the one that ended the page before. Its columns are the
+    same, and its first row is data: it has numbers or dates where the column names have none.
+    (Before, that row became the column names of the whole page: "Gandhi Jayanti: NSS Day".)"""
+    first = _header_row(table.rows)
+    if first is None or len(first) != len(header):
+        return False
+    if len(before.edges) != len(table.edges) or any(
+        abs(a - b) > _EDGE_SHIFT for a, b in zip(before.edges, table.edges, strict=True)
+    ):
+        return False
+    names, cells = [_clean(c) for c in header], [_clean(c) for c in first]
+    if names == cells:
+        return False
+    return any(
+        _DIGITS.search(_PERIOD.sub("", cell)) and not _DIGITS.search(_PERIOD.sub("", name))
+        for name, cell in zip(names, cells, strict=True)
+    )
 
 
 def _outside(boxes: list[tuple]) -> Callable[[dict], bool]:
@@ -405,6 +489,7 @@ def _picture_lines(page, box: tuple, ocr: OcrEngine) -> list[_Line]:
 
 
 def _read_page(page, ocr: OcrEngine | None, seen_pictures: set | None = None) -> _Page:
+    page = _without_stray_spaces(page)
     ruled = _ruled_tables(page)
     boxes = [box for box, _ in ruled]
     text_page = page.filter(_outside(boxes)) if boxes else page
@@ -416,10 +501,10 @@ def _read_page(page, ocr: OcrEngine | None, seen_pictures: set | None = None) ->
     if not scan or (plain and ocr is None):
         seen = seen_pictures if seen_pictures is not None else set()
         pictures = [] if ocr is None else _pictures(page, seen, words, boxes)
-        items: list[_Line | list[TableLine]] = []
+        items: list[_Line | _Table] = []
         for item in page_items(words, [*boxes, *pictures]):
             if isinstance(item, FoundTable):
-                items.append(table_lines([list(r) for r in item.rows]))
+                items.append(_Table([list(r) for r in item.rows]))
             elif not isinstance(item, Seg):
                 items.append(_Line(item.text, item.top, item.size, item.bold))
             elif item.box is not None and item.box < len(boxes):
@@ -633,6 +718,8 @@ def parse_pdf(data: bytes, *, ocr: OcrEngine | None = None) -> ParsedDocument:
     # D81: a heading with nothing under it yet. If the next line is a heading too, it would
     # vanish ("Norvale Limited" above "Annual Report 2024-25"): then it is kept as text.
     waiting: tuple[_Line, int] | None = None
+    # D83: (page, table, column names) of the last table: the next page may go on with it
+    last: tuple[int, _Table, list[str | None]] | None = None
 
     for number, page in enumerate(pages, start=1):
         buffer: list[str] = []
@@ -641,11 +728,15 @@ def parse_pdf(data: bytes, *, ocr: OcrEngine | None = None) -> ParsedDocument:
                 _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
                 blocks.append(Block(f"Text in a picture:\n{item.text}", number, section, True))
                 waiting = None
-            elif isinstance(item, list):  # a table: one block per row
+            elif isinstance(item, _Table):  # one block per row
+                rows, names = item.rows, _header_row(item.rows)
+                if last is not None and last[0] == number - 1 and _goes_on(last[1], last[2], item):
+                    rows, names = [last[2], *rows], last[2]
+                last = (number, item, names) if names else None
                 waiting = None
                 above = _title_above(buffer[-1]) if buffer else None
                 _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
-                for row in item:
+                for row in table_lines(rows):
                     title = row.title or above
                     if row.is_row and title is None and open_table and open_table[0] == row.header:
                         title = open_table[1]
