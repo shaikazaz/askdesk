@@ -294,12 +294,14 @@ describe('menu', () => {
     expect(within(nav).queryByRole('link', { name: 'Users' })).toBeNull()
   })
 
-  it('members see Ask, My escalations and their own account pages only', async () => {
+  it('members see no staff pages', async () => {
     mockApi({ 'GET /me': json(makeMe({ role: 'member' })) })
     renderAt('/chat')
     const nav = (await screen.findAllByRole('navigation', { name: 'Main' }))[0]
     expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual([
       'Ask',
+      'Past chats', // D84
+      'Library', // D84
       'My questions to coordinators', // 9D ST11
       'Devices',
       'Security',
@@ -312,7 +314,7 @@ describe('menu', () => {
     mockApi({ 'GET /me': json(makeMe({ role: 'member', is_guest: true, guest_expires_at: '2026-12-16T12:00:00Z' })) })
     renderAt('/chat')
     const nav = (await screen.findAllByRole('navigation', { name: 'Main' }))[0]
-    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Ask', 'Privacy'])
+    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Ask', 'Past chats', 'Library', 'Privacy'])
     expect(screen.queryByRole('button', { name: 'Ask a coordinator' })).toBeNull()
   })
 

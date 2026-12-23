@@ -27,6 +27,10 @@ import { InsightsPage } from './pages/Insights'
 import { AnswerCheckPage } from './pages/AnswerCheck'
 import { MyEscalationsPage } from './pages/MyEscalations'
 import { PrivacyPage } from './pages/Privacy'
+import { ActivityLogPage } from './pages/ActivityLog'
+import { LibraryDocumentPage, LibraryPage } from './pages/Library'
+import { OverviewPage } from './pages/Overview'
+import { PastChatsPage } from './pages/PastChats'
 import { StaffTourPage } from './pages/StaffTour'
 import { DevicesPage, SecurityPage, SetupTwoFactorPage } from './pages/Security'
 import { VerifiedAnswersPage } from './pages/VerifiedAnswers'
@@ -57,6 +61,9 @@ export function AppRoutes() {
       <Route path="/demo/staff-tour" element={<StaffTourPage />} />
       <Route element={<RequireAuth />}>
         <Route path="/chat" element={<ChatPage />} />
+        <Route path="/past-chats" element={<PastChatsPage />} />
+        <Route path="/library" element={<LibraryPage />} />
+        <Route path="/library/:documentId" element={<LibraryDocumentPage />} />
       </Route>
       <Route element={<RequireAuth allow={hasAccount} />}>
         <Route path="/my-escalations" element={<MyEscalationsPage />} />
@@ -65,6 +72,7 @@ export function AppRoutes() {
         <Route path="/security" element={<SecurityPage />} />
       </Route>
       <Route element={<RequireAuth allow={isStaff} />}>
+        <Route path="/overview" element={<OverviewPage />} />
         <Route path="/documents" element={<DocumentsPage />} />
         <Route path="/documents/:documentId" element={<DocumentDetailPage />} />
         <Route path="/escalations" element={<EscalationQueuePage />} />
@@ -78,6 +86,7 @@ export function AppRoutes() {
       </Route>
       <Route element={<RequireAuth allow={isAdmin} />}>
         <Route path="/admin/users" element={<AdminUsersPage />} />
+        <Route path="/admin/activity" element={<ActivityLogPage />} />
         <Route path="/admin/college" element={<CollegeSettingsPage />} />
       </Route>
       <Route path="*" element={<NotFoundPage />} />

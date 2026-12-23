@@ -41,6 +41,7 @@ def test_spec_actions_are_all_allowed():  # A9 + F2
         "reprocess_published",
         "reprocess_published_result",  # 9C2 DO11
         "workspace_settings_changed",  # 9E E1
+        "amends_changed",  # D84
         # SPEC A10-A15: login security
         "password_change",
         "session_revoked",

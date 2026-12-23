@@ -76,6 +76,25 @@ _BULLET = re.compile(r"^\s*(?:[-*\u2022]|\d{1,2}[.)])\s+")
 _MISSING = re.compile(r"\bnot in the documents\b|\bnot (?:given|stated|mentioned|found)\b", re.I)
 
 
+def _level(line: str) -> int:
+    """How deep a line stands: "Odd semester:" is above "- Start: 4 January", also when both
+    begin at the left edge."""
+    text = line.strip()
+    if text.startswith("#"):
+        return len(text) - len(text.lstrip("#")) - 10
+    kind = 2 if _BULLET.match(line) else 0 if re.search(r":\W*$|^\*\*[^*]+\*\*$", text) else 1
+    return 3 * (len(line) - len(line.lstrip())) + kind
+
+
+def _as_heading(plain: str) -> str:
+    """A heading for both ("Odd and even semester exams:") does not say which one a line is."""
+    for kinds in _KINDS:
+        if sum(bool(re.search(word, plain, re.I)) for _, word in kinds) > 1:
+            for _, word in kinds:
+                plain = re.sub(word, " ", plain, flags=re.I)
+    return plain
+
+
 def _statements(answer: str, sources: Mapping[int, Source]) -> list[tuple[str, bool]]:
     """(text, says a fact) for every line, with the headings it stands under and the titles of
     its sources: "Start: 4 January 2027 [S9]" under "Regular examinations", from "Revised
@@ -86,8 +105,8 @@ def _statements(answer: str, sources: Mapping[int, Source]) -> list[tuple[str, b
     for line in answer.splitlines():
         if not line.strip():
             continue
-        indent = len(line) - len(line.lstrip())
-        while above and above[-1][0] >= indent:
+        level = _level(line)
+        while above and above[-1][0] >= level:
             above.pop()
             group = []
         cited = [sources[int(n)] for n in _MARKER.findall(line) if int(n) in sources]
@@ -102,7 +121,7 @@ def _statements(answer: str, sources: Mapping[int, Source]) -> list[tuple[str, b
             group = []
         else:
             group.append(len(out) - 1)
-        above.append((indent, plain))
+        above.append((level, _as_heading(plain)))
     return out
 
 
@@ -442,7 +461,7 @@ def _same_paper(title: str) -> tuple[str, frozenset[int]]:
     return " ".join(w for w in words if w != "for"), frozenset(academic_years_in(title))
 
 
-def _older_editions(documents: Sequence) -> set:
+def older_editions(documents: Sequence) -> set:
     """The ids of documents with a newer, amended edition beside them: their dates are the old
     ones, not a second opinion."""
     old = set()
@@ -459,6 +478,30 @@ def _older_editions(documents: Sequence) -> set:
     return old
 
 
+# The question is about the old edition itself, or about what changed.
+_ASKS_OLD = re.compile(
+    r"\b(?:original|old|older|earlier|previous)\s+(?:\w+\s+){0,2}"
+    r"(?:calendar|version|edition|schedule|circular|document|dates?|notice|one)\b"
+    r"|\bwhat (?:has |was |is |have )?changed\b|\bun-?amended\b"
+    r"|\bbefore the (?:amend\w*|revision|change)\b",
+    re.I,
+)
+
+
+def asks_for_old(question: str) -> bool:
+    return bool(_ASKS_OLD.search(question))
+
+
+def current_editions(question: str, hits: Sequence[SearchHit]) -> list[SearchHit]:
+    """D83: "Amended Calendar AY 2026-27" beside "Calendar AY 2026-27", both published: the
+    pieces of the older one leave the ranking, so an old date is never given as today's.
+    (The clean way is to upload the amended file as a new version of the first, SPEC B5.)"""
+    if asks_for_old(question):
+        return list(hits)
+    old = older_editions(list({h.document.id: h.document for h in hits}.values()))
+    return [h for h in hits if h.document.id not in old]
+
+
 def differences(
     question: str,
     pieces: Mapping[object, Sequence[SearchHit]],
@@ -472,7 +515,7 @@ def differences(
     if _BOTH_SEMESTERS.search(question):
         semesters = {"odd", "even"}
     facts: list[DatedFact] = []
-    old = _older_editions([hits[0].document for hits in pieces.values() if hits])
+    old = older_editions([hits[0].document for hits in pieces.values() if hits])
     for hits in pieces.values():
         if not hits or hits[0].document.id in old:
             continue
@@ -642,10 +685,11 @@ def completed(
         silent = [f for f in facts if f not in told]
         if len(facts) < 2 or not silent or (answer and not told):
             continue  # an answer with none of these dates is about something else
+        which = f" ({facts[0].semester} semester)" if facts[0].semester else ""
         lead = (
             "Another document gives a different date:"
             if answer
-            else f'The documents give different dates for "{d.label}":'
+            else f'The documents give different dates for "{d.label}"{which}:'
         )
         lines = [
             f"- {f.hit.document.title} ({_day(f.hit.document)}): {f.shown} "

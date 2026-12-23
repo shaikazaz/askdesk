@@ -42,8 +42,11 @@ os.environ.update(
 os.environ.pop("TOTP_ENCRYPTION_KEY", None)
 # Tests always use Redis database 15 and empty it before each test, so they can never
 # touch the dev database 0 (the Celery queue and real rate-limit counters live there).
+# TEST_REDIS_DB (never 0) with TEST_DATABASE_URL lets two halves of the suite run side by side.
 os.environ["REDIS_URL"] = urlunsplit(
-    urlsplit(os.environ.get("REDIS_URL", "redis://localhost:6379/0"))._replace(path="/15")
+    urlsplit(os.environ.get("REDIS_URL", "redis://localhost:6379/0"))._replace(
+        path=f"/{max(1, int(os.environ.get('TEST_REDIS_DB', '15')))}"
+    )
 )
 # The test client calls the API without the "/api" prefix that Vite and Caddy strip.
 os.environ["API_PATH_PREFIX"] = ""

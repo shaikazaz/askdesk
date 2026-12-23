@@ -996,6 +996,24 @@
         "operationId": "list_audit_logs_admin_audit_logs_get",
         "parameters": [
           {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 50,
+                  "pattern": "^[a-z0-9_]+$"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Action"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -1251,6 +1269,65 @@
                 }
               ],
               "title": "Version Group Id"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "Words of title, file or department",
+              "default": "",
+              "title": "Q"
+            },
+            "description": "Words of title, file or department"
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "exams",
+                    "calendar",
+                    "holidays",
+                    "attendance",
+                    "fees",
+                    "admissions",
+                    "events",
+                    "hostel",
+                    "placements",
+                    "policy",
+                    "other"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "name": "department",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Department"
             }
           },
           {
@@ -2011,6 +2088,373 @@
         }
       }
     },
+    "/library": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Browse Library",
+        "description": "The documents this person may read. \"popular\" = used most as a source of answers in\nthe last 90 days (only documents that were used).",
+        "operationId": "browse_library_library_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "Words of the title or department",
+              "default": "",
+              "title": "Q"
+            },
+            "description": "Words of the title or department"
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 20
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category"
+            }
+          },
+          {
+            "name": "department",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 80
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Department"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "newest",
+                "popular"
+              ],
+              "type": "string",
+              "default": "newest",
+              "title": "Sort"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 30,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/library/{document_id}": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Library Document",
+        "operationId": "library_document_library__document_id__get",
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Document Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryDocument"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/library/{document_id}/parts/{part}": {
+      "get": {
+        "tags": [
+          "library"
+        ],
+        "summary": "Library Part",
+        "operationId": "library_part_library__document_id__parts__part__get",
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Document Id"
+            }
+          },
+          {
+            "name": "part",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "maximum": 100000,
+              "minimum": 1,
+              "title": "Part"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PartOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/conversations": {
+      "get": {
+        "tags": [
+          "ask"
+        ],
+        "summary": "List Conversations",
+        "description": "Your chats, the latest first.",
+        "operationId": "list_conversations_conversations_get",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "Words of the first question",
+              "default": "",
+              "title": "Q"
+            },
+            "description": "Words of the first question"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 30,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ConversationOut"
+                  },
+                  "title": "Response List Conversations Conversations Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/conversations/{conversation_id}": {
+      "get": {
+        "tags": [
+          "ask"
+        ],
+        "summary": "Get Conversation",
+        "operationId": "get_conversation_conversations__conversation_id__get",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "ask"
+        ],
+        "summary": "Delete Conversation",
+        "description": "Delete one of your chats: its questions, answers and feedback. A question you sent to\na coordinator stays (you see it under \"My questions to coordinators\").",
+        "operationId": "delete_conversation_conversations__conversation_id__delete",
+        "parameters": [
+          {
+            "name": "conversation_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Conversation Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/escalations": {
       "post": {
         "tags": [
@@ -2570,6 +3014,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/overview": {
+      "get": {
+        "tags": [
+          "insights"
+        ],
+        "summary": "Overview",
+        "operationId": "overview_overview_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverviewOut"
                 }
               }
             }
@@ -3333,6 +3798,17 @@
             ],
             "title": "Actor User Id"
           },
+          "actor_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Email"
+          },
           "details": {
             "additionalProperties": true,
             "type": "object",
@@ -3505,6 +3981,61 @@
         ],
         "title": "Body_upload_new_version_documents__document_id__versions_post"
       },
+      "CategoryCount": {
+        "properties": {
+          "value": {
+            "type": "string",
+            "title": "Value"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "label",
+          "count"
+        ],
+        "title": "CategoryCount"
+      },
+      "ChangedBy": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "doc_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "title",
+          "doc_date"
+        ],
+        "title": "ChangedBy"
+      },
       "ChunkOut": {
         "properties": {
           "chunk_index": {
@@ -3566,6 +4097,81 @@
           "is_ocr"
         ],
         "title": "ChunkOut"
+      },
+      "CommonQuestion": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "title": "Question"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "question",
+          "count"
+        ],
+        "title": "CommonQuestion"
+      },
+      "ConversationDetail": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/PastMessage"
+            },
+            "type": "array",
+            "title": "Messages"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "messages"
+        ],
+        "title": "ConversationDetail"
+      },
+      "ConversationOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "questions": {
+            "type": "integer",
+            "title": "Questions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "updated_at",
+          "questions"
+        ],
+        "title": "ConversationOut"
       },
       "DebugHit": {
         "properties": {
@@ -3768,6 +4374,12 @@
             "type": "array",
             "title": "Academic Years",
             "default": []
+          },
+          "evidence": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Evidence",
+            "default": {}
           },
           "weak": {
             "anyOf": [
@@ -4136,6 +4748,69 @@
             },
             "type": "object",
             "title": "Applies To"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category",
+            "default": "other"
+          },
+          "department": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department"
+          },
+          "amends_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amends Id",
+            "description": "D84: this document changes a part of that one"
+          },
+          "amends_title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amends Title"
+          },
+          "uploaded_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uploaded By",
+            "description": "Email of the uploader (staff view)"
+          },
+          "published_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published By"
           }
         },
         "type": "object",
@@ -4213,6 +4888,54 @@
             ],
             "title": "Applies To",
             "description": "9E E1: {\"programmes\": [\"ECE\"], \"years\": [2], \"levels\": []}; empty = everyone"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "exams",
+                  "calendar",
+                  "holidays",
+                  "attendance",
+                  "fees",
+                  "admissions",
+                  "events",
+                  "hostel",
+                  "placements",
+                  "policy",
+                  "other"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "department": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 80
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department"
+          },
+          "amends_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amends Id"
           }
         },
         "type": "object",
@@ -4797,6 +5520,28 @@
             "type": "array",
             "title": "Knowledge Gaps"
           },
+          "common_questions": {
+            "items": {
+              "$ref": "#/components/schemas/CommonQuestion"
+            },
+            "type": "array",
+            "title": "Common Questions"
+          },
+          "used_documents": {
+            "items": {
+              "$ref": "#/components/schemas/UsedDocument"
+            },
+            "type": "array",
+            "title": "Used Documents"
+          },
+          "not_found_no_match": {
+            "type": "integer",
+            "title": "Not Found No Match"
+          },
+          "not_found_no_answer": {
+            "type": "integer",
+            "title": "Not Found No Answer"
+          },
           "thumbs_down_list": {
             "items": {
               "$ref": "#/components/schemas/ThumbsDownOut"
@@ -4821,9 +5566,253 @@
           "escalations_answered",
           "median_answer_ms",
           "knowledge_gaps",
+          "common_questions",
+          "used_documents",
+          "not_found_no_match",
+          "not_found_no_answer",
           "thumbs_down_list"
         ],
         "title": "InsightsOut"
+      },
+      "LibraryDocument": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "doc_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Date"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "category_label": {
+            "type": "string",
+            "title": "Category Label"
+          },
+          "department": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Count"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "staff_only": {
+            "type": "boolean",
+            "title": "Staff Only"
+          },
+          "applies_to": {
+            "additionalProperties": {
+              "items": {},
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Applies To"
+          },
+          "parts": {
+            "items": {
+              "type": "integer"
+            },
+            "type": "array",
+            "title": "Parts"
+          },
+          "has_pages": {
+            "type": "boolean",
+            "title": "Has Pages"
+          },
+          "changed_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangedBy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "changes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChangedBy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "doc_date",
+          "category",
+          "category_label",
+          "department",
+          "page_count",
+          "version",
+          "staff_only",
+          "applies_to",
+          "parts",
+          "has_pages"
+        ],
+        "title": "LibraryDocument"
+      },
+      "LibraryItem": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "doc_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doc Date"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "category_label": {
+            "type": "string",
+            "title": "Category Label"
+          },
+          "department": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Department"
+          },
+          "page_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Page Count"
+          },
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "staff_only": {
+            "type": "boolean",
+            "title": "Staff Only"
+          },
+          "applies_to": {
+            "additionalProperties": {
+              "items": {},
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Applies To"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "doc_date",
+          "category",
+          "category_label",
+          "department",
+          "page_count",
+          "version",
+          "staff_only",
+          "applies_to"
+        ],
+        "title": "LibraryItem"
+      },
+      "LibraryOut": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryItem"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryCount"
+            },
+            "type": "array",
+            "title": "Categories"
+          },
+          "departments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Departments"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "items",
+          "categories",
+          "departments"
+        ],
+        "title": "LibraryOut"
       },
       "LoginIn": {
         "properties": {
@@ -4909,6 +5898,52 @@
         ],
         "title": "MeOut"
       },
+      "OverviewOut": {
+        "properties": {
+          "documents": {
+            "type": "integer",
+            "title": "Documents"
+          },
+          "by_status": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "By Status"
+          },
+          "personal_data_to_check": {
+            "type": "integer",
+            "title": "Personal Data To Check"
+          },
+          "open_escalations": {
+            "type": "integer",
+            "title": "Open Escalations"
+          },
+          "unassigned_escalations": {
+            "type": "integer",
+            "title": "Unassigned Escalations"
+          },
+          "answers_to_approve": {
+            "type": "integer",
+            "title": "Answers To Approve"
+          },
+          "answers_to_review": {
+            "type": "integer",
+            "title": "Answers To Review"
+          }
+        },
+        "type": "object",
+        "required": [
+          "documents",
+          "by_status",
+          "personal_data_to_check",
+          "open_escalations",
+          "unassigned_escalations",
+          "answers_to_approve",
+          "answers_to_review"
+        ],
+        "title": "OverviewOut"
+      },
       "PageOut": {
         "properties": {
           "document_id": {
@@ -4952,6 +5987,35 @@
         "title": "PageOut",
         "description": "9D ST6: the whole page a citation came from (every visible chunk of that page)."
       },
+      "PartOut": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "part": {
+            "type": "integer",
+            "title": "Part"
+          },
+          "is_ocr": {
+            "type": "boolean",
+            "title": "Is Ocr"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "part",
+          "is_ocr",
+          "content"
+        ],
+        "title": "PartOut"
+      },
       "PasswordChangeIn": {
         "properties": {
           "current_password": {
@@ -4971,6 +6035,72 @@
           "new_password"
         ],
         "title": "PasswordChangeIn"
+      },
+      "PastMessage": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "role": {
+            "type": "string",
+            "title": "Role"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "answer_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answer Type"
+          },
+          "standalone_question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standalone Question"
+          },
+          "citations": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Citations",
+            "default": []
+          },
+          "withheld": {
+            "type": "boolean",
+            "title": "Withheld",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "role",
+          "content",
+          "created_at"
+        ],
+        "title": "PastMessage"
       },
       "ProfileIn": {
         "properties": {
@@ -6115,6 +7245,30 @@
         ],
         "title": "TwoFactorStatusOut"
       },
+      "UsedDocument": {
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "document_id",
+          "title",
+          "count"
+        ],
+        "title": "UsedDocument"
+      },
       "UserOut": {
         "properties": {
           "id": {
@@ -6618,13 +7772,19 @@
           "kind": {
             "type": "string",
             "title": "Kind"
+          },
+          "document_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Document Id"
           }
         },
         "type": "object",
         "required": [
           "title",
           "doc_date",
-          "kind"
+          "kind",
+          "document_id"
         ],
         "title": "WhatsNewOut"
       },

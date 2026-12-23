@@ -2,6 +2,7 @@
 // citations, so one viewer can switch from a catalog citation to a chunk citation.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resetHttpStateForTests } from '../api/http'
 import { json, mockApi } from '../test/render'
@@ -57,7 +58,9 @@ describe('source viewer', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const view = (citation: Citation) => (
       <QueryClientProvider client={client}>
-        <SourceViewer citation={citation} previewDrafts={false} onClose={() => {}} />
+        <MemoryRouter>
+          <SourceViewer citation={citation} previewDrafts={false} onClose={() => {}} />
+        </MemoryRouter>
       </QueryClientProvider>
     )
     const { rerender } = render(view(CATALOG))

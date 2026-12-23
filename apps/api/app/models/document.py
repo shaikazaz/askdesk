@@ -61,6 +61,13 @@ class Document(UUIDPk, WorkspaceScoped, Timestamps, Base):
     # 9E E1: who the document is for: {"programmes": [...], "years": [...], "levels": [...]};
     # empty means everyone. Search never hides a document because of it, only ranks.
     applies_to: Mapped[dict[str, Any]] = mapped_column(server_default=text("'{}'::jsonb"))
+    # D84: for browsing only, never for ranking or hiding (services/categories.py)
+    category: Mapped[str] = mapped_column(String(20), server_default=text("'other'"))
+    department: Mapped[str | None] = mapped_column(String(80))  # who issued it
+    # D84: staff say "this changes a part of ..." (a whole replacement is a new version, B5)
+    amends_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("documents.id", ondelete="SET NULL"), index=True
+    )
     pii_confirmed_at: Mapped[dt.datetime | None]
     pii_confirmed_by: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL")

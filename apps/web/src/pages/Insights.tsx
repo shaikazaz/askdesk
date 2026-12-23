@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { type Schemas, api, errorMessage, unwrap } from '../api/client'
 import { isAdmin, useMe } from '../auth/session'
+import { displayTitle } from '../chat/ask'
 import { formatDate } from '../chat/SourceViewer'
 import { REASONS } from '../chat/Feedback'
 import { Alert, Badge, Button, PageHeading } from '../components/ui'
@@ -68,10 +69,14 @@ function Stat({ label, value, detail }: { label: string; value: string; detail?:
 
 const pct = (value: number | null | undefined) => (value == null ? '–' : `${value}%`)
 
-function Numbers({ data }: { data: Insights }) {
+export function Numbers({ data }: { data: Insights }) {
   return (
     <section aria-label="Numbers" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <Stat label="Questions" value={String(data.questions)} detail={`${data.not_found} not found`} />
+      <Stat
+        label="Questions"
+        value={String(data.questions)}
+        detail={`${data.answers - data.not_found} answered, ${data.not_found} not found`}
+      />
       <Stat
         label="Helpful rate"
         value={pct(data.helpful_rate)}
@@ -90,6 +95,58 @@ function Numbers({ data }: { data: Insights }) {
   )
 }
 
+// D84: what people ask most, and the documents behind the answers
+export function CommonQuestions({ data }: { data: Insights }) {
+  return (
+    <section aria-labelledby="common" className="flex min-w-0 flex-col gap-2">
+      <h2 id="common" className="text-xl font-semibold text-ink-900">
+        Asked more than once
+      </h2>
+      {data.common_questions.length === 0 && <Empty>No question was asked twice in this period.</Empty>}
+      <CountedList rows={data.common_questions.map((q) => ({ key: q.question, text: q.question, count: q.count }))} />
+    </section>
+  )
+}
+
+export function UsedDocuments({ data }: { data: Insights }) {
+  return (
+    <section aria-labelledby="used" className="flex min-w-0 flex-col gap-2">
+      <h2 id="used" className="text-xl font-semibold text-ink-900">
+        Documents used most in answers
+      </h2>
+      {data.used_documents.length === 0 && <Empty>No answer used a document in this period.</Empty>}
+      <CountedList
+        rows={data.used_documents.map((d) => ({
+          key: d.document_id,
+          text: displayTitle(d.title),
+          count: d.count,
+          to: `/documents/${d.document_id}`,
+        }))}
+      />
+    </section>
+  )
+}
+
+function CountedList({ rows }: { rows: { key: string; text: string; count: number; to?: string }[] }) {
+  if (!rows.length) return null
+  return (
+    <ol className="divide-y divide-ink-200 rounded-lg border border-ink-200 bg-white">
+      {rows.map((r) => (
+        <li key={r.key} className="flex min-h-11 items-center justify-between gap-3 px-4 py-1">
+          {r.to ? (
+            <Link to={r.to} className="break-anywhere inline-flex min-h-11 items-center text-seal-800 underline-offset-2 hover:underline">
+              {r.text}
+            </Link>
+          ) : (
+            <span className="break-anywhere text-ink-900">{r.text}</span>
+          )}
+          <span className="tabular-nums text-ink-700">{r.count}</span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
 function Gaps({ data }: { data: Insights }) {
   return (
     <section aria-labelledby="gaps" className="flex flex-col gap-2">
@@ -97,6 +154,12 @@ function Gaps({ data }: { data: Insights }) {
         Knowledge gaps
       </h2>
       <p className="text-sm text-ink-600">Questions that ended “not found” or got a thumbs-down, grouped by similar wording.</p>
+      {data.not_found > 0 && (
+        <p className="text-sm text-ink-600">
+          Not found: {data.not_found_no_match} with no document close to the question (a document may be missing),{' '}
+          {data.not_found_no_answer} where pages were read but did not have the answer.
+        </p>
+      )}
       {data.knowledge_gaps.length === 0 && <Empty>No gaps in this period.</Empty>}
       <ul className="flex flex-col gap-2">
         {data.knowledge_gaps.map((gap) => (
@@ -249,6 +312,10 @@ export function InsightsPage() {
         <>
           <p className="text-sm text-ink-600">Since {formatDate(indiaDay(insights.data.since))}.</p>
           <Numbers data={insights.data} />
+          <div className="grid gap-6 lg:grid-cols-2">
+            <CommonQuestions data={insights.data} />
+            <UsedDocuments data={insights.data} />
+          </div>
           <Gaps data={insights.data} />
           <ThumbsDown data={insights.data} />
         </>

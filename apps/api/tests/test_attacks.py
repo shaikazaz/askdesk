@@ -65,6 +65,11 @@ IDOR: dict[tuple[str, str], tuple[str, ...]] = {
     ("PUT", "/messages/{message_id}/feedback"): ("admin", "member", "peer"),
     ("GET", "/reviews/{review_id}/answers.csv"): ADMIN,
     ("GET", "/reviews/{review_id}/key.csv"): ADMIN,
+    # D84: past chats belong to one person, not even an admin opens someone else's
+    ("GET", "/conversations/{conversation_id}"): ("admin", "member", "peer"),
+    ("DELETE", "/conversations/{conversation_id}"): ("admin", "member", "peer"),
+    ("GET", "/library/{document_id}"): ("admin", "member"),
+    ("GET", "/library/{document_id}/parts/{part}"): ("admin", "member"),
     ("DELETE", "/me/sessions/{session_id}"): ("admin", "member", "peer"),
 }
 

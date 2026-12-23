@@ -73,6 +73,17 @@ class ThumbsDownOut(BaseModel):
     escalated: bool
 
 
+class CommonQuestion(BaseModel):
+    question: str
+    count: int
+
+
+class UsedDocument(BaseModel):
+    document_id: uuid.UUID
+    title: str
+    count: int  # answers that cite it
+
+
 class InsightsOut(BaseModel):
     days: int
     since: dt.datetime
@@ -88,6 +99,10 @@ class InsightsOut(BaseModel):
     escalations_answered: int
     median_answer_ms: int | None
     knowledge_gaps: list[GapOut]
+    common_questions: list[CommonQuestion]  # D84: asked more than once
+    used_documents: list[UsedDocument]
+    not_found_no_match: int  # the search had nothing close to the question
+    not_found_no_answer: int  # pages were read, but the answer was not in them
     thumbs_down_list: list[ThumbsDownOut]
 
 
@@ -115,6 +130,8 @@ async def get_insights(
     for gap in data["knowledge_gaps"]:
         gap["question"] = mask(gap["question"])
         gap["examples"] = [mask(x) for x in gap["examples"]]
+    for row in data["common_questions"]:
+        row["question"] = mask(row["question"])
     for row in data["thumbs_down_list"]:
         for key in ("question", "answer", "comment"):
             row[key] = mask(row[key])

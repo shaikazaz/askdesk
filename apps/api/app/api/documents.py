@@ -14,7 +14,8 @@ import asyncio
 import datetime as dt
 import json
 import uuid
-from typing import Annotated, Any, Literal
+from collections.abc import Sequence
+from typing import Annotated, Any, Literal, get_args
 
 from fastapi import APIRouter, Depends, File, Form, Query, Response, UploadFile, status
 from pydantic import BaseModel, Field
@@ -27,12 +28,14 @@ from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.logging import get_logger
 from app.core.security import utcnow
-from app.models import Chunk, Document
+from app.models import Chunk, Document, User
 from app.services import audit, profiles, publishing
+from app.services.categories import CATEGORIES, guess_category
 from app.services.demo_only import is_synthetic_test
 from app.services.document_states import change_status, new_job_token
 from app.services.files import CheckedFile, FileRejected, check_upload
 from app.services.ingest_queue import IngestQueue, get_ingest_queue
+from app.services.library import text_search
 from app.services.storage import Storage, get_storage
 from app.services.vocabulary import refresh_vocabulary
 
@@ -44,6 +47,11 @@ AdminOnlyDep = Annotated[CurrentUser, Depends(require_roles("admin"))]
 QueueDep = Annotated[IngestQueue, Depends(get_ingest_queue)]
 StorageDep = Annotated[Storage, Depends(get_storage)]
 Visibility = Literal["everyone", "staff"]
+Category = Literal[
+    "exams", "calendar", "holidays", "attendance", "fees", "admissions", "events", "hostel",
+    "placements", "policy", "other",
+]  # fmt: skip
+assert set(CATEGORIES) == set(get_args(Category))  # noqa: S101  # one list
 Status = Literal["processing", "draft", "failed", "published", "replaced", "unpublished"]
 
 NOT_FOUND = "Document not found."
@@ -77,6 +85,14 @@ class DocumentOut(BaseModel):
     applies_to: dict[str, list] = Field(
         default_factory=lambda: {"programmes": [], "years": [], "levels": []}
     )
+    category: str = "other"  # D84
+    department: str | None = None
+    amends_id: uuid.UUID | None = Field(
+        default=None, description="D84: this document changes a part of that one"
+    )
+    amends_title: str | None = None  # detail only
+    uploaded_by: str | None = Field(default=None, description="Email of the uploader (staff view)")
+    published_by: str | None = None
 
 
 class DocumentPatch(BaseModel):
@@ -87,6 +103,9 @@ class DocumentPatch(BaseModel):
         default=None,
         description='9E E1: {"programmes": ["ECE"], "years": [2], "levels": []}; empty = everyone',
     )
+    category: Category | None = None
+    department: str | None = Field(default=None, max_length=80)
+    amends_id: uuid.UUID | None = None
 
 
 class ChunkOut(BaseModel):
@@ -101,8 +120,14 @@ class ChunkOut(BaseModel):
 
 
 def _out(
-    doc: Document, chunk_count: int | None = None, synthetic_test: bool | None = None
+    doc: Document,
+    chunk_count: int | None = None,
+    synthetic_test: bool | None = None,
+    *,
+    amends_title: str | None = None,
+    emails: dict[uuid.UUID, str] | None = None,
 ) -> DocumentOut:
+    emails = emails or {}
     return DocumentOut(
         id=doc.id,
         version_group_id=doc.version_group_id,
@@ -123,6 +148,12 @@ def _out(
         chunk_count=chunk_count,
         synthetic_test=synthetic_test,
         applies_to=profiles.applies_of(doc.applies_to).as_dict(),
+        category=doc.category,
+        department=doc.department,
+        amends_id=doc.amends_id,
+        amends_title=amends_title,
+        uploaded_by=emails.get(doc.uploaded_by) if doc.uploaded_by else None,
+        published_by=emails.get(doc.published_by) if doc.published_by else None,
     )
 
 
@@ -156,6 +187,15 @@ async def _chunk_count(session: AsyncSession, doc: Document) -> int:
         select(func.count()).select_from(Chunk).where(Chunk.document_id == doc.id)
     )
     return count or 0
+
+
+async def _emails(session: AsyncSession, docs: Sequence[Document]) -> dict[uuid.UUID, str]:
+    """Who uploaded and published (D84): staff of the same workspace, shown to staff only."""
+    ids = {u for d in docs for u in (d.uploaded_by, d.published_by) if u}
+    if not ids:
+        return {}
+    rows = await session.execute(select(User.id, User.email).where(User.id.in_(ids)))
+    return {k: v for k, v in rows.all() if v}
 
 
 async def _read_upload(file: UploadFile, settings: Settings) -> CheckedFile:
@@ -214,14 +254,19 @@ def _new_document(
     version_group_id: uuid.UUID,
     version: int,
     applies_to: dict | None = None,
+    category: str | None = None,
+    department: str | None = None,
 ) -> Document:
     default_title = checked.filename.rsplit(".", 1)[0].replace("_", " ").strip()
+    title = ((title or "").strip() or default_title or "Untitled")[:300]
     return Document(
         id=uuid.uuid4(),
         workspace_id=current.workspace_id,
         version_group_id=version_group_id,
         version=version,
-        title=((title or "").strip() or default_title or "Untitled")[:300],
+        title=title,
+        category=category or guess_category(title),
+        department=department,
         original_filename=checked.filename,
         storage_key=storage.new_key(),
         mime_type=checked.mime_type,
@@ -283,6 +328,23 @@ async def _mark_linked_answers(
     session: AsyncSession, current: CurrentUser, doc: Document, reason: str
 ) -> int:
     return await publishing.mark_linked_answers(session, current.workspace_id, doc, reason)
+
+
+async def _amended(
+    session: AsyncSession, current: CurrentUser, doc: Document, amends_id: uuid.UUID | None
+) -> uuid.UUID | None:
+    """D84: "changes a part of": another document of this workspace, never itself, another
+    version of itself, or a document that already changes this one."""
+    if amends_id is None:
+        return None
+    other = await _get_doc(session, current, amends_id)
+    if other.version_group_id == doc.version_group_id:
+        raise AppError(
+            409, "same_document", "That is the same document. Upload a new version instead."
+        )
+    if other.amends_id == doc.id:
+        raise AppError(409, "circular_change", "That document already changes this one.")
+    return other.id
 
 
 # --- endpoints -----------------------------------------------------------------------------
@@ -364,6 +426,8 @@ async def upload_new_version(
         version_group_id=base.version_group_id,
         version=max(d.version for d in group) + 1,
         applies_to=applies if applies is not None else model.applies_to,
+        category=model.category,
+        department=model.department,
     )
     return await _store_and_queue(session, storage, queue, doc, checked.data)
 
@@ -374,6 +438,9 @@ async def list_documents(
     session: SessionDep,
     status_filter: Annotated[Status | None, Query(alias="status")] = None,
     version_group_id: uuid.UUID | None = None,
+    q: Annotated[str, Query(max_length=100, description="Words of title, file or department")] = "",
+    category: Category | None = None,
+    department: Annotated[str | None, Query(max_length=80)] = None,
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
 ) -> list[DocumentOut]:
@@ -383,16 +450,37 @@ async def list_documents(
         query = query.where(Document.status == status_filter)
     if version_group_id is not None:
         query = query.where(Document.version_group_id == version_group_id)
+    if q.strip():
+        query = query.where(text_search(q))
+    if category is not None:
+        query = query.where(Document.category == category)
+    if department:
+        query = query.where(Document.department == department)
     rows = await session.execute(
         query.order_by(Document.created_at.desc(), Document.id).limit(limit).offset(offset)
     )
-    return [_out(d) for d in rows.scalars()]
+    docs = rows.scalars().all()
+    emails = await _emails(session, docs)
+    return [_out(d, emails=emails) for d in docs]
 
 
 @router.get("/{document_id}", response_model=DocumentOut)
 async def get_document(document_id: uuid.UUID, current: StaffDep, session: SessionDep):
     doc = await _get_doc(session, current, document_id)
-    return _out(doc, await _chunk_count(session, doc), await is_synthetic_test(session, doc.id))
+    amends_title = None
+    if doc.amends_id:
+        amends_title = await session.scalar(
+            select(Document.title).where(
+                Document.id == doc.amends_id, Document.workspace_id == current.workspace_id
+            )
+        )
+    return _out(
+        doc,
+        await _chunk_count(session, doc),
+        await is_synthetic_test(session, doc.id),
+        amends_title=amends_title,
+        emails=await _emails(session, [doc]),
+    )
 
 
 @router.get("/{document_id}/chunks", response_model=list[ChunkOut])
@@ -460,6 +548,23 @@ async def update_document(
         doc.visibility = body.visibility
     if "applies_to" in fields:  # 9E E1: ranking only, any status, no reprocessing
         doc.applies_to = _applies_to(current, body.applies_to or {}) or {}
+    if body.category is not None:  # D84: for browsing; any status, no reprocessing
+        doc.category = body.category
+    if "department" in fields:
+        doc.department = " ".join((body.department or "").split()) or None
+    if "amends_id" in fields:
+        before = doc.amends_id
+        doc.amends_id = await _amended(session, current, doc, body.amends_id)
+        if doc.amends_id != before:
+            audit.record(
+                session,
+                workspace_id=current.workspace_id,
+                actor_user_id=current.user.id,
+                action="amends_changed",
+                target_type="document",
+                target_id=doc.id,
+                details={"title": doc.title, "changes": str(doc.amends_id or "")},
+            )
     if visibility_changed and doc.status == "published":
         await session.flush()
         await refresh_vocabulary(session, current.workspace_id)  # SPEC D7

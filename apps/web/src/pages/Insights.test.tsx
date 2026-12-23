@@ -27,6 +27,10 @@ const INSIGHTS = {
   knowledge_gaps: [
     { question: 'When is the DBMS exam date?', count: 2, not_found: 1, thumbs_down: 1, examples: ['When is the DBMS exam date?', 'dbms exam date?'] },
   ],
+  common_questions: [],
+  used_documents: [],
+  not_found_no_match: 1,
+  not_found_no_answer: 1,
   thumbs_down_list: [
     {
       message_id: 'm4',

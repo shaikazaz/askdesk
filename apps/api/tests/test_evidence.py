@@ -14,6 +14,7 @@ from app.services.context import Source
 from app.services.evidence import (
     cells_of,
     completed,
+    current_editions,
     gather,
     months_asked,
     needs_of,
@@ -164,6 +165,21 @@ def test_missing_rows_are_added_with_their_source():
     assert completed(whole, evidence, as_sources(evidence.hits())) == (whole, [])
 
 
+@pytest.mark.parametrize(
+    ("answer", "left"),
+    [
+        ("Odd semester:\n- 4 January [S1]\nEven semester:\n- 17 May [S1]", []),
+        ("## Odd semester\nStarts 4 January [S1]\n\n## Even semester\nStarts 17 May [S1]", []),
+        ("**Odd semester**\nIt starts on 4 January [S1]", ["even semester"]),
+        # one heading for both does not make a line about one of them count for the other
+        ("Odd and even semester:\n- odd: 4 January [S1]", ["even semester"]),
+    ],
+)
+def test_a_heading_belongs_to_the_lines_under_it(answer, left):
+    needs = needs_of("Compare the odd and even semester")
+    assert [n.label for n in unmet(needs, answer, {})] == left
+
+
 # --- the same fact, two dates --------------------------------------------------------------------
 
 RESULT = "S. No.: 9., Details: Date of Result Declaration, Date: {}, Day: Monday"
@@ -214,6 +230,20 @@ def test_an_older_edition_of_the_same_paper_is_no_second_opinion():
         ]
     )  # fmt: skip
     assert gather(ASK_RESULT, papers, years={2026}).differences == []
+
+
+def test_the_amended_edition_replaces_the_first_one_in_the_ranking():
+    _, new = paper("Amended Calendar for AY 2026-2027", dt.date(2026, 12, 22), ["a"])
+    _, first = paper("2026-07-02 Calendar AY 2026-27", dt.date(2026, 7, 2), ["b"])
+    _, last_year = paper("Calendar AY 2025-26", dt.date(2025, 7, 2), ["c"])
+    hits = [*first, *new, *last_year]
+    assert current_editions("When do classes start?", hits) == [*new, *last_year]
+    # a question about the first edition still reads it
+    for question in ("What did the original calendar say?", "What changed in the calendar?"):
+        assert current_editions(question, hits) == hits
+    # "which one starts earlier" is not about an older edition
+    assert len(current_editions("Which semester starts earlier?", hits)) == 2
+    assert current_editions("When do classes start?", first) == first  # nothing newer here
 
 
 def test_the_second_date_is_added_only_to_an_answer_about_that_fact():
@@ -374,3 +404,19 @@ async def test_the_sum_is_always_said(app, db_client, db_session, workspace, sig
     question = "The odd semester has 96 working days and the even semester 91. Give the total."
     _, events = await ask(db_client, question)
     assert "96 + 91 = 187" in last(events)["content"]
+
+
+async def test_half_an_answer_made_by_code_says_what_is_missing(
+    app, db_client, db_session, workspace, sign_in
+):
+    """Real case own-10: the AI's limit was used up; code knew the dates of one semester only."""
+    for title, day in (("Amended calendar AY 2026-27", "06.02.2027"), ("Notice 14", "08.02.2027")):
+        row = f"Odd Semester - AY 2026-27\n{RESULT.format(day)}"
+        await make_doc_with_chunks(db_session, workspace, [row], title=title)
+    await sign_in()
+    use_llm(app, "NOT_FOUND", "NOT_FOUND")
+    _, events = await ask(db_client, "Give the date of result declaration of both semesters.")
+    done = last(events)
+    assert done["checks"]["by_code"] == ["dates"] and done["partial"] is True
+    assert "06.02.2027" in done["content"] and "08.02.2027" in done["content"]
+    assert "I found nothing I could check about: even semester." in done["content"]

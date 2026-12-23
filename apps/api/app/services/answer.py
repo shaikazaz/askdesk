@@ -606,6 +606,9 @@ def _meta_event(ctx: AskContext, standalone: str) -> Event:
     )
 
 
+NOTHING_ABOUT = "I found nothing I could check about: {}."
+
+
 def _gaps(text: str, sources: dict[int, Source], evidence: Evidence) -> list[str]:
     """D83: the parts of the question the answer has nothing about: what it says itself, or
     what the question's own list of parts shows."""
@@ -855,13 +858,21 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             ctx.session, ctx.viewer, check.text, citations, preview=ctx.preview_drafts
         )
         for_whom = audience_notes([first_sources[n] for n in check.valid], asker, numbers)
+        gaps = _gaps(check.text, first_sources, evidence)  # one half alone must say so
         return await _finish(
             ctx,
             Outcome(
                 "answer",
-                "\n\n".join([check.text, *(["\n".join(for_whom)] if for_whom else [])]),
+                "\n\n".join(
+                    [
+                        check.text,
+                        *([NOTHING_ABOUT.format("; ".join(gaps))] if gaps else []),
+                        *(["\n".join(for_whom)] if for_whom else []),
+                    ]
+                ),
                 citations=citations,
                 checks={"by_code": added},
+                partial=bool(gaps),
                 **common,
             ),
         )
@@ -1114,7 +1125,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         text += "; ".join(left) + "."
     gaps = _gaps(final.text, sources, evidence)
     if gaps and not missing_parts(final.text):  # the answer does not say it itself
-        text = text.rstrip() + "\n\nI found nothing I could check about: " + "; ".join(gaps) + "."
+        text = text.rstrip() + "\n\n" + NOTHING_ABOUT.format("; ".join(gaps))
     if cut:
         text = text.rstrip() + "\n\n" + CUT_MESSAGE
     # 9E E1: always say who a branch-specific rule is for (code, not the model's memory)

@@ -9,16 +9,18 @@
 import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { Link } from 'react-router'
-import { useQuery } from '@tanstack/react-query'
-import { ApiError, api, unwrap } from '../api/client'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { ApiError, api, errorMessage, unwrap } from '../api/client'
 import { chatStorageKey, isStaff, useMe } from '../auth/session'
 import { AnswerMarkdown } from '../chat/AnswerMarkdown'
 import { type AnswerType, type Citation, type Suggestion, type VerifiedSource, askStream, displayTitle, shownNumber } from '../chat/ask'
+import { useOpenPastChat, usePastChats } from '../chat/pastChats'
 import { EscalateDialog } from '../chat/EscalateDialog'
 import { FeedbackBar } from '../chat/Feedback'
 import { type PersonalKind, personalDataKinds, rollPattern } from '../chat/personalData'
 import { OCR_NOTE, SourceViewer, formatDate, freshnessNote, placeLabel } from '../chat/SourceViewer'
 import { Alert, Badge, Button, Spinner } from '../components/ui'
+import { useLibrary } from './Library'
 import { ProfileBar } from '../profile/Profile'
 
 export const MAX_QUESTION = 500
@@ -51,6 +53,8 @@ type AssistantMessage = {
   removed?: number // 9D ST2: sentences the source check removed
   stable?: string // 9D motion: the streamed text before the newest chunk
   answeredAt?: string // 9D ST8
+  partial?: boolean // D83: a part of the question has no answer
+  withheld?: boolean // D84: an old answer whose source may not be read any more
 }
 type Message = UserMessage | AssistantMessage
 
@@ -62,6 +66,7 @@ function AnswerBadges({ message }: { message: AssistantMessage }) {
   return (
     <div className="flex flex-wrap gap-1">
       {message.answerType === 'verified' && <Badge tone="green">Verified answer</Badge>}
+      {message.partial && <Badge tone="amber">Partial answer</Badge>}
       {message.answerType === 'not_found' && <Badge tone="amber">Not found</Badge>}
       {message.answerType === 'clarify' && <Badge tone="blue">Please say a bit more</Badge>}
       {ocr && <Badge tone="amber">{OCR_NOTE}</Badge>}
@@ -206,12 +211,71 @@ function WhatsNew() {
       </h2>
       <ul className="flex flex-col gap-1">
         {latest.data.map((d) => (
-          <li key={`${d.title}-${d.doc_date}`} className="break-anywhere flex flex-wrap items-baseline justify-between gap-x-3 border-b border-ink-200 py-1">
-            <span className="font-serif text-base text-ink-900">{displayTitle(d.title)}</span>
-            <span className="text-sm text-ink-600">{formatDate(d.doc_date)}</span>
+          <HomeRow key={d.document_id} to={`/library/${d.document_id}`} title={displayTitle(d.title)} date={d.doc_date} />
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+function HomeRow({ to, title, date }: { to: string; title: string; date: string | null }) {
+  return (
+    <li className="border-b border-ink-200">
+      <Link
+        to={to}
+        className="break-anywhere flex min-h-11 flex-wrap items-center justify-between gap-x-3 py-1 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-seal-700"
+      >
+        <span className="font-serif text-base text-ink-900">{title}</span>
+        <span className="text-sm text-ink-600">{formatDate(date)}</span>
+      </Link>
+    </li>
+  )
+}
+
+// D84: the documents answers used most in the last 90 days
+function ReadOften() {
+  const popular = useLibrary({ sort: 'popular', limit: 3 })
+  if (!popular.data?.items.length) return null
+  return (
+    <section aria-labelledby="read-often" className="mt-2 flex flex-col gap-2 border-t border-ink-300 pt-3">
+      <h2 id="read-often" className="text-xl text-ink-900">
+        Used most often
+      </h2>
+      <ul className="flex flex-col gap-1">
+        {popular.data.items.map((d) => (
+          <HomeRow key={d.id} to={`/library/${d.id}`} title={displayTitle(d.title)} date={d.doc_date} />
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+// D84: the last three chats, to go on where you stopped
+function RecentChats({ onOpen, busy }: { onOpen: (id: string) => void; busy: boolean }) {
+  const chats = usePastChats('', 3)
+  if (!chats.data?.length) return null
+  return (
+    <section aria-labelledby="recent" className="mt-2 flex flex-col gap-2 border-t border-ink-300 pt-3">
+      <h2 id="recent" className="text-xl text-ink-900">
+        Your last chats
+      </h2>
+      <ul className="flex flex-col gap-1">
+        {chats.data.map((c) => (
+          <li key={c.id} className="border-b border-ink-200">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onOpen(c.id)}
+              className="break-anywhere min-h-11 w-full py-1 text-left text-base text-ink-900 underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-seal-700"
+            >
+              {c.title}
+            </button>
           </li>
         ))}
       </ul>
+      <Link to="/past-chats" className="inline-flex min-h-11 items-center self-start text-seal-800 underline">
+        All past chats
+      </Link>
     </section>
   )
 }
@@ -287,6 +351,13 @@ export function ChatPage() {
   const [status, setStatus] = useState('')
   const [previewDrafts, setPreviewDrafts] = useState(false)
   const [left, setLeft] = useState<{ left: number; limit: number } | null>(null) // 9C2 ST10
+  const queryClient = useQueryClient()
+  // D84: a past chat is put where this page looks for its own chat, then read from there
+  const past = useOpenPastChat(me?.id, () => {
+    const chat = loadChat(me?.id)
+    setMessages(chat.messages)
+    setConversationId(chat.conversationId)
+  })
   const [open, setOpen] = useState<Citation | null>(null)
   const [openFrom, setOpenFrom] = useState('') // 9D ST6: the answer, to highlight its sentence
   const openSource = (c: Citation, answer: string) => {
@@ -321,15 +392,20 @@ export function ChatPage() {
   const update = (id: string, change: (m: AssistantMessage) => AssistantMessage) =>
     setMessages((all) => all.map((m) => (m.id === id && m.role === 'assistant' ? change(m) : m)))
 
-  async function ask(text: string, { skipVerified = false } = {}) {
+  async function ask(text: string, { skipVerified = false, instead }: { skipVerified?: boolean; instead?: string } = {}) {
     const clean = text.trim()
     if (!clean || busy) return
     if (clean.length > MAX_QUESTION) return
     const answerId = newId()
     const answer: AssistantMessage = { id: answerId, role: 'assistant', asked: clean, text: '', streaming: true, citations: [] }
     // "Not my question" answers the same question again: no second question bubble.
-    setMessages((all) => [...all, ...(skipVerified ? [] : [{ id: newId(), role: 'user' as const, text: clean }]), answer])
-    if (!skipVerified) setQuestion('')
+    // D84: "Try again" and "Ask again" put the new answer in the place of the old one.
+    setMessages((all) => [
+      ...all.filter((m) => m.id !== instead),
+      ...(skipVerified || instead ? [] : [{ id: newId(), role: 'user' as const, text: clean }]),
+      answer,
+    ])
+    if (!skipVerified && !instead) setQuestion('')
     setBusy(true)
     setStatus('Answering…')
     const controller = new AbortController()
@@ -374,6 +450,7 @@ export function ChatPage() {
             verifiedOn: done.verified?.verified_on ?? null,
             verifiedSources: done.verified?.sources ?? [],
             suggestions: done.suggestions ?? [],
+            partial: done.partial === true,
             offerCoordinator: done.offer_coordinator === true,
             backup: done.backup_provider === true,
             removed: (done.checks?.dropped_uncited ?? 0) + (done.checks?.dropped_ungrounded ?? 0),
@@ -403,6 +480,7 @@ export function ChatPage() {
     } finally {
       if (abort.current === controller) abort.current = null
       setBusy(false)
+      void queryClient.invalidateQueries({ queryKey: ['conversations'] })
     }
   }
 
@@ -488,7 +566,12 @@ export function ChatPage() {
                 </li>
               ))}
             </ul>
-            <WhatsNew />
+            {past.isError && <Alert>{errorMessage(past.error)}</Alert>}
+            <div className="grid gap-x-8 gap-y-2 md:grid-cols-2">
+              <RecentChats busy={past.isPending} onOpen={(id) => past.mutate(id)} />
+              <WhatsNew />
+              <ReadOften />
+            </div>
           </div>
         )}
 
@@ -514,7 +597,21 @@ export function ChatPage() {
                 </p>
               )}
               {m.answerType === 'error' ? (
-                <Alert>{m.text}</Alert>
+                <div className="flex flex-col items-start gap-2">
+                  <Alert>{m.text}</Alert>
+                  <Button variant="secondary" disabled={busy} onClick={() => void ask(m.asked, { instead: m.id })}>
+                    Try again
+                  </Button>
+                </div>
+              ) : m.withheld ? (
+                <div className="flex flex-col items-start gap-2">
+                  <p className="text-ink-700">
+                    This old answer is hidden: a document it used was replaced or is no longer published.
+                  </p>
+                  <Button variant="secondary" disabled={busy} onClick={() => void ask(m.asked, { instead: m.id })}>
+                    Ask again
+                  </Button>
+                </div>
               ) : m.text ? (
                 // 9D ST2: while it streams the text is a grey draft; the checked text replaces it
                 m.streaming ? (
@@ -561,10 +658,10 @@ export function ChatPage() {
                   </div>
                 </div>
               )}
-              {!m.streaming && m.answerType && m.answerType !== 'error' && m.answeredAt && (
+              {!m.streaming && !m.withheld && m.answerType && m.answerType !== 'error' && m.answeredAt && (
                 <AnsweredLine message={m} />
               )}
-              {!m.streaming && m.messageId && m.answerType && m.answerType !== 'error' && (
+              {!m.streaming && !m.withheld && m.messageId && m.answerType && m.answerType !== 'error' && (
                 <FeedbackBar
                   messageId={m.messageId}
                   // 9F: a not-found or personal-record answer already offers the button

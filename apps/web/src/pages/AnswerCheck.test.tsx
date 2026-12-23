@@ -18,6 +18,11 @@ const RESULT = {
   parts: [],
   named_documents: ['Circular 34'],
   academic_years: [2026],
+  evidence: {
+    needs: ['odd semester', 'even semester'],
+    rows: null,
+    differences: [{ label: 'results', dates: [{ title: 'Calendar', date: '10.01.2027' }, { title: 'Circular 34', date: '12.01.2027' }] }],
+  },
   weak: false,
   best_similarity: 0.7123,
   rerank: false,
@@ -57,6 +62,9 @@ describe('check an answer', () => {
     const found = screen.getByRole('region', { name: 'Parts found (1)' })
     expect(within(found).getByText('Given to the AI as S1')).toBeInTheDocument()
     expect(within(found).getByText(/Similarity 0\.712, meaning rank 1, word rank –/)).toBeInTheDocument()
+    const evidence = screen.getByRole('region', { name: 'What the code found itself' })
+    expect(within(evidence).getByText('even semester')).toBeInTheDocument()
+    expect(within(evidence).getByText('12.01.2027: Circular 34')).toBeInTheDocument()
     expect(screen.getByText('Not in the named source')).toBeInTheDocument()
     expect(screen.getByText('Numbers without a source: 99')).toBeInTheDocument()
     const sent = calls.find((c) => c.url.endsWith('/debug/ask'))!

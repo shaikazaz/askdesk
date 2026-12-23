@@ -24,6 +24,7 @@ function makeDoc(overrides: Partial<DocumentOut> = {}): DocumentOut {
     page_count: 4,
     status: 'draft',
     visibility: 'everyone',
+    category: 'exams',
     doc_date: '2026-01-05',
     failure_reason: null,
     personal_data: null,
@@ -61,14 +62,48 @@ describe('documents list', () => {
       ]),
     })
     renderAt('/documents')
-    expect(await screen.findByText('Holidays')).toBeInTheDocument()
-    expect(screen.getByText('Too little text was found.')).toBeInTheDocument()
+    expect(await screen.findByText('Too little text was found.')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: /Holidays/ })).toBeInTheDocument()
     expect(screen.getByText('Staff only')).toBeInTheDocument()
     expect(screen.getByText('v2')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Draft' }))
     await waitFor(() =>
       expect(api.calls.some((r) => new URL(r.url).searchParams.get('status') === 'draft')).toBe(true),
     )
+  })
+
+  it('searches, filters by category, and opens on the status in the address (D84)', async () => {
+    const api = mockApi({ 'GET /me': json(STAFF), 'GET /documents': json([]) })
+    renderAt('/documents?status=draft')
+    expect(await screen.findByText('No documents match.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Draft' })).toHaveAttribute('aria-pressed', 'true')
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText('Search by title, file or department'), 'fee')
+    await user.selectOptions(screen.getByLabelText('Category'), 'fees')
+    await waitFor(() => {
+      const last = new URL(api.calls.at(-1)!.url).searchParams
+      expect([last.get('status'), last.get('q'), last.get('category')]).toEqual(['draft', 'fee', 'fees'])
+    })
+  })
+
+  it('saves the category, the department and which document it changes (D84)', async () => {
+    let sent: unknown = null
+    const doc = makeDoc({ status: 'published', uploaded_by: 'asha@college.edu' })
+    detailApi(doc, {
+      'GET /documents': json([doc, makeDoc({ id: 'doc-9', version_group_id: 'g9', title: 'Calendar', status: 'published' })]),
+      'PATCH /documents/doc-1': async (req) => {
+        sent = await req.json()
+        return Response.json(doc)
+      },
+    })
+    renderAt('/documents/doc-1')
+    const user = userEvent.setup()
+    expect(await screen.findByText(/by asha@college\.edu/)).toBeInTheDocument()
+    await user.selectOptions(screen.getByLabelText('Category'), 'calendar')
+    await user.type(screen.getByLabelText('Department or office'), 'Exam Cell')
+    await user.selectOptions(await screen.findByLabelText('Changes a part of'), 'doc-9')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(sent).toEqual({ category: 'calendar', department: 'Exam Cell', amends_id: 'doc-9' }))
   })
 
   it('uploads a PDF with title, date and visibility, then opens it', async () => {

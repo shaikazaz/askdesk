@@ -45,6 +45,44 @@ function List({ items }: { items: string[] }) {
   )
 }
 
+// D83: what our own code read from the tables before the AI wrote anything
+type Evidence = {
+  needs?: string[]
+  rows?: { named: string; document: string; complete: boolean; rows: string[] } | null
+  differences?: { label: string; dates: { title: string; date: string }[] }[]
+}
+
+function EvidenceFound({ evidence: e }: { evidence: Evidence }) {
+  const needs = e.needs ?? []
+  const differences = e.differences ?? []
+  if (!needs.length && !e.rows && !differences.length) return null
+  return (
+    <Section title="What the code found itself">
+      {needs.length > 0 && (
+        <>
+          <p className="text-sm font-medium text-ink-700">A complete answer needs</p>
+          <List items={needs} />
+        </>
+      )}
+      {e.rows && (
+        <>
+          <p className="text-sm font-medium text-ink-700">
+            {e.rows.rows.length} table rows{e.rows.named && ` for ${e.rows.named}`} in {e.rows.document}
+            {!e.rows.complete && ' (the table may have more)'}
+          </p>
+          <List items={e.rows.rows} />
+        </>
+      )}
+      {differences.map((d) => (
+        <div key={d.label}>
+          <p className="text-sm font-medium text-ink-700">Documents give different dates for {d.label}</p>
+          <List items={d.dates.map((x) => `${x.date}: ${x.title}`)} />
+        </div>
+      ))}
+    </Section>
+  )
+}
+
 const score = (value: number | null | undefined) => (value == null ? '–' : value.toFixed(3))
 
 function Steps({ result: r }: { result: Result }) {
@@ -78,6 +116,7 @@ function Steps({ result: r }: { result: Result }) {
           Best similarity {score(r.best_similarity)}. AI reranking is {r.rerank ? 'on' : 'off'}.
         </p>
       </Section>
+      <EvidenceFound evidence={(r.evidence ?? {}) as Evidence} />
       <Section title={`Parts found (${hits.length})`}>
         <ul className="flex flex-col gap-2">
           {hits.map((h) => (

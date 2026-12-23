@@ -8,6 +8,7 @@ import {
   useEffect,
   useId,
   useRef,
+  useState,
 } from 'react'
 import { createPortal } from 'react-dom'
 import { Check } from 'lucide-react'
@@ -95,6 +96,20 @@ export function TextField({
       )}
     </div>
   )
+}
+
+// A search box that waits until typing stops, so not every letter asks the server.
+export function SearchField({ label, onSearch }: { label: string; onSearch: (text: string) => void }) {
+  const [text, setText] = useState('')
+  const send = useRef(onSearch)
+  useEffect(() => {
+    send.current = onSearch
+  })
+  useEffect(() => {
+    const timer = setTimeout(() => send.current(text.trim()), 300)
+    return () => clearTimeout(timer)
+  }, [text])
+  return <TextField label={label} type="search" value={text} maxLength={100} onChange={(e) => setText(e.target.value)} />
 }
 
 export function SelectField({

@@ -32,6 +32,7 @@ AUDIT_ACTIONS = (
     "glossary_add",
     "glossary_edit",
     "glossary_delete",
+    "amends_changed",  # D84: "this changes a part of ..."
     "reprocess_published",
     "reprocess_published_result",  # 9C2 DO11
     "workspace_settings_changed",  # 9E E1: name and programme lists

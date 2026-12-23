@@ -210,6 +210,20 @@ MATRIX: dict[tuple[str, str], Row] = {
     ("POST", "/debug/ask"): Row(staff_only(200), lambda w: {"question": "When is the exam?"}),
 }
 
+MATRIX |= {
+    # D84: the library through the permission filter ({document_id} is not in the demo)
+    ("GET", "/library"): Row(LOGGED_IN),
+    ("GET", "/library/{document_id}"): Row(LOGGED_IN | {"guest": 404}),
+    ("GET", "/library/{document_id}/parts/{part}"): Row(LOGGED_IN | {"guest": 404}),
+    # D84: your own past chats; {conversation_id} is each role's own
+    ("GET", "/conversations"): Row(LOGGED_IN),
+    ("GET", "/conversations/{conversation_id}"): Row(LOGGED_IN),
+    ("DELETE", "/conversations/{conversation_id}"): Row(
+        {"anonymous": 401, "guest": 204, "member": 204, "staff": 204, "admin": 204}
+    ),
+    ("GET", "/overview"): Row(staff_only(200)),
+}
+
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
 
 
@@ -385,6 +399,8 @@ def url_for(path: str, w: dict, role: str, row: Row) -> str:
         message_id=w[f"answer_{own}"].id,
         review_id=w["review"].id,
         session_id=w[f"device_{own}"],
+        conversation_id=w[f"answer_{own}"].conversation_id,
+        part=1,
     )
 
 

@@ -1,6 +1,6 @@
 // Staff document API calls (SPEC B1-B7) as TanStack Query hooks.
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type DocStatus, type DocumentOut, api, unwrap } from '../api/client'
+import { type DocStatus, type DocumentOut, type Schemas, api, unwrap } from '../api/client'
 
 export const DOCS_KEY = ['documents'] as const
 const POLL_MS = 3000
@@ -30,10 +30,28 @@ const pollWhileProcessing = (docs: DocumentOut[] | DocumentOut | undefined) => {
   return list.some((d) => d.status === 'processing') ? POLL_MS : false
 }
 
-export function useDocuments(status?: DocStatus) {
+export type Category = NonNullable<Schemas['DocumentPatch']['category']>
+// The same names the API uses (services/categories.py)
+export const CATEGORY_LABEL: Record<Category, string> = {
+  exams: 'Examinations',
+  calendar: 'Academic calendar',
+  holidays: 'Holidays',
+  attendance: 'Attendance and leave',
+  fees: 'Fees and scholarships',
+  admissions: 'Admissions and registration',
+  events: 'Events',
+  hostel: 'Hostel and transport',
+  placements: 'Placements and internships',
+  policy: 'Rules and policies',
+  other: 'Other',
+}
+export const CATEGORIES = Object.keys(CATEGORY_LABEL) as Category[]
+
+export function useDocuments(status?: DocStatus, search: { q?: string; category?: Category } = {}) {
+  const { q, category } = search
   return useQuery({
-    queryKey: [...DOCS_KEY, 'list', status ?? 'all'],
-    queryFn: () => unwrap(api.GET('/documents', { params: { query: { status, limit: 200 } } })),
+    queryKey: [...DOCS_KEY, 'list', status ?? 'all', q ?? '', category ?? ''],
+    queryFn: () => unwrap(api.GET('/documents', { params: { query: { status, q, category, limit: 200 } } })),
     refetchInterval: (q) => pollWhileProcessing(q.state.data),
   })
 }
@@ -134,6 +152,9 @@ export function useUpdateDoc(id: string) {
       doc_date?: string | null
       visibility?: 'everyone' | 'staff'
       applies_to?: { programmes: string[]; years: number[]; levels: string[] }
+      category?: Category
+      department?: string
+      amends_id?: string | null
     }) =>
       unwrap(api.PATCH('/documents/{document_id}', { params: { path: { document_id: id } }, body })),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: DOCS_KEY }),

@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Document
 from app.services.grounding import split_sentences
+from app.services.library import changed_by
 from app.services.permissions import Viewer, document_filter
 
 CHANGE_WORDS = re.compile(
@@ -92,11 +93,13 @@ async def annotate_citations(
     hints = changed_by_hints(text, citations)
     ids = [uuid.UUID(c["document_id"]) for c in citations if c.get("document_id")]
     versions = await newer_versions(session, viewer, ids, preview=preview)
+    amended = await changed_by(session, viewer, ids, preview=preview)  # D84: said by staff
     out = []
     for c in citations:
         extra = {}
-        if c["n"] in hints:
-            extra["changed_by"] = hints[c["n"]]
+        said = amended.get(uuid.UUID(c["document_id"])) if c.get("document_id") else None
+        if said or c["n"] in hints:
+            extra["changed_by"] = said or hints[c["n"]]
         newer = versions.get(uuid.UUID(c["document_id"])) if c.get("document_id") else None
         if newer:
             extra["newer_version"] = newer

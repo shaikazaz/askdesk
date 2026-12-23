@@ -46,6 +46,7 @@ class AuditOut(BaseModel):
     target_type: str
     target_id: uuid.UUID | None
     actor_user_id: uuid.UUID | None
+    actor_email: str | None = None  # D84: None = the system, or an account deleted since
     details: dict[str, Any]
     created_at: dt.datetime
 
@@ -268,13 +269,18 @@ async def update_workspace_settings(
 async def list_audit_logs(
     current: AdminDep,
     session: SessionDep,
+    action: Annotated[str | None, Query(max_length=50, pattern=r"^[a-z0-9_]+$")] = None,
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
 ) -> list[AuditOut]:
     """Newest first, only this workspace."""
+    query = select(AuditLog, User.email).outerjoin(
+        User, (User.id == AuditLog.actor_user_id) & (User.workspace_id == AuditLog.workspace_id)
+    )
+    if action:
+        query = query.where(AuditLog.action == action)
     rows = await session.execute(
-        select(AuditLog)
-        .where(AuditLog.workspace_id == current.workspace_id)
+        query.where(AuditLog.workspace_id == current.workspace_id)
         .order_by(AuditLog.created_at.desc(), AuditLog.id)
         .limit(limit)
         .offset(offset)
@@ -286,10 +292,11 @@ async def list_audit_logs(
             target_type=a.target_type,
             target_id=a.target_id,
             actor_user_id=a.actor_user_id,
+            actor_email=email,
             details=a.details,
             created_at=a.created_at,
         )
-        for a in rows.scalars()
+        for a, email in rows.all()
     ]
 
 

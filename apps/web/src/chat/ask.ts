@@ -20,6 +20,7 @@ export type Citation = {
   newer_version?: DocRef
   academic_year?: string | null // 9C2 ST7: "AY 2025-26", from the document date
   applies_to?: string | null // 9E E1: "For ECE, 2nd year"; null = everyone
+  moved?: boolean // D84: the document was read again since; open its page instead
   shown?: number // 9G: the number the student sees (1, 2, ... in citation order); n stays [S#]
 }
 
@@ -30,7 +31,7 @@ export const shownNumber = (c: Pick<Citation, 'n' | 'shown'>): number => c.shown
 // the date shown beside it; students see it without. Stored titles don't change.
 export const displayTitle = (title: string): string => title.replace(/^\d{4}-\d{2}-\d{2}[\s_:-]+(?=\S)/, '')
 
-export type DocRef = { title: string; doc_date: string | null }
+export type DocRef = { title: string; doc_date: string | null; document_id?: string }
 
 export type VerifiedSource = { document_id: string; title: string; doc_date: string | null }
 
@@ -67,6 +68,7 @@ export type DoneData = {
   suggestions?: Suggestion[]
   // 9C C7: a fallback AI wrote this answer (the first provider was unavailable)
   backup_provider?: boolean
+  partial?: boolean // D83: a part of the question has no answer
   offer_coordinator?: boolean // 9G: a close-call refusal still offers the coordinator
   // sentences the source check removed (9C2 ST2), shown by the chat (9D)
   checks?: { dropped_uncited?: number; dropped_ungrounded?: number; moved_citations?: number }

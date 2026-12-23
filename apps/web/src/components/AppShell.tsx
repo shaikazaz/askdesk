@@ -12,7 +12,10 @@ type Item = { label: string; to?: string; show: (me: Me) => boolean; soon?: bool
 
 export const MENU: Item[] = [
   { label: 'Ask', to: '/chat', show: () => true },
+  { label: 'Past chats', to: '/past-chats', show: () => true }, // D84
+  { label: 'Library', to: '/library', show: () => true }, // D84
   { label: 'My questions to coordinators', to: '/my-escalations', show: hasAccount }, // 9D ST11
+  { label: 'Overview', to: '/overview', show: isStaff }, // D84
   { label: 'Documents', to: '/documents', show: isStaff },
   { label: 'Escalations', to: '/escalations', show: isStaff },
   { label: 'Approvals', to: '/approvals', show: isStaff },
@@ -20,6 +23,7 @@ export const MENU: Item[] = [
   { label: 'Insights', to: '/insights', show: isStaff },
   { label: 'Users', to: '/admin/users', show: isAdmin },
   { label: 'College settings', to: '/admin/college', show: isAdmin }, // 9E E1
+  { label: 'Activity log', to: '/admin/activity', show: isAdmin }, // D84
   { label: 'Devices', to: '/devices', show: hasAccount },
   { label: 'Security', to: '/security', show: hasAccount },
   { label: 'Privacy', to: '/privacy', show: () => true },
@@ -113,7 +117,7 @@ export function AppShell({ me }: { me: Me }) {
       <aside className="hidden w-64 shrink-0 flex-col border-r border-ink-200 bg-white p-4 md:sticky md:top-0 md:flex md:h-dvh">
         <p className="font-serif text-xl font-semibold text-ink-900">AskDesk</p>
         <p className="mb-4 truncate text-sm text-ink-500">{me.workspace.name}</p>
-        <nav aria-label="Main" className="flex-1">
+        <nav aria-label="Main" className="min-h-0 flex-1 overflow-y-auto">
           <Menu me={me} onNavigate={() => undefined} />
         </nav>
         <div className="border-t border-ink-200 pt-3">

@@ -18,10 +18,11 @@ import statistics
 import uuid
 from dataclasses import dataclass, field
 
-from sqlalchemy import func, select
+from sqlalchemy import String, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Escalation, Feedback, Message
+from app.models import Document, Escalation, Feedback, Message
+from app.services.library import used_counts
 
 _STOP = """a an the is are was were be been am do does did to of in on at for from by with and or
     what when where which who whom why how can could will would should shall may might must i
@@ -32,6 +33,7 @@ _WORD = re.compile(r"[a-z0-9]+")
 GAP_SIMILARITY = 0.5  # Jaccard overlap of content words to join a group
 MAX_GAPS = 20
 MAX_THUMBS_DOWN = 50
+MAX_RECENT = 1000
 
 
 def content_words(text: str) -> frozenset[str]:
@@ -87,6 +89,22 @@ def group_gaps(items: list[tuple]) -> list[GapGroup]:
         if question not in group.examples and len(group.examples) < 5:
             group.examples.append(question)
     return sorted(groups, key=lambda g: -g.count)[:MAX_GAPS]
+
+
+def group_questions(questions: list[str], limit: int = 10) -> list[dict]:
+    """D84: what is asked most, similar wordings together. Only questions asked more than
+    once are "common"; the newest wording is shown."""
+    items = [(q, "asked") for q in questions]
+    groups: list[tuple[str, frozenset[str], list[int]]] = []
+    for question, _ in items:
+        words = content_words(question)
+        group = next((g for g in groups if similar(g[1], words)), None)
+        if group is None:
+            groups.append((question, words, [1]))
+        else:
+            group[2][0] += 1
+    common = [{"question": q, "count": n[0]} for q, _, n in groups if n[0] > 1]
+    return sorted(common, key=lambda g: -g["count"])[:limit]
 
 
 def _pct(part: int, whole: int) -> float | None:
@@ -146,13 +164,13 @@ async def insights(
     )
     answer_rows = (
         await session.execute(
-            select(Message.answer_type, Message.latency_ms).where(
+            select(Message.answer_type, Message.latency_ms, Message.model).where(
                 in_ws, Message.role == "assistant", Message.created_at >= since
             )
         )
     ).all()
-    latencies = [ms for _, ms in answer_rows if ms is not None]
-    not_found_count = sum(t == "not_found" for t, _ in answer_rows)
+    latencies = [ms for _, ms, _ in answer_rows if ms is not None]
+    not_found_count = sum(t == "not_found" for t, _, _ in answer_rows)
 
     ratings = dict(
         (
@@ -235,6 +253,24 @@ async def insights(
     gap_items = [(asked[m.id], "not_found", m.id) for m in not_found if m.id in asked]
     gap_items += [(asked[m.id], "thumbs_down", m.id) for _, m in down_rows if m.id in asked]
 
+    # D84: what is asked most, and which documents the answers use most
+    recent = await session.execute(
+        select(func.coalesce(Message.standalone_question, Message.content))
+        .where(in_ws, Message.role == "user", Message.created_at >= since)
+        .order_by(Message.created_at.desc())
+        .limit(MAX_RECENT)
+    )
+    used = used_counts(workspace_id, since)
+    used_rows = await session.execute(
+        select(Document.id, Document.title, used.c.times)
+        .join(used, used.c.doc == cast(Document.id, String))
+        .where(Document.workspace_id == workspace_id)
+        .order_by(used.c.times.desc(), Document.title)
+        .limit(10)
+    )
+    # "not found" without a model: the search had nothing close enough, no AI was asked
+    no_match = sum(t == "not_found" and model is None for t, _, model in answer_rows)
+
     def median(values: list[int]) -> int | None:
         return int(statistics.median(values)) if values else None
 
@@ -262,6 +298,12 @@ async def insights(
             }
             for g in group_gaps(gap_items)
         ],
+        "common_questions": group_questions([q for (q,) in recent.all()]),
+        "used_documents": [
+            {"document_id": i, "title": title, "count": n} for i, title, n in used_rows.all()
+        ],
+        "not_found_no_match": no_match,
+        "not_found_no_answer": not_found_count - no_match,
         "thumbs_down_list": [
             {
                 "message_id": m.id,

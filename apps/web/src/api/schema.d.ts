@@ -945,6 +945,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/library": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Browse Library
+         * @description The documents this person may read. "popular" = used most as a source of answers in
+         *     the last 90 days (only documents that were used).
+         */
+        get: operations["browse_library_library_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/library/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Library Document */
+        get: operations["library_document_library__document_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/library/{document_id}/parts/{part}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Library Part */
+        get: operations["library_part_library__document_id__parts__part__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Conversations
+         * @description Your chats, the latest first.
+         */
+        get: operations["list_conversations_conversations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/conversations/{conversation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Conversation */
+        get: operations["get_conversation_conversations__conversation_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Conversation
+         * @description Delete one of your chats: its questions, answers and feedback. A question you sent to
+         *     a coordinator stays (you see it under "My questions to coordinators").
+         */
+        delete: operations["delete_conversation_conversations__conversation_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/escalations": {
         parameters: {
             query?: never;
@@ -1142,6 +1239,23 @@ export interface paths {
          * @description Admins only: which provider, model and prompt version wrote each review row.
          */
         get: operations["review_key_reviews__review_id__key_csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Overview */
+        get: operations["overview_overview_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1427,6 +1541,8 @@ export interface components {
             target_id: string | null;
             /** Actor User Id */
             actor_user_id: string | null;
+            /** Actor Email */
+            actor_email?: string | null;
             /** Details */
             details: {
                 [key: string]: unknown;
@@ -1495,6 +1611,27 @@ export interface components {
              */
             applies_to?: string | null;
         };
+        /** CategoryCount */
+        CategoryCount: {
+            /** Value */
+            value: string;
+            /** Label */
+            label: string;
+            /** Count */
+            count: number;
+        };
+        /** ChangedBy */
+        ChangedBy: {
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Title */
+            title: string;
+            /** Doc Date */
+            doc_date: string | null;
+        };
         /** ChunkOut */
         ChunkOut: {
             /** Chunk Index */
@@ -1513,6 +1650,42 @@ export interface components {
             has_embedding: boolean;
             /** Is Ocr */
             is_ocr: boolean;
+        };
+        /** CommonQuestion */
+        CommonQuestion: {
+            /** Question */
+            question: string;
+            /** Count */
+            count: number;
+        };
+        /** ConversationDetail */
+        ConversationDetail: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /** Messages */
+            messages: components["schemas"]["PastMessage"][];
+        };
+        /** ConversationOut */
+        ConversationOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Questions */
+            questions: number;
         };
         /** DebugHit */
         DebugHit: {
@@ -1596,6 +1769,13 @@ export interface components {
              * @default []
              */
             academic_years: number[];
+            /**
+             * Evidence
+             * @default {}
+             */
+            evidence: {
+                [key: string]: unknown;
+            };
             /** Weak */
             weak?: boolean | null;
             /** Best Similarity */
@@ -1745,6 +1925,27 @@ export interface components {
             applies_to?: {
                 [key: string]: unknown[];
             };
+            /**
+             * Category
+             * @default other
+             */
+            category: string;
+            /** Department */
+            department?: string | null;
+            /**
+             * Amends Id
+             * @description D84: this document changes a part of that one
+             */
+            amends_id?: string | null;
+            /** Amends Title */
+            amends_title?: string | null;
+            /**
+             * Uploaded By
+             * @description Email of the uploader (staff view)
+             */
+            uploaded_by?: string | null;
+            /** Published By */
+            published_by?: string | null;
         };
         /** DocumentPatch */
         DocumentPatch: {
@@ -1761,6 +1962,12 @@ export interface components {
             applies_to?: {
                 [key: string]: unknown;
             } | null;
+            /** Category */
+            category?: ("exams" | "calendar" | "holidays" | "attendance" | "fees" | "admissions" | "events" | "hostel" | "placements" | "policy" | "other") | null;
+            /** Department */
+            department?: string | null;
+            /** Amends Id */
+            amends_id?: string | null;
         };
         /** Dropped */
         Dropped: {
@@ -1983,8 +2190,89 @@ export interface components {
             median_answer_ms: number | null;
             /** Knowledge Gaps */
             knowledge_gaps: components["schemas"]["GapOut"][];
+            /** Common Questions */
+            common_questions: components["schemas"]["CommonQuestion"][];
+            /** Used Documents */
+            used_documents: components["schemas"]["UsedDocument"][];
+            /** Not Found No Match */
+            not_found_no_match: number;
+            /** Not Found No Answer */
+            not_found_no_answer: number;
             /** Thumbs Down List */
             thumbs_down_list: components["schemas"]["ThumbsDownOut"][];
+        };
+        /** LibraryDocument */
+        LibraryDocument: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /** Doc Date */
+            doc_date: string | null;
+            /** Category */
+            category: string;
+            /** Category Label */
+            category_label: string;
+            /** Department */
+            department: string | null;
+            /** Page Count */
+            page_count: number | null;
+            /** Version */
+            version: number;
+            /** Staff Only */
+            staff_only: boolean;
+            /** Applies To */
+            applies_to: {
+                [key: string]: unknown[];
+            };
+            /** Parts */
+            parts: number[];
+            /** Has Pages */
+            has_pages: boolean;
+            changed_by?: components["schemas"]["ChangedBy"] | null;
+            changes?: components["schemas"]["ChangedBy"] | null;
+        };
+        /** LibraryItem */
+        LibraryItem: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string;
+            /** Doc Date */
+            doc_date: string | null;
+            /** Category */
+            category: string;
+            /** Category Label */
+            category_label: string;
+            /** Department */
+            department: string | null;
+            /** Page Count */
+            page_count: number | null;
+            /** Version */
+            version: number;
+            /** Staff Only */
+            staff_only: boolean;
+            /** Applies To */
+            applies_to: {
+                [key: string]: unknown[];
+            };
+        };
+        /** LibraryOut */
+        LibraryOut: {
+            /** Total */
+            total: number;
+            /** Items */
+            items: components["schemas"]["LibraryItem"][];
+            /** Categories */
+            categories: components["schemas"]["CategoryCount"][];
+            /** Departments */
+            departments: string[];
         };
         /** LoginIn */
         LoginIn: {
@@ -2025,6 +2313,25 @@ export interface components {
             two_factor_setup_required: boolean;
             profile?: components["schemas"]["ProfileOut"];
         };
+        /** OverviewOut */
+        OverviewOut: {
+            /** Documents */
+            documents: number;
+            /** By Status */
+            by_status: {
+                [key: string]: number;
+            };
+            /** Personal Data To Check */
+            personal_data_to_check: number;
+            /** Open Escalations */
+            open_escalations: number;
+            /** Unassigned Escalations */
+            unassigned_escalations: number;
+            /** Answers To Approve */
+            answers_to_approve: number;
+            /** Answers To Review */
+            answers_to_review: number;
+        };
         /**
          * PageOut
          * @description 9D ST6: the whole page a citation came from (every visible chunk of that page).
@@ -2044,12 +2351,59 @@ export interface components {
             /** Content */
             content: string;
         };
+        /** PartOut */
+        PartOut: {
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Part */
+            part: number;
+            /** Is Ocr */
+            is_ocr: boolean;
+            /** Content */
+            content: string;
+        };
         /** PasswordChangeIn */
         PasswordChangeIn: {
             /** Current Password */
             current_password: string;
             /** New Password */
             new_password: string;
+        };
+        /** PastMessage */
+        PastMessage: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Role */
+            role: string;
+            /** Content */
+            content: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Answer Type */
+            answer_type?: string | null;
+            /** Standalone Question */
+            standalone_question?: string | null;
+            /**
+             * Citations
+             * @default []
+             */
+            citations: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Withheld
+             * @default false
+             */
+            withheld: boolean;
         };
         /**
          * ProfileIn
@@ -2460,6 +2814,18 @@ export interface components {
             /** Backup Codes Left */
             backup_codes_left: number;
         };
+        /** UsedDocument */
+        UsedDocument: {
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Title */
+            title: string;
+            /** Count */
+            count: number;
+        };
         /** UserOut */
         UserOut: {
             /**
@@ -2639,6 +3005,11 @@ export interface components {
             doc_date: string | null;
             /** Kind */
             kind: string;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
         };
         /** WorkspaceOut */
         WorkspaceOut: {
@@ -3488,6 +3859,7 @@ export interface operations {
     list_audit_logs_admin_audit_logs_get: {
         parameters: {
             query?: {
+                action?: string | null;
                 limit?: number;
                 offset?: number;
             };
@@ -3606,6 +3978,10 @@ export interface operations {
             query?: {
                 status?: ("processing" | "draft" | "failed" | "published" | "replaced" | "unpublished") | null;
                 version_group_id?: string | null;
+                /** @description Words of title, file or department */
+                q?: string;
+                category?: ("exams" | "calendar" | "holidays" | "attendance" | "fees" | "admissions" | "events" | "hostel" | "placements" | "policy" | "other") | null;
+                department?: string | null;
                 limit?: number;
                 offset?: number;
             };
@@ -4138,6 +4514,200 @@ export interface operations {
             };
         };
     };
+    browse_library_library_get: {
+        parameters: {
+            query?: {
+                /** @description Words of the title or department */
+                q?: string;
+                category?: string | null;
+                department?: string | null;
+                sort?: "newest" | "popular";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    library_document_library__document_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LibraryDocument"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    library_part_library__document_id__parts__part__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                part: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PartOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_conversations_conversations_get: {
+        parameters: {
+            query?: {
+                /** @description Words of the first question */
+                q?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_conversation_conversations__conversation_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_conversation_conversations__conversation_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     escalation_queue_escalations_get: {
         parameters: {
             query?: {
@@ -4497,6 +5067,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    overview_overview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OverviewOut"];
                 };
             };
         };

@@ -91,6 +91,7 @@ const doc = (o: Partial<DocumentOut>): DocumentOut => ({
   version_group_id: 'g1',
   version: 1,
   title: 'Exam rules',
+  category: 'exams',
   original_filename: 'rules.pdf',
   mime_type: 'application/pdf',
   size_bytes: 1000,

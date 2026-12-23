@@ -11,6 +11,7 @@ from app.api import (
     admin,
     ask,
     auth,
+    conversations,
     csp,
     debug,
     documents,
@@ -19,6 +20,8 @@ from app.api import (
     glossary,
     health,
     insights,
+    library,
+    overview,
     sources,
     twofactor,
     verified_answers,
@@ -114,9 +117,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(documents.router)
     app.include_router(ask.router)
     app.include_router(sources.router)
+    app.include_router(library.router)
+    app.include_router(conversations.router)
     app.include_router(escalations.router)
     app.include_router(feedback.router)
     app.include_router(insights.router)
+    app.include_router(overview.router)
     app.include_router(debug.router)
     app.include_router(verified_answers.router)
     app.include_router(glossary.router)

@@ -3,6 +3,7 @@
 // The document catalog (SPEC D13) has no chunk: its citation carries its own text.
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { api, errorMessage, unwrap } from '../api/client'
 import { Alert, Badge, Button, Dialog, Spinner } from '../components/ui'
 import { type Citation, displayTitle, shownNumber } from './ask'
@@ -98,7 +99,7 @@ export function SourceViewer({
         }),
       ),
     retry: false,
-    enabled: !catalog,
+    enabled: !catalog && !citation.moved,
   })
   // Review P-FE3: every hook runs before the early return below (Rules of Hooks), so the same
   // viewer can show a catalog citation and then a chunk citation without a crash.
@@ -132,6 +133,8 @@ export function SourceViewer({
     )
   }
   const data = source.data
+  // D84: the whole document, opened at this page (a staff draft is not in the library)
+  const libraryLink = citation.document_id && !previewDrafts && data?.status !== 'draft'
   const place = placeLabel(data ?? citation)
   const text = wholePage && page.data ? page.data.content : data?.content ?? ''
   const mark = data ? supportingSentence(answer, citation.n, data.content) : null
@@ -149,7 +152,10 @@ export function SourceViewer({
             {data?.status === 'draft' && <Badge tone="draft">Draft preview</Badge>}
           </div>
         </div>
-        {source.isPending && (
+        {citation.moved && (
+          <p className="text-ink-700">This document was read again after your question. Open it to see the page.</p>
+        )}
+        {source.isPending && !citation.moved && (
           <p className="flex items-center gap-2 text-ink-500">
             <Spinner /> Loading the source text…
           </p>
@@ -167,9 +173,22 @@ export function SourceViewer({
             Open page {data.page}
           </Button>
         )}
-        <Button variant="secondary" onClick={onClose} className="self-end">
-          Close
-        </Button>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {libraryLink ? (
+            <Link
+              to={`/library/${citation.document_id}${(data?.page ?? citation.page) ? `?part=${data?.page ?? citation.page}` : ''}`}
+              state={{ mark }}
+              className="inline-flex min-h-11 items-center text-seal-800 underline"
+            >
+              Read the whole document
+            </Link>
+          ) : (
+            <span />
+          )}
+          <Button variant="secondary" onClick={onClose}>
+            Close
+          </Button>
+        </div>
       </div>
     </Dialog>
   )

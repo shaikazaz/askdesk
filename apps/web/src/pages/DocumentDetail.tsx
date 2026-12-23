@@ -10,6 +10,9 @@ import { type DocumentOut, errorMessage } from '../api/client'
 import { OCR_NOTE, formatDate } from '../chat/SourceViewer'
 import { Alert, Badge, Button, ConfirmDialog, PageHeading, SelectField, SkeletonRows, Spinner, TextField } from '../components/ui'
 import {
+  CATEGORIES,
+  CATEGORY_LABEL,
+  type Category,
   STATUS_LABEL,
   STATUS_TONE,
   formatSize,
@@ -18,6 +21,7 @@ import {
   forgetDeletedDoc,
   useDocAction,
   useDocument,
+  useDocuments,
   useUpdateDoc,
   useVersions,
 } from '../documents/api'
@@ -51,17 +55,28 @@ function DetailsForm({ doc }: { doc: DocumentOut }) {
   const [visibility, setVisibility] = useState(doc.visibility)
   const initialApplies = (doc.applies_to as AppliesTo | undefined) ?? EVERYONE
   const [appliesTo, setAppliesTo] = useState<AppliesTo>(initialApplies)
+  const [category, setCategory] = useState(doc.category as Category)
+  const [department, setDepartment] = useState(doc.department ?? '')
+  const [amends, setAmends] = useState(doc.amends_id ?? '')
+  const published = useDocuments('published')
+  const others = (published.data ?? []).filter((d) => d.version_group_id !== doc.version_group_id)
   const update = useUpdateDoc(doc.id)
   const changes: {
     title?: string
     doc_date?: string | null
     visibility?: 'everyone' | 'staff'
     applies_to?: AppliesTo
+    category?: Category
+    department?: string
+    amends_id?: string | null
   } = {}
   if (editable && title.trim() && title.trim() !== doc.title) changes.title = title.trim()
   if (editable && (docDate || null) !== (doc.doc_date ?? null)) changes.doc_date = docDate || null
   if (visibility !== doc.visibility) changes.visibility = visibility
   if (JSON.stringify(appliesTo) !== JSON.stringify(initialApplies)) changes.applies_to = appliesTo // 9E E1
+  if (category !== doc.category) changes.category = category // D84
+  if (department.trim() !== (doc.department ?? '')) changes.department = department.trim()
+  if ((amends || null) !== (doc.amends_id ?? null)) changes.amends_id = amends || null
   const dirty = Object.keys(changes).length > 0
   const reprocesses = doc.status === 'draft' && ('title' in changes || 'doc_date' in changes)
 
@@ -87,6 +102,34 @@ function DetailsForm({ doc }: { doc: DocumentOut }) {
         <option value="staff">Staff only</option>
       </SelectField>
       <AppliesToPicker value={appliesTo} onChange={setAppliesTo} />
+      <SelectField label="Category" value={category} onChange={(e) => setCategory(e.target.value as Category)}>
+        {CATEGORIES.map((c) => (
+          <option key={c} value={c}>
+            {CATEGORY_LABEL[c]}
+          </option>
+        ))}
+      </SelectField>
+      <TextField
+        label="Department or office"
+        value={department}
+        maxLength={80}
+        hint="Who issued it. Helps people find it in the library."
+        onChange={(e) => setDepartment(e.target.value)}
+      />
+      <SelectField label="Changes a part of" value={amends} onChange={(e) => setAmends(e.target.value)}>
+        <option value="">Nothing: it stands on its own</option>
+        {amends && !others.some((d) => d.id === amends) && (
+          <option value={amends}>{doc.amends_title ?? 'Another document'}</option>
+        )}
+        {others.map((d) => (
+          <option key={d.id} value={d.id}>
+            {d.title}
+          </option>
+        ))}
+      </SelectField>
+      <p className="-mt-2 text-sm text-ink-500">
+        Answers that use the older document will say it was changed. For a full replacement, upload a new version instead.
+      </p>
       {reprocesses && <Alert kind="info">Saving a new title or date processes the draft again (about a minute).</Alert>}
       {update.isError && <Alert>{errorMessage(update.error)}</Alert>}
       {update.isSuccess && !dirty && <Alert kind="success">Saved.</Alert>}
@@ -262,6 +305,9 @@ export function DocumentDetailPage() {
           {doc.original_filename}, {formatSize(doc.size_bytes)}
           {doc.page_count ? `, ${doc.page_count} pages` : ''}
           {doc.chunk_count != null ? `, ${doc.chunk_count} text pieces` : ''}, uploaded {formatDay(doc.created_at)}
+          {doc.uploaded_by && ` by ${doc.uploaded_by}`}
+          {doc.published_at && `, published ${formatDay(doc.published_at)}`}
+          {doc.published_at && doc.published_by && ` by ${doc.published_by}`}
         </p>
       </div>
 

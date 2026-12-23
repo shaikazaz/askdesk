@@ -11,6 +11,7 @@ documents dated then; otherwise the newest CATALOG_MAX_ENTRIES are listed.
 
 import datetime as dt
 import re
+import uuid
 from dataclasses import dataclass
 
 from sqlalchemy import select
@@ -62,6 +63,7 @@ class CatalogEntry:
     title: str
     doc_date: dt.date | None
     kind: str
+    document_id: uuid.UUID | None = None
 
 
 _LIST_WORD = re.compile(r"^\s*(?:please\s+)?(?:list|enumerate)\b", re.I)
@@ -125,7 +127,7 @@ async def build_catalog(
     *,
     preview_drafts: bool = False,
 ) -> list[CatalogEntry]:
-    query = select(Document.title, Document.doc_date).where(
+    query = select(Document.title, Document.doc_date, Document.id).where(
         document_filter(viewer, preview_drafts=preview_drafts)
     )
     window = date_range(question, today)
@@ -136,7 +138,7 @@ async def build_catalog(
             CATALOG_MAX_ENTRIES
         )
     )
-    return [CatalogEntry(t, d, document_type(t)) for t, d in rows.all()]
+    return [CatalogEntry(t, d, document_type(t), i) for t, d, i in rows.all()]
 
 
 def catalog_text(entries: list[CatalogEntry], question: str, today: dt.date) -> str:

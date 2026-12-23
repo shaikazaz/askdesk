@@ -2,19 +2,29 @@
 // Phone: one card per row, filters scroll sideways. The list refreshes itself while a
 // document is still processing.
 import { useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { type DocStatus, errorMessage } from '../api/client'
 import { formatDate } from '../chat/SourceViewer'
-import { Alert, Badge, Button, PageHeading, SkeletonRows } from '../components/ui'
-import { STATUS_LABEL, STATUS_TONE, useDocuments } from '../documents/api'
+import { Alert, Badge, Button, PageHeading, SearchField, SelectField, SkeletonRows } from '../components/ui'
+import { CATEGORIES, CATEGORY_LABEL, type Category, STATUS_LABEL, STATUS_TONE, useDocuments } from '../documents/api'
 import { UploadDialog } from '../documents/UploadDialog'
+import { formatDay } from '../trust/api'
 
 const FILTERS: (DocStatus | 'all')[] = ['all', 'draft', 'processing', 'failed', 'published', 'replaced', 'unpublished']
 
 export function DocumentsPage() {
-  const [filter, setFilter] = useState<DocStatus | 'all'>('all')
+  const [params, setParams] = useSearchParams() // D84: the overview links to one status
+  const wanted = params.get('status') as DocStatus | 'all' | null
+  const filter = wanted && FILTERS.includes(wanted) ? wanted : 'all'
+  const setFilter = (f: DocStatus | 'all') => setParams(f === 'all' ? {} : { status: f }, { replace: true })
+  const [search, setSearch] = useState('')
+  const [category, setCategory] = useState<Category | ''>('')
   const [uploading, setUploading] = useState(false)
-  const docs = useDocuments(filter === 'all' ? undefined : filter)
+  const docs = useDocuments(filter === 'all' ? undefined : filter, {
+    q: search || undefined,
+    category: category || undefined,
+  })
+  const narrowed = !!search || !!category || filter !== 'all'
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-4">
@@ -36,11 +46,23 @@ export function DocumentsPage() {
         ))}
       </div>
 
+      <div className="mb-3 grid gap-3 sm:grid-cols-2">
+        <SearchField label="Search by title, file or department" onSearch={setSearch} />
+        <SelectField label="Category" value={category} onChange={(e) => setCategory(e.target.value as Category | '')}>
+          <option value="">All categories</option>
+          {CATEGORIES.map((c) => (
+            <option key={c} value={c}>
+              {CATEGORY_LABEL[c]}
+            </option>
+          ))}
+        </SelectField>
+      </div>
+
       {docs.isPending && <SkeletonRows label="Loading documents" />}
       {docs.isError && <Alert>{errorMessage(docs.error)}</Alert>}
       {docs.data && docs.data.length === 0 && (
         <p className="rounded-lg border border-dashed border-ink-300 p-6 text-center text-ink-600">
-          No documents here yet. Tap Upload to add a PDF or Word file.
+          {narrowed ? 'No documents match.' : 'No documents here yet. Tap Upload to add a PDF or Word file.'}
         </p>
       )}
 
@@ -62,6 +84,11 @@ export function DocumentsPage() {
               </span>
               <span className="break-anywhere text-sm text-ink-500">
                 {formatDate(doc.doc_date)}, {doc.original_filename}
+                {doc.department && `, ${doc.department}`}
+              </span>
+              <span className="break-anywhere text-sm text-ink-500">
+                {CATEGORY_LABEL[doc.category as Category] ?? 'Other'}, uploaded {formatDay(doc.created_at)}
+                {doc.uploaded_by && ` by ${doc.uploaded_by}`}
               </span>
               {doc.status === 'failed' && doc.failure_reason && (
                 <span className="text-sm text-danger-700">{doc.failure_reason}</span>

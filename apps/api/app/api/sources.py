@@ -129,6 +129,7 @@ class WhatsNewOut(BaseModel):
     title: str
     doc_date: dt.date | None
     kind: str  # Circular, Notification, ... (from the title)
+    document_id: uuid.UUID  # D84: opens it in the library
 
 
 @router.get("/whats-new", response_model=list[WhatsNewOut])
@@ -142,4 +143,7 @@ async def whats_new(current: ReaderDep, session: SessionDep) -> list[WhatsNewOut
     entries = await build_catalog(
         session, Viewer.of(current), "", workspace_today(current.workspace, get_settings())
     )
-    return [WhatsNewOut(title=e.title, doc_date=e.doc_date, kind=e.kind) for e in entries[:5]]
+    return [
+        WhatsNewOut(title=e.title, doc_date=e.doc_date, kind=e.kind, document_id=e.document_id)
+        for e in entries[:5]
+    ]

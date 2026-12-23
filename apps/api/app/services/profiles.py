@@ -281,6 +281,20 @@ def check_profile(raw: dict, options: ProfileOptions) -> dict:
     return out
 
 
+def for_everyone_is_empty(applies: AppliesTo, options: ProfileOptions) -> AppliesTo:
+    """D84: every branch ticked means the same as none ticked: everyone. Kept as empty, so an
+    answer does not end with "Source 1 is for CSE, ECE, EEE ... 4th year students"."""
+
+    def narrow(chosen: list, every: list) -> list:
+        return [] if every and set(chosen) >= set(every) else chosen
+
+    return AppliesTo(
+        programmes=narrow(applies.programmes, options.programmes),
+        years=narrow(applies.years, options.years),
+        levels=narrow(applies.levels, options.levels),
+    )
+
+
 def check_applies(raw: dict, options: ProfileOptions) -> AppliesTo:
     if not isinstance(raw, dict):
         raise ValueError("applies_to: must be an object with programmes, years and levels")
@@ -297,10 +311,13 @@ def check_applies(raw: dict, options: ProfileOptions) -> AppliesTo:
         raise ValueError("applies_to.years: choose from " + ", ".join(map(str, options.years)))
     if not all(lv in options.levels for lv in levels):
         raise ValueError("applies_to.levels: choose from " + ", ".join(options.levels))
-    return AppliesTo(
-        programmes=[p for p in options.programmes if p in programmes],
-        years=sorted(set(years)),
-        levels=[lv for lv in options.levels if lv in levels],
+    return for_everyone_is_empty(
+        AppliesTo(
+            programmes=[p for p in options.programmes if p in programmes],
+            years=sorted(set(years)),
+            levels=[lv for lv in options.levels if lv in levels],
+        ),
+        options,
     )
 
 

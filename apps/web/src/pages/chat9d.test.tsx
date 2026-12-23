@@ -161,8 +161,8 @@ describe('chat answer extras (9D)', () => {
     mockApi({
       'GET /me': json(makeMe()),
       'GET /whats-new': json([
-        { title: 'Circular 16: Exam timetable', doc_date: '2026-12-10', kind: 'Circular' },
-        { title: 'Notification 64: Holidays', doc_date: '2026-12-01', kind: 'Notification' },
+        { title: 'Circular 16: Exam timetable', doc_date: '2026-12-10', kind: 'Circular', document_id: 'd1' },
+        { title: 'Notification 64: Holidays', doc_date: '2026-12-01', kind: 'Notification', document_id: 'd2' },
       ]),
     })
     renderAt('/chat')
