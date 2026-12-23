@@ -7,7 +7,7 @@ import datetime as dt
 
 import pytest
 
-from app.services.datecheck import date_warnings, find_dates, printed_weekdays
+from app.services.datecheck import date_warnings, find_dates, printed_weekdays, with_right_weekdays
 from tests.ask_helpers import ask, last, use_llm
 from tests.auth_helpers import log_in, make_active_user
 from tests.factories import make_workspace
@@ -169,3 +169,26 @@ async def test_the_check_can_be_switched_off(app, db_client, member):
         assert "date_warnings" not in last(events)["checks"]
     finally:
         app.state.settings.DATE_CHECK = True
+
+
+@pytest.mark.parametrize(
+    ("answer", "expected"),
+    [
+        (
+            "21 April 2027 (Friday) to 30 April 2027 (Sunday) [S1]",
+            "21 April 2027 (Wednesday) to 30 April 2027 (Friday) [S1]",
+        ),
+        ("It is on Monday, 21.04.2027.", "It is on Wednesday, 21.04.2027."),
+        ("21 April 2027 (Wednesday)", "21 April 2027 (Wednesday)"),
+        ("30.10.2026, Wednesday", "30.10.2026, Wednesday"),  # printed so: the note tells it
+        ("Open Monday to Friday.", "Open Monday to Friday."),
+        ("30 April (Sunday)", "30 April (Sunday)"),  # no year: the calendar can't tell
+    ],
+)
+def test_a_weekday_the_ai_made_up_is_corrected(answer, expected):
+    """D86: the AI wrote "21 April 2027 (Friday)"; the table prints Wednesday."""
+    sources = [
+        "Details: Registration, Date: 21.04.2027 30.04.2027, Day: Wednesday Friday",
+        "Meeting: 30th Council, Date: 30.10.2026, Day: Wednesday",
+    ]
+    assert with_right_weekdays(answer, sources) == expected

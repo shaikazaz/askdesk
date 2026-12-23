@@ -12,8 +12,9 @@ Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fi
 - [x] Questions a table can answer are now answered from its rows by code, without AI: one date or several, CLA-1 to CLA-3, all meetings of a series, everything between two milestones, day counts, totals and differences, wrong dates. Anything that does not fit exactly goes to the AI
 - [x] "Check an answer" shows the status (COMPLETE, PARTIAL, CONFLICT, NOT_AVAILABLE), a trace ID and the facts that were looked up; `python -m app.trace_document` shows how a PDF was read
 - [x] Before code answers, every document the reader may see is searched for another date of the same thing; both dates are then shown with the names of the documents (status CONFLICT)
-- [x] Tests: the 3,039 API tests of the morning in parts (Windows, and Docker for scanned pages), then every test file near answering again on the final code: 955 passed, 1 skipped; repo checks 39 passed; web 245 passed, 2 skipped. Playwright was not run
-- [x] 45 student questions on the calendar, without any AI: 32 of 34 answered right, 0 wrong, 2 left to the AI; 11 of 11 questions that are not in the document were not answered. 107 trick questions found 2 wrong answers, both fixed
+- [x] Tests: the 3,039 API tests of the morning in parts (Windows, and Docker for scanned pages), then every test file near answering again on the final code: 1,008 passed, 1 skipped; repo checks 39 passed; web 245 passed, 2 skipped. Playwright was not run
+- [x] 45 student questions on the calendar, without any AI: 32 of 34 answered right, 0 wrong, 2 left to the AI; 11 of 11 questions that are not in the document were not answered. 129 more trick questions found 2 wrong answers, both fixed
+- [x] Live app after the reload of the calendar (same ID, 341 pieces, 211 dates): the owner's tests A to F complete and right in about 1 second each, without AI; G correctly "not found"
 - [x] Not the model, not Top-K: no model, prompt or search number was changed
 - [x] Owner's request: 31 old documents deleted, only the amended calendar stays (backup in private/backups)
 - [ ] Owner: approve D85 and D86; push

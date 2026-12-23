@@ -181,7 +181,7 @@ async def read_evidence(
         out[document_id] = [SearchHit(c, hit.document, 0.0, None, None, None) for c in pieces]
     evidence = gather(question, out, years=found.years, also=found.queries)
     plan = evidence.plan
-    if plan and (plan.complete or plan.disputed) and plan.kind not in ("check", "totals"):
+    if plan and (plan.complete or plan.disputed) and plan.kind not in ("check", "totals", "days"):
         same = await _same_facts(session, viewer, plan, out, preview_drafts)
         others = current_pieces({**out, **same}, found.years)
         plan.conflicts += other_dates(

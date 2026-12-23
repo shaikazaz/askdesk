@@ -8,6 +8,9 @@ answer needs, and looks each one up in the table rows of the published documents
 - fields: "when classes start, when teaching ends and when results are declared", also one
   field alone, and "how many days is the winter break?" (counted by code);
 - list:   "all Governing Body meetings": rows that differ only in their number;
+- overview: "summarise the even semester": its tables, row by row;
+- gap:    "how many days are between the last day of teaching and the exams?";
+- days:   "what is happening on 8 December 2026?", "events in September 2026";
 - range:  "after teaching ends, what happens until the results are declared";
 - totals: "compare the working days: total, busiest month, difference" (sums by code);
 - check:  "which dates in this document look wrong?" (services/date_audit.py).
@@ -117,20 +120,22 @@ class Fact:
 
 @dataclass
 class Plan:
-    kind: str  # codes | fields | range | totals | check
+    kind: str  # codes | fields | series | gap | days | overview | range | totals | check
     facts: list[Fact] = field(default_factory=list)
     missing: list[str] = field(default_factory=list)
     lead: str = ""
     conflicts: list[Row] = field(default_factory=list)  # another document dates it differently
+    open: bool = False  # the question has a limit code can't judge: the AI picks from the rows
 
     @property
     def complete(self) -> bool:
-        return bool(self.facts or self.lead) and not self.missing and not self.conflicts
+        found = bool(self.facts or self.lead)
+        return found and not self.missing and not self.conflicts and not self.open
 
     @property
     def disputed(self) -> bool:
         """Every fact was found, and a few other documents print another date: both are shown."""
-        found = bool(self.facts) and not self.missing and len(self.facts) <= 4
+        found = bool(self.facts) and not self.missing and not self.open
         return found and 1 <= len(self.conflicts) <= 3
 
     def rows(self) -> list[Row]:
@@ -161,8 +166,8 @@ class Plan:
         lines = [self.lead] if self.lead else []
         group = None
         for fact in self.facts:
-            if fact.group and fact.group != group:
-                lines += ["", f"**{fact.group}**", ""]
+            if fact.group != group and (fact.group or group):
+                lines += ["", f"**{fact.group or 'Other tables'}**", ""]
             group = fact.group
             cited = dict.fromkeys(number[r.hit.chunk.id] for r in fact.rows)
             lines.append(f"- {fact.text} " + "".join(f"[S{n}]" for n in cited))
@@ -229,6 +234,17 @@ def find_row(phrase: str, rows: Sequence[Row], scope: str | None, *, extra=froze
     if not wanted:
         return None
     is_range = bool(_RANGE_WORD.search(phrase))
+    edges = wanted & {"start", "end"}
+    row = _closest_name(wanted, rows, scope, is_range, by_name=bool(extra))
+    if row is None and edges and wanted - edges:
+        # "when does winter break end": the row is the whole period, and prints both ends
+        row = _closest_name(wanted - edges, rows, scope, True, by_name=bool(extra))
+    return row
+
+
+def _closest_name(
+    wanted: frozenset[str], rows: Sequence[Row], scope: str | None, is_range: bool, by_name: bool
+) -> Row | None:
     fits = []
     for row in rows:
         days = _days(row)
@@ -249,7 +265,7 @@ def find_row(phrase: str, rows: Sequence[Row], scope: str | None, *, extra=froze
     if len(wanted) == 1 and least:  # "the results", "the feedback": only if nothing else fits
         if wanted <= _GENERIC or len({_days(r) for _, r in fits}) > 1:
             return None
-    elif not extra and least > max(2, len(wanted)):  # extra: "CLA-2" names the row by itself
+    elif not by_name and least > max(2, len(wanted)):  # extra: "CLA-2" names the row by itself
         return None
     return next(iter(best.values()))
 
@@ -449,6 +465,135 @@ def _by_range(question: str, rows: Sequence[Row]) -> Plan | None:
         between.sort(key=lambda r: (_days(r)[0], r is not first))
         plan.facts += [_fact(r, scope) for r in between]
     return plan if len(plan.facts) <= MAX_FACTS else None
+
+
+# --- the days between two dates ----------------------------------------------------------------
+
+_BETWEEN = re.compile(
+    r"\b(?:between|from)\s+(?P<a>.+?)\s+(?:and|to|until|till|up\s?to)\s+(?P<b>[^,.?;]+)",
+    re.I | re.S,
+)
+
+
+def _edge(phrase: str, row: Row, usual: int) -> dt.date:
+    """The date meant of a period: "the start of the exams" is its first, else the usual one."""
+    asked = (words_of(phrase) & {"start", "end"}) - words_of(row.name)
+    at = {frozenset({"start"}): 0, frozenset({"end"}): -1}.get(asked, usual)
+    return _days(row)[at]
+
+
+def _by_gap(question: str, rows: Sequence[Row]) -> Plan | None:
+    """ "How many days are there between the last day of teaching and the exams?" """
+    found = _BETWEEN.search(question)
+    if not found or not _ASKS_LENGTH.search(question) or _OTHER_DAYS.search(question):
+        return None
+    before = _ASKS_LENGTH.sub(" ", question[: found.start()])
+    if words_of(before) - {"gap"} or words_of(question[found.end() :]):
+        return None
+    plan = Plan("gap")
+    named = _named_scopes(question)
+    for scope in named or _scopes(question, rows):
+        first, last = find_row(found["a"], rows, scope), find_row(found["b"], rows, scope)
+        if first is None or last is None:
+            plan.missing.append(f"{found['a']} to {found['b']}")
+            continue
+        start, end = _edge(found["a"], first, -1), _edge(found["b"], last, 0)
+        if first.name == last.name or start >= end:
+            return None
+        n = (end - start).days
+        text = (
+            f"{n} days from {start:%d.%m.%Y} ({first.name}) to {end:%d.%m.%Y} ({last.name}); "
+            f"{n + 1} when both dates are counted, {n - 1} in between"
+        )
+        plan.facts.append(Fact(_title(first, scope), text, (first, last), True))
+    return plan
+
+
+# --- everything on a day or in a month ---------------------------------------------------------
+
+_ANYTHING = words_of(
+    "events event activities activity programmes programme programs program functions function "
+    "celebrations occasions anything something everything planned organised organized "
+    "university college campus going"
+)
+
+
+def _by_days(
+    question: str, rows: Sequence[Row], months: Sequence[tuple[dt.date, dt.date]]
+) -> Plan | None:
+    """All rows of all tables whose dates touch the day or the months of the question. Any
+    other word ("first week", "for the library", "is there a class") is a limit code can't
+    judge: then the plan is `open` and the AI answers from these rows."""
+    dates = find_dates(question)
+    if dates:
+        rest = question
+        for f in reversed(sorted(dates, key=lambda f: f.start)):
+            rest = f"{rest[: f.start]} {rest[f.end :]}"
+        if len(dates) > 1 or re.search(r"\d|\b(?:before|after|until|till|since|by)\b", rest, re.I):
+            return None
+        asked, when = [(dates[0].day, dates[0].day)], f"{dates[0].day:%d.%m.%Y}"
+    elif months:
+        rest, asked = _without_months(question), list(months)
+        when = ", ".join(
+            f"{a:%B %Y}" if (a.year, a.month) == (b.year, b.month) else f"{a:%B %Y} to {b:%B %Y}"
+            for a, b in asked
+        )
+        if re.search(r"\b(?:before|after|until|till|since|by|start\w*|end\w*)\b", rest, re.I):
+            return None
+    else:
+        return None
+    words = words_of(rest)
+    more = words - _ANYTHING or not (words or dates or re.search(r"\bhappen", rest, re.I))
+    found, scopes = {}, _named_scopes(question)
+    for row in rows:
+        days = _days(row)
+        if not row.cells or not days or (scopes and row.semester and row.semester not in scopes):
+            continue
+        if any(days[0] <= last and first <= max(days) for first, last in asked):
+            found.setdefault((row.hit.document.id, row.text), row)
+    if not found or len(found) > MAX_FACTS:
+        return None
+    place = {r.table: i for i, r in reversed(list(enumerate(found.values())))}
+    listed = sorted(found.values(), key=lambda r: (place[r.table], _days(r)))
+    titles = dict.fromkeys(_named(r.hit.document) for r in listed)
+    count = f"{len(listed)} entry" if len(listed) == 1 else f"{len(listed)} entries"
+    lead = f"For {when} the tables of {'; '.join(titles)} have {count}:"
+    more = bool(more or _ASKS_OTHER.search(rest))
+    return Plan("days", [_fact(r, None) for r in listed], lead=lead, open=more)
+
+
+# --- one semester at a glance -------------------------------------------------------------------
+
+_OVERVIEW = re.compile(
+    r"\b(?:summar\w+|overview|timeline|(?:important|key|main|major|all(?: the)?)\s+dates)\b", re.I
+)
+_OVERVIEW_WORDS = words_of(
+    "summarise summarize summary overview timeline important key main major quick short brief whole"
+)
+
+
+def _by_overview(question: str, rows: Sequence[Row]) -> Plan | None:
+    """ "Summarise the even semester": the rows of the tables that carry the semester's name.
+    A small AI picks five of twenty-four rows and leaves out the exams."""
+    scopes = _named_scopes(question)
+    if not scopes or not _OVERVIEW.search(question) or _ASKS_OTHER.search(question):
+        return None
+    if words_of(question) - _OVERVIEW_WORDS:
+        return None
+    plan = Plan("overview")
+    for scope in scopes:
+        titled = [
+            r
+            for r in rows
+            if r.cells and _days(r) and r.semester == scope and scope in r.under.lower()
+            and not words_of(r.under)
+        ]  # fmt: skip
+        if not titled:
+            plan.missing.append(f"{scope} semester")
+        order = {r.table: i for i, r in reversed(list(enumerate(titled)))}
+        titled.sort(key=lambda r: (order[r.table], _days(r)))
+        plan.facts += [_fact(r, scope) for r in titled]
+    return plan if len(plan.facts) <= 2 * MAX_FACTS else None
 
 
 # --- totals of a table -------------------------------------------------------------------------
@@ -661,7 +806,16 @@ def _forms(word: str, printed: str) -> list[str]:
     return [w for w in _TOKEN.findall(printed.lower()) if word in words_of(w)] or [word]
 
 
-_READERS = (_by_check, _by_codes, _by_range, _by_series, _by_fields, _by_totals)
+_READERS = (
+    _by_check,
+    _by_overview,
+    _by_gap,
+    _by_codes,
+    _by_range,
+    _by_series,
+    _by_fields,
+    _by_totals,
+)
 
 
 _YEAR = re.compile(r"\b(20\d{2})(?:\s*[\-\u2010-\u2015/]\s*(?:20)?(\d{2})\b)?")
@@ -706,6 +860,11 @@ def make_plan(
     None: not a question of these kinds."""
     documents = [rows_of(hits) for hits in pieces.values() if hits]
     best: Plan | None = None
+    titles = " ".join(rows[0].hit.document.title or "" for rows in documents if rows)
+    everything = [r for rows in documents for r in rows]
+    by_days = _by_days(_without_title(question, titles), everything, months)
+    if by_days and by_days.complete:
+        return by_days
     for at, rows in enumerate(documents):
         if not rows:
             continue
@@ -721,7 +880,7 @@ def make_plan(
                 return plan
             if plan.facts and (best is None or len(plan.missing) < len(best.missing)):
                 best = plan
-    return best
+    return best or by_days
 
 
 def closest_facts(question: str, pieces: Mapping[object, Sequence], limit: int = 6) -> list[Row]:

@@ -53,7 +53,7 @@ from app.services.catalog import CATALOG_TITLE
 from app.services.citations import NotFoundGate, check_citations, new_valid_citations
 from app.services.clarify import clarify_message, closest_documents, is_vague
 from app.services.context import Context, Source, add_catalog, build_context
-from app.services.datecheck import date_warnings
+from app.services.datecheck import date_warnings, with_right_weekdays
 from app.services.durations import (
     asks_for_days,
     duration_notes,
@@ -1171,8 +1171,9 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     counts = question_counts(standalone)
     sums = asked_sums(standalone)  # D83: and the sums it asks for with its own numbers
     own_numbers = numbers_in(" ".join(sums).replace(",", ""))
+    contents = [x.content for x in sources.values()]
     grounded = ground_answer(
-        with_right_day_counts(check.text, [x.content for x in sources.values()]),
+        with_right_weekdays(with_right_day_counts(check.text, contents), contents),
         sources,
         trusted_numbers=numbers_in(resolved) | counts | own_numbers,
         trusted_dates=day_months(resolved),

@@ -621,7 +621,12 @@ class Evidence:
                 for f in self.plan.facts
                 if (n := number.get(f.rows[0].hit.chunk.id))
             ]
-            if facts:
+            if facts and self.plan.open:
+                notes.append(
+                    "these are all table rows for the days the question names; use the ones that "
+                    "fit it: " + "; ".join(facts)
+                )
+            elif facts:
                 notes.append("AskDesk looked up these facts in the tables: " + "; ".join(facts))
             if self.plan.missing:
                 notes.append(
@@ -780,10 +785,13 @@ def gather(
     if plan is not None and (plan.complete or plan.disputed or plan.kind == "check"):
         rows = None
     known = rows or (plan and plan.facts)
+    closest = [] if known else closest_facts(question, current)
+    if plan and plan.open and not rows and len(plan.facts) <= 6:
+        closest = plan.rows()  # if the AI finds no answer, what is printed for that day
     return Evidence(
         needs=needs_of(question),
         rows=rows,
         differences=differences(question, pieces, years),
         plan=plan,
-        closest=[] if known else closest_facts(question, current),
+        closest=closest,
     )

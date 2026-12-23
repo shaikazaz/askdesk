@@ -44,10 +44,12 @@
 If no unit is left, the caller turns the answer into "not found".
 """
 
+import datetime as dt
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
+from itertools import pairwise
 
 from app.services.calculations import (
     checked_sums,
@@ -473,6 +475,22 @@ def _date_supported(
     return False
 
 
+def _asked_days_inside(unit: str, question: str, cited: Iterable[Source]) -> list[dt.date]:
+    """D86: "6 October falls in the mid-term exams, 5 to 8 October": the day of the question is
+    not printed, but the sentence names a printed range around it, with both its ends."""
+    asked = {f.day for f in find_dates(question)}
+    said = day_months(_MARKER.sub("", unit))
+    if not asked:
+        return []
+    inside = set()
+    for line in (line for source in cited for line in source.content.splitlines()):
+        days = [f.day for f in find_dates(line)]
+        for first, last in pairwise(days):
+            if {(first.day, first.month), (last.day, last.month)} <= said:
+                inside |= {d for d in asked if first < d < last}
+    return sorted(inside)
+
+
 _DENIED = re.compile(
     r"\b(?:not|instead\s+of|rather\s+than)\s+(?:(?:on|from|between|until|by|the)\s+)*"
     rf"((?:\d{{1,4}}{_ORDINAL}(?!\w)|{_MONTH_WORD}(?![a-z])|to\b|and\b|[-\u2010-\u2015,./\s])+)",
@@ -580,6 +598,10 @@ def _missing_numbers(
         if worked_out is not None:
             worked_out |= fits - allowed
         allowed = allowed | fits
+    inside = _asked_days_inside(unit, question, chosen) if whole_dates else []
+    for day in inside:
+        allowed = allowed | {day.day, day.month, day.year}
+        trusted_dates = set(trusted_dates) | {(day.day, day.month)}
     missing = {n for n in _claimed_numbers(unit) if not _supported(n, allowed, short_years)}
     missing |= wrong
     if not whole_dates:

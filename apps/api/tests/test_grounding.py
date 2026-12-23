@@ -719,3 +719,28 @@ def test_missing_parts_are_named_with_the_words_before_them():
     own_words = "- Even semester arrears: not mentioned in any document [S6]."
     assert missing_parts(own_words) == ["Even semester arrears"]
     assert missing_parts("The exam is not in the documents list [S1].") == []
+
+
+EXAMS = src(1, "S. No.: 9., Details: Mid Exams, Date: 05.10.2026 08.10.2026, Day: Monday Thursday")
+
+
+@pytest.mark.parametrize(
+    ("text", "kept"),
+    [
+        ("On 6 October 2026 the mid exams take place (05.10.2026 to 08.10.2026) [S1].", 1),
+        ("6 October 2026 falls in the mid exams, 5 October to 8 October 2026 [S1].", 1),
+        ("Results come on 6 October 2026 [S1].", 0),  # the period is not named
+        ("On 7 October 2026 there is a feast (05.10.2026 to 08.10.2026) [S1].", 0),  # not asked
+    ],
+)
+def test_the_day_of_the_question_may_stand_inside_a_printed_period(text, kept):
+    """D86: "Is there a class on 6 October?" The day itself is printed nowhere; the right answer
+    was removed because of it."""
+    question = "Is there any class on 6 October 2026?"
+    assert ground_answer(text, {1: EXAMS}, question=question).kept == kept
+
+
+def test_a_day_outside_the_period_is_still_removed():
+    text = "On 9 October 2026 the mid exams take place (05.10.2026 to 08.10.2026) [S1]."
+    question = "Is there any class on 9 October 2026?"
+    assert ground_answer(text, {1: EXAMS}, question=question).kept == 0

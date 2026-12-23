@@ -196,6 +196,13 @@ BOARD = "\n".join([
         ("When is the 5th Safety Board meeting?", ["06.10.2031"], ["12.01.2032"]),
         ("How many working shifts are there in the odd semester?", ["70"], ["64"]),
         ("How many working shifts are there in March 2032?", ["Mar-32: 22"], ["70", "64"]),
+        ("When do the final inspections end in the odd semester?", ["08.12.2031 to 12.12.2031"],
+         ["2032"]),
+        ("How many days are there between the last day of training and the start of the final "
+         "inspections in the odd semester?", ["14 days from 24.11.2031"], ["2032"]),
+        ("How many days are there between the last day of training and the final inspections in "
+         "the odd semester?", ["14 days from 24.11.2031", "to 08.12.2031", "13 in between"],
+         ["2032"]),
     ],
 )  # fmt: skip
 def test_one_simple_fact(question, has, has_not):
@@ -205,6 +212,94 @@ def test_one_simple_fact(question, has, has_not):
     text = text_of(evidence.plan)
     assert all(h in text for h in has), text
     assert not any(h in text for h in has_not), text
+
+
+EVENTS = "\n".join([
+    "Name of the Event: Safety Fair, Office: Fire Office, From Date - To Date: 30.09.2031 "
+    "02.10.2031, Day: Tuesday Thursday",
+    "Name of the Event: Open Day, Office: Press Office, From Date - To Date: 20.10.2031, "
+    "Day: Monday",
+    "Name of the Event: Winter Fair, Office: Press Office, From Date - To Date: 01.11.2031, "
+    "Day: Saturday",
+])  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("question", "has", "has_not"),
+    [
+        ("What is happening on 1 October 2031?", ["Safety Fair"], ["Open Day", "Winter Fair"]),
+        ("What is on 20.10.2031?", ["Open Day", "AUD-2"], ["Safety Fair"]),
+        ("Which events are there in October 2031?", ["Safety Fair", "Open Day"], ["Winter Fair"]),
+        ("What happens in October and November 2031?", ["Open Day", "Winter Fair"], []),
+    ],
+)
+def test_everything_on_a_day_or_in_a_month(question, has, has_not):
+    evidence = gather(question, plant(*PLAN, EVENTS), years={2031}, also=[question])
+    assert evidence.direct and evidence.plan.kind == "days"
+    text = text_of(evidence.plan)
+    assert all(h in text for h in has), text
+    assert not any(h in text for h in has_not), text
+    # a table without a title does not stand under the heading of the one before
+    if "Semester" in text.split("entr")[1]:
+        assert text.index("Other tables") < text.index(" Fair" if "Fair" in text else "Open Day")
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "What is on 21.10.2031?",  # nothing
+        "What is on 20.10.2030?",
+        "What happens in the first week of October 2031?",
+        "Which music events are there in October 2031?",
+        "What happened before October 2031?",
+        "Which events are there from 1 to 10 October 2031?",
+        "What must I pay in October 2031?",
+        "Who runs the events in October 2031?",
+    ],
+)
+def test_a_question_about_days_with_another_limit_goes_to_the_ai(question):
+    evidence = gather(question, plant(*PLAN, EVENTS), years={2031}, also=[question])
+    assert not evidence.direct
+
+
+TERM = "Even Semester - AY 2031-32\n" + "\n".join([
+    task("Commencement of Registration", "05.01.2032"),
+    task("Final Inspection", "24.05.2032 29.05.2032"),
+    task("Commencement of Training", "02.02.2032"),
+])  # fmt: skip
+SHIFTS = "Working Shifts for the Even Semester\n" + task("Night Shift Audit", "09.03.2032")
+
+
+def test_a_semester_at_a_glance_is_its_whole_table_in_order_of_date():
+    question = "Summarise the even semester for me"
+    evidence = gather(question, plant(TERM, SHIFTS, EVENTS), years={2031}, also=[question])
+    assert evidence.direct and evidence.plan.kind == "overview"
+    text = text_of(evidence.plan)
+    assert text.index("05.01.2032") < text.index("02.02.2032") < text.index("24.05.2032")
+    assert "Night Shift" not in text and "Open Day" not in text
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Summarise the calendar",
+        "Summarise the inspection rules of the even semester",
+        "Give me an overview of the odd semester",  # no such table
+        "Why are the important dates of the even semester late?",
+    ],
+)
+def test_other_summaries_go_to_the_ai(question):
+    evidence = gather(question, plant(TERM, EVENTS), years={2031}, also=[question])
+    assert not evidence.direct
+
+
+def test_the_ai_gets_the_rows_of_the_day_when_the_question_asks_more():
+    question = "Is there any training on 20 October 2031?"
+    evidence = gather(question, plant(*PLAN, EVENTS), years={2031}, also=[question])
+    assert not evidence.direct and evidence.plan.open
+    pieces = " ".join(h.chunk.content for h in evidence.hits())
+    assert "Open Day" in pieces and "AUD-2" in pieces and "Winter Fair" not in pieces
+    assert {r.name for r in evidence.closest} >= {"Open Day"}
 
 
 @pytest.mark.parametrize(
@@ -246,6 +341,9 @@ def test_the_start_of_a_semester_is_the_start_of_classes():
         "When is the inspection registration?",
         "When does the odd semester end?",  # training ends, but inspections follow
         "When is the board meeting?",  # two kinds of board
+        "How many days are there between the strike and the final inspections?",
+        "How many working days are there from the start to the end of training?",
+        "How many days between the last day of training and the final inspections are rainy?",
         "How many working shifts are there in July 2032?",
     ],
 )

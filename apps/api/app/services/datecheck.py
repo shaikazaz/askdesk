@@ -18,6 +18,7 @@ How it works (no LLM, no guessing):
 - `date_warnings(answer, sources)` returns one note per date in the answer that a cited
   source prints with the wrong weekday. Dates without a year, misread OCR text
   ("29-O9-2027", "FRlDAY") and correct pairs give nothing.
+- `with_right_weekdays(answer, sources)` corrects a weekday the AI made up (D86).
 """
 
 import datetime as dt
@@ -171,3 +172,36 @@ def date_warnings(answer: str, sources: list[str]) -> list[str]:
                 f"{real}. Please confirm with the office."
             )
     return notes
+
+
+def _weekdays_by_place(text: str) -> set[tuple[dt.date, int]]:
+    """Also from "Date: 21.04.2027 30.04.2027, Day: Wednesday Friday": first to first."""
+    pairs = set(printed_weekdays(text))
+    for line in text.splitlines():
+        days = [f.day for f in find_dates(line)]
+        names = [_WEEKDAY_NAMES[m[1].lower()] for m in _WEEKDAY.finditer(line)]
+        if len(days) == len(names):
+            pairs |= set(zip(days, names, strict=True))
+    return pairs
+
+
+def with_right_weekdays(answer: str, sources: list[str]) -> str:
+    """D86: "21 April 2027 (Friday)" where no source says so: the AI wrote a wrong weekday, and
+    the calendar knows the right one. A wrong weekday that a source prints stays as printed;
+    date_warnings tells the reader about it."""
+    printed = {pair for text in sources for pair in _weekdays_by_place(text)}
+    lines = answer.split("\n")
+    for i, line in enumerate(lines):
+        dates, names = find_dates(line), list(_WEEKDAY.finditer(line))
+        for name in reversed(names):
+            near = [d for d in dates if _touch(line, name.start(), name.end(), d.start, d.end)]
+            if len(near) != 1:
+                continue
+            day, said = near[0].day, _WEEKDAY_NAMES[name[1].lower()]
+            if said != day.weekday() and (day, said) not in printed:
+                lines[i] = (
+                    lines[i][: name.start()]
+                    + WEEKDAY_FULL[day.weekday()]
+                    + (lines[i][name.end() :])
+                )
+    return "\n".join(lines)
