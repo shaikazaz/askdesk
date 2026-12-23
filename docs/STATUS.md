@@ -6,6 +6,18 @@ Only deploy (Prompt 10), reliability (Prompt 11), fixes and docs from here.
 ## Current
 Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fixed or decided (DECISIONS D63-D74, pending the owner), and the Groq checks from 8B are run. The building work is finished. Then the Principal Engineering Review Panel (2026-12-22): docs/review/PANEL-REVIEW.md, 9 small fixes, D75-D78. Next: the owner's hand check (docs/HUMAN-CHECKS.md), the decisions table, then hosting and the deploy (Prompt 10).
 
+## Any PDF (2026-12-23, owner's request "like ChatGPT or Claude", D81)
+- [x] Reads columns, tables without lines, boxes, charts with numbers, scans and unreadable fonts in the right order; limits against hostile pages
+- [x] The AI reads whole documents when they fit, reads on before "not found", and looks again for a part that is missing; sums are checked by code; answer-v8
+- [x] Cut answers: shorter thinking by default, one more try, never half a sentence
+- [x] Random PDFs (9 kinds, new facts and layouts per seed; `evals/README.md`): facts in the AI's sources 0.91-0.94 before, 0.974 now on tuned seeds 11-13 and on unseen seeds 21-22 (184 questions); the rest are sums, whose result is not printed in a document
+- [x] Real AI answers on random PDFs: tuned seeds 38 of 38 (old code: 15 of 19 on seed 11); unseen seeds 23 of 24. The one miss (a lone digit in a chart) was then fixed and is right on a second run
+- [x] Real college questions (deep set, 16 of 38 asked with gpt-oss-120b before Groq's daily limit): 14 right. Search on all older sets: no fact lost
+- [x] Tests (2026-12-23): API 2677 passed, 39 skipped (repo-file tests run on the host: 39 passed); after one last fix the 590 tests it touches were run again; web 229 passed, 2 skipped; Playwright quality + csp: 28 passed, 4 failed on a loose text match in "check an answer" (17 sources now), test fixed, the 4 pass (the full matrix was not run)
+- [ ] Not verified: deep-03 (compare both semesters) with the final settings. Its missing date now reaches the AI, but all three Groq daily limits were used up. deep-07 stays wrong (a second date in another document)
+- [ ] Answers with the final settings (short thinking, bigger source space) were checked on 6 random-PDF questions only: repeat the answer runs when the limit is back
+- [ ] Owner: approve D81; add GROQ_MODELS to `.env`; Reprocess the published documents to give them the new reading; push
+
 ## RAG repair (2026-12-22, owner's failed questions, D80)
 - [x] Root causes found by tracing real questions: our own check deleted right answers; table rows did not know their semester; other years' calendars crowded the sources
 - [x] Fixed: day counts, lists line by line, table titles, named documents first, question parts, answer-v7, honest "not found" reasons
