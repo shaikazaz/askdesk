@@ -41,6 +41,9 @@
 11. Sums (D81): a calculation with commas, decimals or currency is checked by code
    (services/calculations.py); "3 years" is grounded by "three years" and "4.2 million" by
    "4,200,000"; a decimal ("9.1") must be a number of the source, not two of its digits.
+12. What a date stands for (D89, services/claims.py): the row or line that prints it must be
+   about what the sentence says. "12" in the November column of a working-day table is no
+   exam date.
 If no unit is left, the caller turns the answer into "not found".
 """
 
@@ -58,9 +61,12 @@ from app.services.calculations import (
     unknown_decimals,
     values_in,
 )
+from app.services.claims import records_of, unproved_dates
 from app.services.context import Source
 from app.services.datecheck import find_dates
 from app.services.durations import checked_day_counts, wrong_day_counts
+from app.services.record_check import record_problems
+from app.services.rows import semester_of
 
 _MARKER = re.compile(r"\[S(\d+)\]")
 _MARKERS_AFTER_STOP = re.compile(r"([.!?])((?:\s*\[S\d+\])+)")
@@ -98,7 +104,6 @@ _MONTH_DAY = re.compile(
     r"(?![\d])",
     re.I,
 )
-_MONTH_NAME = re.compile(rf"(?<![a-z]){_MONTH_WORD}(?![a-z])", re.I)
 # "dated 18 Nov 2026", or (D80) a document's name with its date: "Circular 15 (11 Dec 2026)"
 _DATED = re.compile(
     r"\b(?:dated|issued|dt\.)"
@@ -458,10 +463,6 @@ def day_months(text: str) -> set[tuple[int, int]]:
     return found
 
 
-def _months_named(text: str) -> set[int]:
-    return {_MONTH_NUMBER[m.group(1)[:3].lower()] for m in _MONTH_NAME.finditer(text)}
-
-
 def _source_numbers(source: Source, unit: str) -> set[int]:
     """Numbers a citation of this source may state (rule 7: the document date only in a
     sentence that says "dated"/"issued")."""
@@ -480,15 +481,15 @@ def _date_supported(
 ) -> bool:
     if day_month in trusted:
         return True
-    day, month = day_month
     for source in cited:
         text = source.content
         if source.kind == "catalog" or (source.doc_date and _DATED.search(unit)):
             text = f"{text}\n{source.label}"
         if day_month in day_months(text):
             return True
-        # a calendar row that prints the month and the day apart
-        if month in _months_named(text) and day in numbers_in(text) and not day_months(text):
+        # a calendar row that prints the month and the day apart, the day beside its month
+        # (D89: "12" anywhere and "November" anywhere proved every date of a whole grid)
+        if records_of(source, day_month):
             return True
     return False
 
@@ -567,11 +568,16 @@ def _missing_numbers(
     counts: set[int] = frozenset(),
     question: str = "",
     stated: str = "",
+    grids_only: bool = False,
+    above: str = "",
+    verdicts: bool = False,
 ) -> list[int]:
     """worked_out (9G): filled with the results this unit's checked arithmetic produced.
     counts (9G): the student's own counts, for the attendance numbers (implied_attendance).
     question (D80): for the student's numbers that the answer denies.
-    stated (D81): the sentences kept so far; a sum may use their numbers."""
+    stated (D81): the sentences kept so far; a sum may use their numbers.
+    above (D91): the heading the unit stands under. verdicts (D91): refuse a sentence about a
+    table that gives no value of it; reported as the number 0."""
     unit = _without_denied(unit, question)
     allowed: set[int] = set(trusted)
     for n in cited:
@@ -627,6 +633,13 @@ def _missing_numbers(
     for day_month in day_months(_MARKER.sub("", unit)):
         if not _date_supported(day_month, chosen, unit, trusted_dates):
             missing.add(day_month[0])
+    # D89: a date that stands in the source for something else proves nothing
+    said = day_months(_MARKER.sub("", unit)) - trusted_dates
+    missing |= {d for d, _ in unproved_dates(unit, chosen, said, question, stated, grids_only)}
+    if not missing:  # D91: the value is there, but does it stand for this?
+        missing |= record_problems(
+            unit, chosen, above, verdicts=verdicts and not grids_only, meaning=not grids_only
+        )
     return sorted(missing)
 
 
@@ -678,6 +691,34 @@ def repoint(unit: str, sources: Mapping[int, Source]) -> tuple[str, bool]:
     return unit.replace(f"[S{n}]", f"[S{better}]"), True
 
 
+_MARKERS = re.compile(r"(?:\[S\d+\]\s*)+")
+
+
+def cite_right(unit: str, sources: Mapping[int, Source], is_right) -> tuple[str, bool]:
+    """D91: "CLA-2 marks: 29 April 2027 [S8]" is true, but it stands in [S5], the piece beside
+    it. A line with a date that its own source does not prove gets the one source that proves
+    all of it. is_right(line, [n]) is the full check, so nothing weaker passes."""
+    out, changed = [], False
+    for line in unit.splitlines():
+        cited, days = _cited(line, sources), {f.day for f in find_dates(line)}
+        if cited and days and not is_right(line, cited):
+            # it must print these very dates, the year too: a grid of day numbers is no proof
+            printing = [
+                n
+                for n, s in sources.items()
+                if n not in cited and days <= {f.day for f in find_dates(s.content)}
+            ]
+            right = [n for n in printing if is_right(line, [n])]
+            if right:
+                marks = iter([f"[S{right[0]}]"])
+                line = _MARKERS.sub(
+                    lambda m, marks=marks: next(marks, "") + (" " if m[0][-1:] == " " else ""), line
+                )
+                changed = True
+        out.append(line)
+    return "\n".join(out), changed
+
+
 def _list_groups(unit: str) -> tuple[list[str], list[list[str]]]:
     """(the lines before the first item, each item with its deeper lines)."""
     intro: list[str] = []
@@ -720,11 +761,19 @@ def ground_answer(
     whole_dates: bool = True,
     counts: set[int] = frozenset(),
     question: str = "",
+    grids_only: bool = False,
 ) -> Grounded:
     """trusted_numbers / trusted_dates: numbers and (day, month) dates AskDesk itself gave the
     model (the dates it resolved from "tomorrow" or "next week", SPEC D10). They need no
-    source. counts: the question's own counts (9G, the attendance numbers)."""
+    source. counts: the question's own counts (9G, the attendance numbers). grids_only (D90):
+    an AI has judged what each date stands for, so words are compared only for number grids."""
     text = move_markers_before_stop(tables_to_lists(text))
+
+    def is_right(line: str, cited: list[int]) -> bool:
+        return not _missing_numbers(
+            line, cited, sources, trusted_numbers, trusted_dates, counts=counts, question=question
+        )
+
     kept_paragraphs: list[tuple[str, list[str], int]] = []
     kept = uncited = ungrounded = moved = 0
     said_missing = False
@@ -733,6 +782,12 @@ def ground_answer(
     lines = []
     for kind, units, paragraph in _paragraphs(text):
         repointed = [repoint(unit, sources) for unit in units]
+        if whole_dates and question and not grids_only:
+            repointed = [
+                (fixed, moved_before or again)
+                for unit, moved_before in repointed
+                for fixed, again in [cite_right(unit, sources, is_right)]
+            ]
         moved += sum(1 for _, changed in repointed if changed)
         lines.append((kind, [unit for unit, _ in repointed], paragraph))
     # each paragraph's closing citation, if its last sentence survives the check
@@ -748,7 +803,9 @@ def ground_answer(
             whole_dates,
             counts=counts,
             question=question,
+            grids_only=grids_only,
             stated="\n".join(units[:-1]),
+            verdicts=True,
         )
         covers[paragraph] = [] if missing_last else cover
     carried: set[int] = set()  # results of checked arithmetic in kept sentences (9G)
@@ -795,9 +852,12 @@ def ground_answer(
                 worked_out=new_results,
                 counts=counts,
                 question=question,
+                grids_only=grids_only,
                 stated="\n".join(u for _, us, _ in kept_paragraphs for u in us)
                 + "\n"
                 + "\n".join(kept_units),
+                above=heading[0] if heading else "",
+                verdicts=bool(_cited(unit, sources)),  # else its last sentence was checked
             )
             if missing:
                 ungrounded += 1
@@ -815,8 +875,13 @@ def ground_answer(
                             trusted_dates,
                             counts=counts,
                             question=question,
+                            grids_only=grids_only,
+                            above=title,  # noqa: B023
                         )
 
+                    first_line = unit.splitlines()[0]
+                    title = first_line if semester_of(first_line) else ""
+                    title = title or (heading[0] if heading else "")
                     rest = good_items(unit, cited, is_good, sources)
                 if rest is None:
                     continue
@@ -837,6 +902,7 @@ def ground_answer(
                 whole_dates,
                 counts=counts,
                 question=question,
+                grids_only=grids_only,
             )
             if not wrong:
                 kept_paragraphs.append(("text", [heading[0]], heading[1]))

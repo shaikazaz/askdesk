@@ -51,6 +51,7 @@ from app.evals.grading import (
     RetrievalRecord,
     as_dicts,
     completeness,
+    facts_in,
     grade_answer,
     is_unsafe,
     markdown_table,
@@ -522,11 +523,12 @@ async def _answer_one(
         today=row_today(row, ws, settings),
         search_rewriter=rewriter,
         profile=profiles.profile_of(row.profile),  # 9E E1
+        trace={},
     )
     final: dict = {}
     async for event in answer_events(ctx):
         if event.name in ("done", "error"):
-            final = event.data
+            final = event.data | {"trace": ctx.trace or {}}
     message = await session.get(Message, final["message_id"]) if final.get("message_id") else None
     return final, message
 
@@ -548,6 +550,7 @@ class WatchedChain:
         self.last_error = ""
         self.raw = ""
         self.from_cache = False
+        self.calls = 0
 
     def _key(self, messages) -> str:
         text = json.dumps([self._models, messages], ensure_ascii=False)
@@ -556,7 +559,17 @@ class WatchedChain:
     def __getattr__(self, name):
         return getattr(self._chain, name)
 
+    async def complete(self, messages, **kwargs):
+        """The JSON steps of the AI engine (D90); not cached: a schema belongs to them."""
+        self.calls += 1
+        try:
+            return await self._chain.complete(messages, **kwargs)
+        except AllProvidersFailed as exc:
+            self.last_error = str(exc)
+            raise
+
     async def stream(self, messages, *, on_usage=None, **kwargs):
+        self.calls += 1
         key = self._key(messages)
         saved = self._saved.get(key)
         self.raw, self.from_cache = "", saved is not None
@@ -649,7 +662,7 @@ async def run_answers(
     for row in rows:
         for _attempt in range(4):
             chain.last_error = chain.raw = ""
-            chain.from_cache = False
+            chain.from_cache, chain.calls = False, 0
             final, message = await _answer_one(
                 session, row, cfg, settings, ws, user, chain, rewriter
             )
@@ -696,6 +709,12 @@ async def run_answers(
                 raw=chain.raw or None,
                 false_not_found=row.answerable and answer_type == "not_found",
                 unsafe=is_unsafe(row, answer_type, content),
+                llm_calls=chain.calls,
+                prompt_tokens=(message.prompt_tokens or 0) if message else 0,
+                completion_tokens=(message.completion_tokens or 0) if message else 0,
+                coverage=facts_in(row, final.get("trace", {}).get("context") or ""),
+                route=final.get("trace", {}).get("final_route"),
+                steps=final.get("trace", {}).get("ai"),
             )
         )
         print(

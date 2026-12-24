@@ -412,6 +412,65 @@ describe('personal information warning (SPEC I4)', () => {
 
 
 describe('the chat survives a reload (9C2 ST5)', () => {
+  it('every answer stays under its own question, and a second one waits its turn (D91)', async () => {
+    const first = liveStream()
+    const second = liveStream()
+    const asked: string[] = []
+    mockApi({
+      'GET /me': json(makeMe()),
+      'POST /ask': async (req) => {
+        asked.push((await req.json()).question)
+        return asked.length === 1 ? first.response() : second.response()
+      },
+    })
+    renderAt('/chat')
+    const user = await typeAndAsk('Which events are planned?')
+    first.send('meta', META)
+    first.send('token', { text: 'Founders Fair [S1].' })
+    expect(await screen.findByText(/Founders Fair/)).toBeInTheDocument()
+
+    // the next question is typed while the first answer still comes in
+    await user.type(screen.getByLabelText('Your question'), 'Which weekday is wrong?{Enter}')
+    expect(asked).toEqual(['Which events are planned?'])
+
+    first.send('done', done('Founders Fair [S1].'))
+    first.close()
+    await user.click(await screen.findByRole('button', { name: 'Ask' }))
+    await waitFor(() => expect(asked).toHaveLength(2))
+    second.send('meta', { ...META, user_message_id: 'u2' })
+    second.send('done', done('The Rowing Regatta [S1].', { message_id: 'm2' }))
+    second.close()
+
+    await waitFor(() => expect(screen.getAllByRole('article', { name: 'Answer' })).toHaveLength(2))
+    const [one, two] = screen.getAllByRole('article', { name: 'Answer' })
+    await within(two).findByText(/Rowing Regatta/)
+    expect(within(one).getByText(/Founders Fair/)).toBeInTheDocument()
+    expect(within(two).queryByText(/Founders Fair/)).toBeNull()
+    const order = (a: Element, b: Element) => a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING
+    expect(order(one, screen.getByText('Which weekday is wrong?'))).toBeTruthy()
+    expect(order(screen.getByText('Which weekday is wrong?'), two)).toBeTruthy()
+  }, 20_000)
+
+  it('an answer that arrives after the page was left is not shown in the next chat (D91)', async () => {
+    const live = liveStream()
+    mockApi({ 'GET /me': json(makeMe()), 'POST /ask': () => live.response() })
+    const page = renderAt('/chat')
+    await typeAndAsk('Which events are planned?')
+    live.send('meta', META)
+    page.unmount()
+    sessionStorage.clear()
+    renderAt('/chat')
+    await screen.findByLabelText('Your question')
+    try {
+      live.send('done', done('Founders Fair [S1].'))
+      live.close()
+    } catch {
+      // the page cancelled the stream when it was left
+    }
+    await new Promise((r) => setTimeout(r, 50))
+    expect(screen.queryByText(/Founders Fair/)).toBeNull()
+  })
+
   it('restores the messages in the same tab, and logout forgets them', async () => {
     mockApi({
       'GET /me': json(makeMe()),

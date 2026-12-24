@@ -48,12 +48,14 @@ from app.providers.chain import (
 )
 from app.providers.openai_compat import estimate_tokens
 from app.services import profiles
+from app.services.ai_rag import pipeline as ai_rag
+from app.services.ai_rag.calls import AIFailed
 from app.services.calculations import asked_sums, unsaid_sums
 from app.services.catalog import CATALOG_TITLE
 from app.services.citations import NotFoundGate, check_citations, new_valid_citations
 from app.services.clarify import clarify_message, closest_documents, is_vague
 from app.services.context import Context, Source, add_catalog, build_context
-from app.services.datecheck import date_warnings, with_right_weekdays
+from app.services.datecheck import date_warnings, find_dates, with_right_weekdays
 from app.services.durations import (
     asks_for_days,
     duration_notes,
@@ -64,8 +66,10 @@ from app.services.evidence import (
     Evidence,
     completed,
     exam_kind_note,
+    left_open,
     unmet,
     without_midterm_dates,
+    without_mixed_rows,
 )
 from app.services.freshness import annotate_citations
 from app.services.grounding import (
@@ -79,17 +83,24 @@ from app.services.grounding import (
     without_placeholder,
 )
 from app.services.language import language_note
+from app.services.meaning import Asked, missing_names, outside_period, understand
 from app.services.permissions import Viewer, document_filter
 from app.services.personal_records import classify as classify_personal
 from app.services.personal_records import close_call as personal_close_call
 from app.services.personal_records import reply_for as personal_reply
+from app.services.plan import closest_facts, proved
 from app.services.prompts import answer_messages, format_today, today_in_kolkata
 from app.services.query_rewrite import rewrite_for_search
-from app.services.reading import read_documents, read_evidence, read_further
+from app.services.reading import (
+    read_by_meaning,
+    read_documents,
+    read_evidence,
+    read_further,
+)
 from app.services.retrieve import Retrieval, embed_many, retrieve
 from app.services.rewrite import Turn, rewrite_question
-from app.services.rows import Row
-from app.services.search import SearchHit
+from app.services.rows import Row, rows_of
+from app.services.search import SearchHit, SearchResult
 from app.services.verified import find_verified_answer
 
 log = get_logger("app.services.answer")
@@ -109,6 +120,7 @@ CHECK_REMOVED_MESSAGE = (
 )
 LLM_DOWN_MESSAGE = "The AI helper is not available right now. Please try again in a few minutes."
 STREAM_BROKEN_MESSAGE = "The answer stopped halfway. Please ask again."
+LEFT_OUT_MESSAGE = "A part of the answer did not pass the check against its sources: I left it out."
 CUT_MESSAGE = "This answer was cut short. Ask about one part at a time to see the rest."
 INTERNAL_MESSAGE = "Something went wrong while answering. Please try again."
 DAILY_CAP_MESSAGE = (
@@ -366,6 +378,7 @@ async def _nothing_found(
     *,
     reason: str,
     closest: Sequence[Row] = (),
+    may_clarify: bool = True,
     **kw,
 ) -> Outcome:
     """SPEC D12: not a dead end. A too-vague question gets a clarifying question listing the
@@ -374,13 +387,15 @@ async def _nothing_found(
 
     reason (D80, saved in checks): weak_search (nothing close enough, no LLM call),
     model_not_found (the LLM read the sources and found no answer), no_citation and
-    check_removed (there was an answer; the source check took it away)."""
+    check_removed (there was an answer; the source check took it away).
+    may_clarify: False after the AI engine, whose planner decides that itself (D90)."""
     kw["checks"] = (kw.get("checks") or {}) | {"reason": reason}
+    _route(ctx, reason)
     log.info("nothing_found", reason=reason)
     suggestions = closest_documents(
         found.result.candidates, min_similarity=ctx.settings.SUGGEST_MIN_SIMILARITY
     )
-    if suggestions and is_vague(question):
+    if may_clarify and suggestions and is_vague(question):
         return Outcome("clarify", clarify_message(suggestions), suggestions=suggestions, **kw)
     if reason in ("check_removed", "no_citation"):
         message = CHECK_REMOVED_MESSAGE
@@ -660,6 +675,10 @@ def _meta_event(ctx: AskContext, standalone: str) -> Event:
 NOTHING_ABOUT = "I found nothing I could check about: {}."
 
 
+def _nothing_about(gaps: Sequence[str]) -> str:
+    return NOTHING_ABOUT.format("; ".join(g.strip(" .?") for g in gaps))
+
+
 def _gaps(text: str, sources: dict[int, Source], evidence: Evidence) -> list[str]:
     """D83: the parts of the question the answer has nothing about: what it says itself, or
     what the question's own list of parts shows."""
@@ -706,20 +725,108 @@ def _finished_part(text: str) -> str:
 BY_CODE = ("askdesk", "table-rows")  # the "provider" and "model" of an answer without AI
 
 
+def _with_needed(
+    sources: dict[int, Source], first: dict[int, Source], evidence: Evidence
+) -> dict[int, Source]:
+    """D87: a second reading has other sources. The pieces of the looked-up facts come back,
+    numbered after them, so code can still cite them."""
+    have = {s.chunk_id for s in sources.values()}
+    needed = {h.chunk.id for h in evidence.hits()} - have
+    n, out = max(sources, default=0), dict(sources)
+    for src in first.values():
+        if src.chunk_id in needed:
+            n += 1
+            label = src.label.replace(f"[S{src.n}]", f"[S{n}]", 1)
+            out[n] = replace(src, n=n, label=label)
+    return out
+
+
+def _add_attempt(ctx: AskContext, **what) -> None:
+    """D87: every reply of an AI and what it had read; the last one used to hide the others."""
+    if ctx.trace is not None:
+        ctx.trace.setdefault("attempts", []).append(what)
+
+
+def _route(ctx: AskContext, name: str) -> None:
+    """D88: who gave the final answer, for the staff view and the log (no text, no names)."""
+    if ctx.trace is not None:
+        ctx.trace["final_route"] = name
+    log.info("answer_route", route=name)
+
+
+def _has_name(text: str, names: Sequence[str]) -> bool:
+    return not missing_names(names, text)
+
+
+async def _by_meaning(
+    ctx: AskContext,
+    scope: DataScope,
+    question: str,
+    found: Retrieval,
+    evidence: Evidence,
+    today: dt.date,
+) -> tuple[Asked | None, Evidence, list[str]]:
+    """D91: the rules found no complete plan, so an AI says what the question means and the
+    rows are looked up by meaning. (what was understood, the evidence, names no document has)"""
+    if not any(r.cells for hits in evidence.pieces.values() for r in rows_of(hits)):
+        return None, evidence, []  # text without tables: nothing to look up
+    asked = await understand(question, chain=ctx.chain, scope=scope, allow=lambda: _use_llm(ctx))
+    if asked is None:
+        return None, evidence, []
+    meaning = await read_by_meaning(
+        ctx.session,
+        ctx.viewer,
+        question,
+        asked,
+        found,
+        evidence,
+        ctx.embedder,
+        preview_drafts=ctx.preview_drafts,
+        today=today,
+    )
+    if ctx.trace is not None:
+        ctx.trace["meaning"] = meaning.trace()
+    new, old = meaning.plan, evidence.plan
+    log.info(
+        "question_understood",
+        kind=asked.kind,
+        things=len(asked.things),
+        facts=len(new.facts) if new else 0,
+        missing=len(new.missing) if new else 0,
+        complete=bool(new and new.complete),
+    )
+    if new is None:
+        return asked, evidence, meaning.absent
+    better = old is None or not old.facts or len(new.missing) < len(old.missing)
+    if new.complete or new.disputed:
+        evidence = replace(evidence, plan=new, rows=None, closest=[], differences=[])
+    elif better and new.facts:
+        evidence = replace(evidence, plan=new)
+    return asked, evidence, []
+
+
 async def _from_rows(ctx: AskContext, evidence: Evidence, asker) -> Event | None:
     """D86: an answer written by code from the table rows, with a source on every line."""
     hits = evidence.hits()
-    sources = build_context(hits, budget=10**6).by_number()
+    sources = build_context(hits, budget=10**6, keep_all=True).by_number()
     if {h.chunk.id for h in hits} - {src.chunk_id for src in sources.values()}:
         return None  # a piece is missing: the usual way
     text, added = completed("", evidence, sources)
     check = check_citations(text, set(sources))
     if not added or not check.valid:
         return None
+    contents = {x.chunk_id: x.content for x in sources.values()}
+    if evidence.plan and not evidence.rows and not proved(evidence.plan, contents):
+        log.warning("code_answer_not_proved", kind=evidence.plan.kind)  # D88: its own check
+        return None
     shown = shown_numbers(check.text, check.valid)
     citations = [sources[n].citation() | {"shown": shown[n]} for n in check.valid]
     if ctx.settings.DATE_CHECK and not (evidence.plan and evidence.plan.kind == "check"):
         warnings = date_warnings(check.text, [sources[n].content for n in check.valid])
+        if evidence.plan:  # not twice: it may stand beside its record already
+            beside = " ".join(f.warning for f in evidence.plan.facts)
+            told = {d.day for d in find_dates(beside)}
+            warnings = [w for w in warnings if not {d.day for d in find_dates(w)} <= told]
     else:
         warnings = []
     notes = audience_notes([sources[n] for n in check.valid], asker, shown)
@@ -727,6 +834,7 @@ async def _from_rows(ctx: AskContext, evidence: Evidence, asker) -> Event | None
         ctx.session, ctx.viewer, check.text, citations, preview=ctx.preview_drafts
     )
     log.info("answered_by_code", facts=added)
+    _route(ctx, "code")
     provider, model = BY_CODE
     return await _finish(
         ctx,
@@ -738,6 +846,96 @@ async def _from_rows(ctx: AskContext, evidence: Evidence, asker) -> Event | None
             provider=provider,
             model=model,
             conflict=bool(evidence.differences or (evidence.plan and evidence.plan.conflicts)),
+        ),
+    )
+
+
+async def _from_ai_engine(
+    ctx: AskContext, scope: DataScope, question: str, asker: profiles.Profile, today: dt.date
+) -> Event | None:
+    """D90: the AI engine (services/ai_rag). None: it could not do every step, checks
+    included, and the classic way answers."""
+    s = ctx.settings
+    asking = ai_rag.Asking(
+        session=ctx.session,
+        viewer=ctx.viewer,
+        settings=s,
+        chain=ctx.chain,
+        scope=scope,
+        embedder=ctx.embedder,
+        today=today,
+        allow=lambda: _use_llm(ctx),
+        preview=ctx.preview_drafts,
+        notes=[n for n in [profiles.profile_note(asker)] if n],
+    )
+    try:
+        done = await ai_rag.answer(asking, question)
+    except AIFailed as exc:
+        log.warning("ai_engine_gave_up", reason=exc.reason, calls=asking.budget.calls)
+        if ctx.trace is not None:
+            ctx.trace["ai"] = {"gave_up": exc.reason, "calls": asking.budget.log}
+        return None
+    if ctx.trace is not None:
+        ctx.trace |= {"ai": done.trace, "question_used": question, "attempts": []}
+        ctx.trace["context"] = "\n\n".join(f"{x.label}\n{x.content}" for x in done.sources.values())
+    ctx.sources_tried = tried_sources(done.hits[: s.SEARCH_TOP_N])
+    last = asking.budget.last
+    common = {
+        "provider": last.provider if last else None,
+        "model": last.model if last else None,
+        "prompt_version": ai_rag.PROMPT_VERSION,
+        "prompt_tokens": asking.budget.prompt_tokens,
+        "completion_tokens": asking.budget.completion_tokens,
+    }
+    if done.clarify:
+        _route(ctx, "ai_engine")
+        return await _finish(ctx, Outcome("clarify", done.clarify, checks=done.checks, **common))
+    if not done.text:
+        result = SearchResult(done.hits, len(done.hits), 0, None, done.hits)
+        found = Retrieval(result=result, weak=False)
+        return await _finish(
+            ctx,
+            await _nothing_found(
+                ctx,
+                question,
+                found,
+                reason=done.reason,
+                may_clarify=False,
+                checks=done.checks,
+                **common,
+            ),
+        )
+    _route(ctx, "ai_engine")
+    check = check_citations(done.text, set(done.sources))
+    shown = shown_numbers(check.text, check.valid)
+    cited = [done.sources[n] for n in check.valid]
+    text = check.text
+    if s.DATE_CHECK:  # DECISIONS D14: a printed weekday that the calendar does not have
+        text = "\n\n".join([text, *date_warnings(text, [x.content for x in cited])])
+    if done.missing:
+        text += "\n\n" + _nothing_about(done.missing)
+    if done.left_out:
+        text += "\n\n" + LEFT_OUT_MESSAGE
+    if for_whom := audience_notes(cited, asker, shown):
+        text += "\n\n" + "\n".join(for_whom)
+    citations = await annotate_citations(
+        ctx.session,
+        ctx.viewer,
+        text,
+        [x.citation() | {"shown": shown[x.n]} for x in cited],
+        preview=ctx.preview_drafts,
+    )
+    return await _finish(
+        ctx,
+        Outcome(
+            "answer",
+            text,
+            citations=citations,
+            checks=done.checks,
+            partial=bool(done.missing or done.left_out),
+            offer_coordinator=bool(done.missing or done.left_out),
+            conflict=done.conflict,
+            **common,
         ),
     )
 
@@ -800,17 +998,23 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             if ctx.skip_verified or not ctx.verified_matching  # 9C2 TR2: the flag rules all
             else await _verified(ctx, standalone, vector, reason="daily_cap")
         )
-        if events is None:
-            outcome = Outcome("error", cap_message(ctx), error_code="daily_cap")
-            events = [await _finish(ctx, outcome)]
-        for event in events:
+        for event in events or ():
             yield event
-        return
+        if events is not None:
+            return
+        # D88: table facts need no AI, so the search goes on; the AI is not called below
 
-    # D2, D5-D13: retrieval through the one permission filter
     today = ctx.today or (
         s.DEMO_TODAY if ctx.workspace.is_demo and s.DEMO_TODAY else today_in_kolkata()
     )
+    if s.ANSWER_ENGINE == "ai" and not ctx.verified_only:  # D90
+        options = profiles.options_of(ctx.workspace.settings)
+        asker = profiles.with_question(ctx.profile, standalone, options)
+        if event := await _from_ai_engine(ctx, scope, standalone, asker, today):
+            yield event
+            return
+
+    # D2, D5-D13: retrieval through the one permission filter
     found = await retrieve(
         ctx.session,
         ctx.viewer,
@@ -820,7 +1024,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         vector=vector,
         today=today,
         preview_drafts=ctx.preview_drafts,
-        rewriter=_rewriter(ctx, scope),
+        rewriter=None if ctx.verified_only else _rewriter(ctx, scope),
     )
     result = found.result
     # 9E E1 + 9G G-E1: never hide a document because of the branch: the asker's branch and
@@ -843,6 +1047,26 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         settings=s,
         preview_drafts=ctx.preview_drafts,
     )
+    understood = None
+    if s.UNDERSTAND_BY_AI and not (
+        evidence.direct or found.weak or found.catalog_text or ctx.verified_only
+    ):
+        understood, evidence, absent = await _by_meaning(
+            ctx, scope, standalone, found, evidence, today
+        )
+        if absent and not any(_has_name(h.chunk.content, absent) for h in ranked):
+            ctx.sources_tried = tried_sources(result.hits[:TRIED_WHEN_WEAK])
+            yield await _finish(
+                ctx,
+                await _nothing_found(
+                    ctx,
+                    standalone,
+                    found,
+                    reason="name_not_in_documents",
+                    closest=closest_facts(standalone, evidence.pieces),
+                ),
+            )
+            return
     catalog_tokens = count_tokens(found.catalog_text) if found.catalog_text else 0
     budget = max(s.CONTEXT_TOKEN_BUDGET - catalog_tokens, s.CONTEXT_TOKEN_BUDGET // 3)
     reading = await read_documents(  # D81: whole documents when they fit
@@ -872,7 +1096,13 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         ctx.trace |= retrieval_trace(found, ranked, context, reading.hits) | {
             "question_used": standalone,
             "evidence": evidence.trace(),
+            "attempts": [],
         }
+    cap_reached = Outcome("error", cap_message(ctx), error_code="daily_cap")
+    if ctx.verified_only and not (evidence.certain and context.sources):
+        _route(ctx, "daily_cap")
+        yield await _finish(ctx, cap_reached)
+        return
     if (found.weak and not evidence.certain) or not context.sources:
         log.info(
             "weak_search",
@@ -919,6 +1149,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     first: _Partial | None = None  # an unfinished answer, while a better one is made
     effort = {"reasoning_effort": s.LLM_REASONING_EFFORT} if s.LLM_REASONING_EFFORT else {}
     cut = False
+    skipped: list[dict] = []  # D88: the models that did not answer, and why
 
     def prompt_for(
         context: Context, only: Sequence[str] = ()
@@ -939,7 +1170,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
 
     notes, messages = prompt_for(context)
     if ctx.trace is not None:
-        ctx.trace |= {"notes": notes, "prompt": messages}
+        ctx.trace |= {"notes": notes, "prompt": messages, "providers_skipped": skipped}
     sources = context.by_number()
     allowed = set(sources)
     first_sources = sources  # the ones that hold the evidence, also after reading further
@@ -950,6 +1181,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         if not added:
             return None
         log.info("answered_by_code", facts=added)
+        _route(ctx, "code_after_ai")
         check = check_citations(text, set(first_sources))
         numbers = shown_numbers(check.text, check.valid)
         citations = [first_sources[n].citation() | {"shown": numbers[n]} for n in check.valid]
@@ -958,6 +1190,8 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         )
         for_whom = audience_notes([first_sources[n] for n in check.valid], asker, numbers)
         gaps = _gaps(check.text, first_sources, evidence)  # one half alone must say so
+        if evidence.plan and "facts" in added:  # D87: what no row was found for
+            gaps = list(dict.fromkeys([*evidence.plan.missing, *gaps]))
         return await _finish(
             ctx,
             Outcome(
@@ -965,13 +1199,15 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
                 "\n\n".join(
                     [
                         check.text,
-                        *([NOTHING_ABOUT.format("; ".join(gaps))] if gaps else []),
+                        *([_nothing_about(gaps)] if gaps else []),
                         *(["\n".join(for_whom)] if for_whom else []),
                     ]
                 ),
                 citations=citations,
                 checks={"by_code": added},
                 partial=bool(gaps),
+                offer_coordinator=bool(gaps),
+                conflict=bool(evidence.plan and evidence.plan.conflicts),
                 **common,
             ),
         )
@@ -981,16 +1217,18 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         cited.update(found)
         return [Event("citation", sources[n].citation()) for n in found]
 
-    if not await _use_llm(ctx):  # E5: the cap was reached while this question was searched
+    # E5: the cap was reached, before this question or while it was searched
+    if ctx.verified_only or not await _use_llm(ctx):
         events = (
             None
-            if ctx.skip_verified or not ctx.verified_matching  # 9C2 TR2: the flag rules all
+            if ctx.verified_only or ctx.skip_verified or not ctx.verified_matching  # 9C2 TR2
             else await _verified(ctx, standalone, vector, reason="daily_cap")
         )
+        if events is None and (event := await from_documents()):
+            events = [event]
         if events is None:
-            events = [
-                await _finish(ctx, Outcome("error", cap_message(ctx), error_code="daily_cap"))
-            ]
+            _route(ctx, "daily_cap")
+            events = [await _finish(ctx, cap_reached)]
         for event in events:
             yield event
         return
@@ -1004,7 +1242,12 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     while True:
         try:
             async for item in ctx.chain.stream(
-                messages, scope=scope, on_usage=usage.append, still_hidden=still_hidden, **effort
+                messages,
+                scope=scope,
+                on_usage=usage.append,
+                still_hidden=still_hidden,
+                skipped=skipped,
+                **effort,
             ):
                 if isinstance(item, StreamStarted):
                     # a new attempt (the first, or the next provider after a hidden failure)
@@ -1046,6 +1289,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             if events is None and (event := await from_documents()):
                 events = [event]
             if events is None:
+                _route(ctx, "ai_unavailable")
                 outcome = Outcome("error", LLM_DOWN_MESSAGE, error_code="llm_unavailable")
                 events = [await _finish(ctx, outcome)]
             for event in events:
@@ -1056,6 +1300,9 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
                 full, sources, provider, model, cut = first
                 gate.not_found = False
                 break
+            if event := await from_documents():  # D88: the found facts do not depend on it
+                yield event
+                return
             # 9C2 AN10: the tokens were spent anyway; save estimates (the provider sent no usage)
             yield await _finish(
                 ctx,
@@ -1072,8 +1319,26 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             )
             return
         spent.append(usage[-1] if usage else LLMUsage(None, None))
+        raw, mixed, late = full, [], []
         if s.EVIDENCE_BY_CODE and not gate.not_found:
             full = without_midterm_dates(full, standalone, sources)
+            full, mixed = without_mixed_rows(full, evidence.plan, sources)
+            if mixed:
+                log.info("answer_mixed_rows", lines=len(mixed))
+            if understood is not None:  # D91: "9 March" in a list for January and February
+                full, late = outside_period(full, understood, standalone)
+        _add_attempt(
+            ctx,
+            provider=provider,
+            model=model,
+            raw_answer=raw,
+            sources=[
+                {"n": n, "chunk_id": str(x.chunk_id), "page": x.page} for n, x in sources.items()
+            ],
+            context=context.text,
+            removed=[{"text": x, "reason": "dates_of_another_row"} for x in mixed]
+            + [{"text": x, "reason": "outside_the_period"} for x in late],
+        )
         if first is not None:
             cut = bool(usage and usage[-1].cut)
             good = not (gate.not_found or cut) and check_citations(full, set(sources)).has_citations
@@ -1176,7 +1441,8 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     own_numbers = numbers_in(" ".join(sums).replace(",", ""))
     contents = [x.content for x in sources.values()]
     grounded = ground_answer(
-        with_right_weekdays(with_right_day_counts(check.text, contents), contents),
+        # D91: a weekday the student wrote is quoted, never "corrected" inside the quote
+        with_right_weekdays(with_right_day_counts(check.text, contents), [*contents, standalone]),
         sources,
         trusted_numbers=numbers_in(resolved) | counts | own_numbers,
         trusted_dates=day_months(resolved),
@@ -1215,6 +1481,9 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     if asks_for_days(standalone):  # D80: "11 exam days" alone -> "16 calendar days, 11 ..."
         shown_text = with_calendar_days(shown_text, [x.content for x in sources.values()])
     if not cut:  # D83: rows and dates the answer left out, from the sources, by code
+        sources = _with_needed(sources, first_sources, evidence)
+        allowed = set(sources)
+        by_ai = shown_text
         shown_text, added = completed(shown_text, evidence, sources)
         if added:
             checks["by_code"] = added
@@ -1236,8 +1505,11 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         text = text.rstrip() + "\n\nWorked out from the numbers in your question: "
         text += "; ".join(left) + "."
     gaps = _gaps(final.text, sources, evidence)
+    if evidence.plan and "facts" in checks.get("by_code", ()):
+        # D87: an AI that left out facts may have left out the rest too: say so, never COMPLETE
+        gaps = list(dict.fromkeys([*gaps, *left_open(by_ai, evidence.plan)]))
     if gaps and not missing_parts(final.text):  # the answer does not say it itself
-        text = text.rstrip() + "\n\n" + NOTHING_ABOUT.format("; ".join(gaps))
+        text = text.rstrip() + "\n\n" + _nothing_about(gaps)
     if cut:
         text = text.rstrip() + "\n\n" + CUT_MESSAGE
     # 9E E1: always say who a branch-specific rule is for (code, not the model's memory)
@@ -1251,6 +1523,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     primary = ctx.chain.clients_for(scope)
     # C7 + 9E E3: "backup AI" also when a later Groq model (same provider) answered
     backup = bool(primary) and (provider, model) != (primary[0].provider, primary[0].model)
+    _route(ctx, "ai_and_code" if checks.get("by_code") else "ai")
     outcome = Outcome(
         "answer",
         text,
@@ -1258,6 +1531,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         checks=checks,
         backup_provider=backup,
         partial=cut or bool(gaps),
+        offer_coordinator=bool(gaps),
         conflict=bool(evidence.differences or (evidence.plan and evidence.plan.conflicts)),
         **common,
     )

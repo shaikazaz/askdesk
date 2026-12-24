@@ -1,6 +1,6 @@
 """9E E3: the Groq model fallback chain. GROQ_MODELS lists models in order; each is its own
-entry in the chain with its own daily budget; a daily-limit 429 or a retired model (404)
-switches that model off for the rest of the day and the next one answers."""
+entry in the chain with its own daily budget. A retired model (404) is off for the rest of the
+day; a daily-limit 429 only as long as the provider asks (D91). The next one answers."""
 
 import datetime as dt
 import uuid
@@ -64,8 +64,8 @@ def test_groq_models_from_text(monkeypatch):
 
 
 class _Resp:
-    def __init__(self, status, text):
-        self.status_code, self.text = status, text
+    def __init__(self, status, text, headers=None):
+        self.status_code, self.text, self.headers = status, text, headers or {}
 
     def json(self):
         import json
@@ -119,7 +119,7 @@ def chain_with(redis, *clients, cap=95):
     return LLMChain(clients, retries=1, backoff_seconds=0, budget=budget), budget
 
 
-async def test_a_daily_limit_switches_the_model_off_for_the_day(redis):
+async def test_a_daily_limit_switches_the_model_off(redis):
     first = Raises(
         LLMNoRetry("groq: daily limit reached", kind="daily_limit"), provider="groq", model="m1"
     )
@@ -128,6 +128,38 @@ async def test_a_daily_limit_switches_the_model_off_for_the_day(redis):
     assert (await chain.complete(MESSAGES, scope=PRIVATE)).model == "m2"
     assert (await chain.complete(MESSAGES, scope=PRIVATE)).text == "again m2"
     assert len(first.calls) == 1  # the second question skipped m1 without calling it
+
+
+@pytest.mark.parametrize(("retry_after", "off_for"), [("432.5", 433), (None, 1800), ("0", 1800)])
+async def test_a_daily_limit_lasts_as_long_as_the_provider_says(redis, retry_after, off_for):
+    """24 Dec 2026: Groq said "tokens per day" at 01:15. The limit counts the last 24 hours and
+    had room again in minutes, but the backup AI answered every question until midnight."""
+    body = '{"error": {"message": "Rate limit reached ... tokens per day (TPD)"}}'
+    headers = {"retry-after": retry_after} if retry_after else {}
+    with pytest.raises(LLMNoRetry) as caught:
+        _raise_for_status("groq", _Resp(429, body, headers))  # type: ignore[arg-type]
+    first = Raises(caught.value, provider="groq", model="m1")
+    chain, budget = chain_with(redis, first, FakeLLM(["from m2"], provider="ollama", model="m2"))
+    assert (await chain.complete(MESSAGES, scope=PRIVATE)).model == "m2"
+    left = await redis.ttl(budget._keys(first)[1])
+    assert off_for - 5 <= left <= off_for
+
+
+async def test_the_main_model_answers_again_after_its_pause(redis):
+    first = Raises(LLMNoRetry("limit", kind="daily_limit", wait=60), provider="groq", model="m1")
+    chain, budget = chain_with(redis, first, FakeLLM(["b"], provider="ollama", model="m2"))
+    await chain.complete(MESSAGES, scope=PRIVATE)
+    await redis.delete(budget._keys(first)[1])  # the pause is over
+    back = FakeLLM(["main again"], provider="groq", model="m1")
+    chain.clients[0] = back
+    assert (await chain.complete(MESSAGES, scope=PRIVATE)).text == "main again"
+
+
+async def test_a_retired_model_stays_off_for_the_day(redis):
+    gone = Raises(LLMNoRetry("x", kind="model_gone", wait=5), provider="groq", model="old")
+    chain, budget = chain_with(redis, gone, FakeLLM(["b"], provider="ollama", model="m2"))
+    await chain.complete(MESSAGES, scope=PRIVATE)
+    assert await redis.ttl(budget._keys(gone)[1]) > 24 * 3600
 
 
 async def test_a_retired_model_is_switched_off_and_logged(redis, caplog):

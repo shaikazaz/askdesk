@@ -87,7 +87,19 @@ class DebugOut(BaseModel):
     context: str = ""
     prompt: list[PromptMessage] = []
     raw_answer: str | None = None
+    attempts: list[dict[str, Any]] = Field(
+        default=[], description="Every AI reply with the sources it had, first to last (D87)"
+    )
+    ai: dict[str, Any] = Field(
+        default={}, description="ANSWER_ENGINE=ai: plan, searches, facts, removed claims (D90)"
+    )
     dropped: list[Dropped] = []
+    providers_skipped: list[dict[str, Any]] = Field(
+        default=[], description="AI models that did not answer this question, and why (D88)"
+    )
+    final_route: str | None = Field(
+        None, description="code, ai, ai_and_code, code_after_ai, weak_search, check_removed, ..."
+    )
     answer_type: str
     answer: str
     citations: list[dict[str, Any]] = []

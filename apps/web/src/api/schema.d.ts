@@ -1808,10 +1808,39 @@ export interface components {
             /** Raw Answer */
             raw_answer?: string | null;
             /**
+             * Attempts
+             * @description Every AI reply with the sources it had, first to last (D87)
+             * @default []
+             */
+            attempts: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Ai
+             * @description ANSWER_ENGINE=ai: plan, searches, facts, removed claims (D90)
+             * @default {}
+             */
+            ai: {
+                [key: string]: unknown;
+            };
+            /**
              * Dropped
              * @default []
              */
             dropped: components["schemas"]["Dropped"][];
+            /**
+             * Providers Skipped
+             * @description AI models that did not answer this question, and why (D88)
+             * @default []
+             */
+            providers_skipped: {
+                [key: string]: unknown;
+            }[];
+            /**
+             * Final Route
+             * @description code, ai, ai_and_code, code_after_ai, weak_search, check_removed, ...
+             */
+            final_route?: string | null;
             /** Answer Type */
             answer_type: string;
             /** Answer */

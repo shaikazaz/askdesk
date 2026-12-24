@@ -89,3 +89,64 @@ async def test_unchanged_question_is_not_marked_rewritten():
     llm = FakeLLM(["When is the DBMS exam?"], provider="ollama")
     result = await rewrite_question(chain(llm), PRIVATE, HISTORY, "When is the DBMS exam?")
     assert result.rewritten is False
+
+
+# --- D91: a rewrite may only add what the follow-up points at -------------------------------
+
+EVENTS = "Which activities does the Music Club plan in the first two months of 2027? Sort by date."
+WEEKDAYS = "Are there dates where the printed weekday does not match the real calendar?"
+
+
+async def test_the_previous_question_is_never_answered_again():
+    """24 Dec 2026: the small model returned the question before this one, word for word."""
+    llm = FakeLLM([EVENTS], provider="ollama")
+    history = [Turn("user", EVENTS), Turn("assistant", "- Song evening: 01.01.2027 [S1]")]
+    result = await rewrite_question(chain(llm), PRIVATE, history, WEEKDAYS)
+    assert (result.question, result.rewritten) == (WEEKDAYS, False)
+
+
+@pytest.mark.parametrize(
+    ("question", "reply"),
+    [
+        # what the document must not change was lost
+        (
+            "The CLA-2 date is 29 April 2026. Is it right? Do not change the printed date.",
+            "What is the CLA-2 date?",
+        ),
+        ("Is 12 March 2027 a holiday?", "Is 12 March 2026 a holiday?"),  # another year
+        ("What is the fee for a duplicate ID card?", "When is the convocation?"),
+        ("and the hostel fee?", "When is the DBMS exam?"),
+        ("Where is the ceremony office?", "Where is the library office?"),
+    ],
+)
+async def test_a_rewrite_that_loses_the_question_is_refused(question, reply):
+    result = await rewrite_question(
+        chain(FakeLLM([reply], provider="ollama")), PRIVATE, HISTORY, question
+    )
+    assert (result.question, result.rewritten) == (question, False)
+
+
+@pytest.mark.parametrize(
+    ("question", "reply"),
+    [
+        ("and for the even semester?", "When is the DBMS exam for the even semester?"),
+        ("Who signs it?", "Who signs the DBMS exam form?"),
+        ("What about physics?", "When is the physics exam?"),
+        ("aur lab ka?", "When is the DBMS lab exam?"),
+        ("Why?", "Why is the DBMS exam on 12 November?"),
+    ],
+)
+async def test_real_follow_ups_are_still_filled_in(question, reply):
+    result = await rewrite_question(
+        chain(FakeLLM([reply], provider="ollama")), PRIVATE, HISTORY, question
+    )
+    assert (result.question, result.rewritten) == (reply, True)
+
+
+async def test_a_question_that_stands_alone_keeps_the_students_own_words():
+    question = "Compare the feedback period and the exam registration. Give all dates."
+    reply = "Give all dates of the feedback period and the exam registration, compare."
+    result = await rewrite_question(
+        chain(FakeLLM([reply], provider="ollama")), PRIVATE, HISTORY, question
+    )
+    assert (result.question, result.rewritten) == (question, False)

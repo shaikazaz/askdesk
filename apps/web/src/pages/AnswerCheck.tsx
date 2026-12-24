@@ -13,6 +13,7 @@ const REMOVED: Record<string, string> = {
   no_citation: 'No source named',
   not_in_source: 'Not in the named source',
   empty: 'Empty line',
+  dates_of_another_row: 'Dates of another table row',
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -47,10 +48,11 @@ function List({ items }: { items: string[] }) {
 
 // D83: what our own code read from the tables before the AI wrote anything
 type Evidence = {
+  route?: string // D87: why code did or did not answer alone
   needs?: string[]
   rows?: { named: string; document: string; complete: boolean; rows: string[] } | null
   differences?: { label: string; dates: { title: string; date: string }[] }[]
-  plan?: { complete: boolean; missing: string[]; facts: { group: string; text: string; from: string[] }[] } | null
+  plan?: { complete: boolean; missing: string[]; form?: string[]; facts: { group: string; text: string; from: string[] }[] } | null
 }
 
 function EvidenceFound({ evidence: e }: { evidence: Evidence }) {
@@ -59,6 +61,7 @@ function EvidenceFound({ evidence: e }: { evidence: Evidence }) {
   if (!needs.length && !e.rows && !differences.length && !e.plan) return null
   return (
     <Section title="What the code found itself">
+      {e.route && <p className="text-sm break-words text-ink-600">Who answered: {e.route}</p>}
       {needs.length > 0 && (
         <>
           <p className="text-sm font-medium text-ink-700">A complete answer needs</p>
@@ -86,6 +89,12 @@ function EvidenceFound({ evidence: e }: { evidence: Evidence }) {
               <List items={e.plan.missing} />
             </>
           )}
+          {(e.plan.form ?? []).length > 0 && (
+            <>
+              <p className="text-sm font-medium text-ink-700">Read as a wish about the form, not as a fact</p>
+              <List items={e.plan.form ?? []} />
+            </>
+          )}
         </>
       )}
       {differences.map((d) => (
@@ -109,9 +118,44 @@ const STATUS_TEXT: Record<string, string> = {
   ERROR: 'Failed',
 }
 
+// D87: every reply of an AI, also the ones a later reply replaced
+type Attempt = { provider: string; model: string; raw_answer: string; context: string; removed: { text: string; reason: string }[] }
+
+function Attempts({ attempts }: { attempts: Attempt[] }) {
+  return (
+    <>
+      {attempts.map((a, i) => (
+        <div key={i} className="flex flex-col gap-2">
+          <p className="text-sm font-medium text-ink-700">
+            Reply {i + 1} of {attempts.length}, {a.model}
+          </p>
+          <Fold title={`Reply ${i + 1}, as the AI wrote it`}>{a.raw_answer}</Fold>
+          <Fold title={`Sources for reply ${i + 1}`}>{a.context}</Fold>
+          {a.removed.map((x) => (
+            <p key={x.text} className="text-sm break-words text-ink-800">
+              <Badge tone="red">{REMOVED[x.reason] ?? x.reason}</Badge> {x.text}
+            </p>
+          ))}
+        </div>
+      ))}
+    </>
+  )
+}
+
+// D88: who gave the final answer
+const ROUTE_TEXT: Record<string, string> = {
+  code: 'taken from the table rows by code',
+  code_after_ai: 'taken from the table rows by code, the AI gave no usable answer',
+  ai: 'written by the AI and checked',
+  ai_and_code: 'written by the AI, facts it left out were added by code',
+  daily_cap: "today's AI answers are used up",
+  ai_unavailable: 'no AI answered',
+}
+
 function Steps({ result: r }: { result: Result }) {
   const hits = r.hits ?? []
   const dropped = r.dropped ?? []
+  const attempts = (r.attempts ?? []) as Attempt[]
   return (
     <div className="flex flex-col gap-6">
       <Section title="Answer the student gets">
@@ -126,6 +170,12 @@ function Steps({ result: r }: { result: Result }) {
             .filter(Boolean)
             .join(', ')}
         </p>
+        {r.final_route && <p className="text-sm text-ink-600">Final answer: {ROUTE_TEXT[r.final_route] ?? r.final_route}</p>}
+        {(r.providers_skipped ?? []).map((x, i) => (
+          <p key={i} className="text-sm break-words text-ink-600">
+            Did not answer: {String(x.provider)} {String(x.model)} ({String(x.reason)})
+          </p>
+        ))}
         {r.trace_id && <p className="break-all text-sm text-ink-600">Trace ID in the logs: {r.trace_id}</p>}
       </Section>
       <Section title="Search">
@@ -170,6 +220,7 @@ function Steps({ result: r }: { result: Result }) {
       {r.raw_answer != null && (
         <Section title="What the AI wrote">
           <Fold title="Answer before the source check">{r.raw_answer}</Fold>
+          {(attempts.length > 1 || attempts.some((a) => a.removed.length > 0)) && <Attempts attempts={attempts} />}
           {dropped.length === 0 && <p className="text-sm text-ink-600">The source check removed nothing.</p>}
           <ul className="flex flex-col gap-2">
             {dropped.map((d, i) => (

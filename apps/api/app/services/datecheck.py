@@ -24,6 +24,7 @@ How it works (no LLM, no guessing):
 import datetime as dt
 import re
 from dataclasses import dataclass
+from itertools import pairwise
 
 _WEEKDAY_NAMES = {
     "monday": 0, "mon": 0,
@@ -202,13 +203,62 @@ def _weekdays_by_place(text: str) -> set[tuple[dt.date, int]]:
     return pairs
 
 
+def _right_in_ranges(line: str, known: set[dt.date], printed: set[tuple[dt.date, int]]) -> str:
+    """D87: the weekdays of a range, and of a date without its year: "29 October (Monday) to
+    6 November 2026 (Sunday)", "29.10.2026 to 06.11.2026, Monday to Saturday". First weekday to
+    first date, when as many of each stand together. "3 August to 30 November, Monday to
+    Friday" may be a timetable: weekdays after a range are touched only when a source prints
+    the weekdays of these dates."""
+    from app.services.durations import dates_in  # it imports this module
+
+    marks = [(a, b, day) for a, b, day in dates_in(line, known)]
+    marks += [(m.start(), m.end(), m) for m in _WEEKDAY.finditer(line)]
+    groups: list[list[tuple]] = []
+    end = 0
+    for mark in sorted(marks, key=lambda m: (m[0], m[1])):
+        near = groups and (
+            mark[0] <= end
+            or _GAP.match(line[end : mark[0]])
+            or _JOINED.fullmatch(line[end : mark[0]])
+        )
+        if near:
+            groups[-1].append(mark)
+        else:
+            groups.append([mark])
+        end = max(end, mark[1]) if near else mark[1]
+    # "6 November 2026" gives "29 October" beside it its year; "30 April" alone has none
+    written = {f.day for f in find_dates(line)}
+    sure = written | {d for d in known if d.year in {w.year for w in written}}
+    changes = []
+    for group in groups:
+        days = [m for m in group if isinstance(m[2], dt.date)]
+        names = [m for m in group if not isinstance(m[2], dt.date)]
+        if not days or len(days) != len(names):
+            continue
+        kinds = [isinstance(m[2], dt.date) for m in group]
+        in_turn = all(a != b for a, b in pairwise(kinds))
+        if len(days) > 1 and not in_turn:
+            sourced = all((d[2], d[2].weekday()) in printed for d in days)
+            if not kinds[0] or not sourced:
+                continue
+        for (_, _, day), (start, stop, match) in zip(days, names, strict=True):
+            said = _WEEKDAY_NAMES[match[1].lower()]
+            if day in sure and said != day.weekday() and (day, said) not in printed:
+                changes.append((start, stop, WEEKDAY_FULL[day.weekday()]))
+    for start, stop, name in sorted(changes, reverse=True):
+        line = line[:start] + name + line[stop:]
+    return line
+
+
 def with_right_weekdays(answer: str, sources: list[str]) -> str:
     """D86: "21 April 2027 (Friday)" where no source says so: the AI wrote a wrong weekday, and
     the calendar knows the right one. A wrong weekday that a source prints stays as printed;
     date_warnings tells the reader about it."""
     printed = {pair for text in sources for pair in _weekdays_by_place(text)}
     lines = answer.split("\n")
+    known = {f.day for text in sources for f in find_dates(text)}
     for i, line in enumerate(lines):
+        line = _right_in_ranges(line, known, printed)
         for found, name in reversed(_pairs(line)):
             day, said = found.day, _WEEKDAY_NAMES[name[1].lower()]
             if said != day.weekday() and (day, said) not in printed:

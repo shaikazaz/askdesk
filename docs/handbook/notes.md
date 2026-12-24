@@ -1368,3 +1368,63 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Tests:** test_plan.py, test_unseen_schedules.py (24 random schedules, written to PDF and read back), test_trace_document.py, test_tables.py, test_llm_chain.py, AnswerCheck.test.tsx.
 **Interview Q1:** *Why answer without an AI at all?* When the question asks for facts that stand in table rows, the rows are the answer. Code copies them without a mistake, in milliseconds and free. The AI stays for questions that need reading.
 **Interview Q2:** *How do you stop such rules from giving wrong answers?* The plan must be complete: every phrase matches exactly one row and no word of the request is left over. Anything else goes to the AI. Tests check both sides: known facts are found, facts that are not there are never answered.
+
+## Found facts are never lost (D87, 2026-12-24)
+**Feature/why:** a question about four date ranges got one. All four were found by code and then thrown away.
+**How it works:**
+- `services/plan.py`: `_BOTH_ENDS`, `_FORMAT` and `_COMMAND` take out the words that say how to answer; `_both_ends` finds one row with two dates, or the row of the start and the row of the end. `Plan.looked_up` are facts that stand even when another part is missing.
+- `services/evidence.py`: `Evidence.hits` joins the rows of `choose_rows` with those of the plan; `without_mixed_rows` removes a line that has the dates of a neighbouring row or of the other semester; `unsaid_facts` and `completed` add what the AI left out; `left_open` names what nobody answered; `fields` and `route` are for the trace.
+- `services/answer.py`: `_with_needed` brings the sources of the facts back after a second reading; `_add_attempt` keeps every AI reply.
+- `services/datecheck.py`: `_right_in_ranges` pairs the first weekday with the first date.
+**Limits:** only facts in table rows. Free text still depends on the AI.
+**Tests:** test_asked_facts.py (invented plans, 40 random PDFs, a scripted weak AI through the API), AnswerCheck.test.tsx.
+**Interview Q1:** *How did you find the cause?* One question, stage by stage. The rows were right and all four facts were in the plan, so reading and search were fine. The plan also listed "ending dates" as a missing fact, and that made the code drop its own answer.
+**Interview Q2:** *How do strong and weak models give the same facts?* Code looks the facts up first and compares them with the reply afterwards. A model can add an explanation, but it can't lose a found date.
+
+## What to look up and how to show it (D88, 2026-12-24)
+**Feature/why:** "Give the exact starting dates, ending dates, and weekdays for all four periods" made six missing facts out of a wish about the form.
+**How it works:**
+- `services/request.py`: `read_request` puts every phrase into `facts`, `form` or `judged`. `plan.py` (`_by_fields`) looks up only the facts. `_with_column` finds "venue of the museum visit".
+- `services/plan.py`: `make_plan` adds a warning beside each record (`_warn`), sorts by date when asked (`_sort_by_date`), and answers the records first when the question also asks for wrong dates (`_checked_facts`). `_asked_columns` reads "from January to June" in a table of totals. `Plan.records` is the evidence of an answer; `proved` checks it against the sources.
+- `services/evidence.py`: `_with_titles` keeps the table title with the chosen rows; `_rows_named_in` lets the row check work without a plan.
+- `services/answer.py`: the daily limit stops the AI, not the search; `_route` records who answered. `providers/chain.py` records each skipped model with the kind of failure only, never its message.
+**Limits:** English words. Only facts in table rows. A layout word that is also a missing fact on its own ("and the pages") is read as form.
+**Tests:** test_request.py (invented), test_real_calendar.py (skips without the private file), AnswerCheck.test.tsx.
+**Interview Q1:** *Why not one more pattern for each wording?* Because wordings never end. A rule about what a phrase is (does it name something?) covers wordings nobody has tried yet.
+**Interview Q2:** *What is the danger of ignoring words?* An answer that looks complete and is not. So the document decides in doubt, and tests check that real gaps beside a wish about the form are still named.
+
+## What a date stands for (D89, 2026-12-24)
+**Feature/why:** asked for one subject's exam, AskDesk said "It was first set for 12 November 2026" and cited a table of working days. The date was on the page; the exam was not.
+**How it works:**
+- `services/claims.py`: `records_of` finds the row or line that prints a date, `named_in` reads the name in the question, `unproved_dates` compares both with the sentence. `grounding.py` calls it for every unit and list item, so the sentence goes and, if nothing is left, the answer is "not found".
+- `services/plan.py`: `_by_totals` adds up each table when sums are asked for (`_ASKS_SUM`); `_choices` counts a list with slashes as one word.
+- `services/evidence.py`: `_short_name` finds an office by the name people use.
+- `services/date_audit.py`: `_only_the_year` also works over New Year; `_of` names the academic year of the table.
+- `services/context.py`: `keep_all` keeps a piece inside another one for answers by code.
+**Limits:** it compares words, not meaning. An unusual synonym that no document prints can remove a right sentence; the student then gets "not found", never a wrong date. Names in lower case are only seen beside "exam", "test" or "paper".
+**Tests:** test_claims_and_totals.py (invented), test_real_calendar.py (skips without the private file).
+**Interview Q1:** *Why was a citation check not enough?* It proved that the date exists, not that it belongs to the exam. Now the same record must name both.
+**Interview Q2:** *How do you know the check is not too strict?* It ran over 189 saved replies of real models. The first version removed 15, most of them right, so the rule was narrowed until none was lost.
+
+## The AI engine (D90, 2026-12-24)
+**Feature/why:** the rules in plan.py answer only wordings somebody thought of. With `ANSWER_ENGINE=ai` a model reads the question.
+**How it works (`services/ai_rag`):**
+- `schemas.py`: what each step must return. `calls.py`: `ask_json` asks, validates, repairs once, and counts calls (`Budget`).
+- `pipeline.py`: `make_plan` -> `gather_evidence` (search, read, search again) -> `write_and_check`.
+- `search.py`: `search_texts` embeds the planner's texts and lets the sub-questions take turns.
+- `integrity.py`: `proved_fact` finds the quote in the source and keeps its whole row and title; `calculate` does the sums the AI asked for; `block_problem` refuses a claim with a number its own evidence lacks.
+- `answer.py`: `_from_ai_engine`; when a step fails, the classic way goes on.
+**Limits:** four or more AI calls for a question. A small model may write a poor plan or invalid JSON. The verifier is a model too, so the number check and the check of D89 run after it.
+**Tests:** test_ai_engine.py (a scripted AI in ai_helpers.py), test_ai_parts.py.
+**Interview Q1:** *If the AI plans, why keep any code checks?* Understanding is a judgement; "does this quote stand in the source?" and "18 + 21" are not. Code answers those the same way every time.
+**Interview Q2:** *How do you stop an endless loop?* Every question has a budget of searches, calls and seconds, and two calls are always kept for writing and checking.
+
+## A row must fit the question (D92, 2026-12-25)
+**Feature/why:** "attendance 72% hai, exam de sakta?" was answered with the dates of the exam registration. The small AI called the question a "fact", and code trusted it.
+**How it works:**
+- `services/meaning.py`: `asks_no_date` stops reasons, permissions and amounts; `_CHECKING` guards the report about wrong dates; `_names_something` drops a bare day; `_coming` picks the next semester from today's date.
+- `services/plan.py`: `about_it` refuses rows about the thing (release, registration); `dated_elsewhere` compares with the other documents that were read; `_said_days` reads only the sentence about the thing; `other_semester_note` names what was left out.
+**Limits:** word lists in English and Hinglish. A question that is stopped here goes to the AI, and a 3B model often fails on it.
+**Tests:** test_asked_for_a_date.py (invented documents).
+**Interview Q1:** *Why not only improve the prompt?* A small model will misread some questions with any prompt. A check in code works the same way every time.
+**Interview Q2:** *How did you know the fix did not break other answers?* The same 53 questions ran before and after. That showed a false "another date" beside Republic Day, which no test had caught, so it got its own test.

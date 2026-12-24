@@ -7,6 +7,59 @@ One exception: the owner asked for new screens on 2026-12-23 (D84, below).
 ## Current
 Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fixed or decided (DECISIONS D63-D74, pending the owner), and the Groq checks from 8B are run. The building work is finished. Then the Principal Engineering Review Panel (2026-12-22): docs/review/PANEL-REVIEW.md, 9 small fixes, D75-D78. Next: the owner's hand check (docs/HUMAN-CHECKS.md), the decisions table, then hosting and the deploy (Prompt 10).
 
+## Table rows that answered another question (2026-12-25, D92)
+- [x] Test of the search and answers alone on 27 college PDFs, 53 old pilot questions, local AI (qwen2.5:3b): reading 26/26, search 44/46, right answers 25/46, "not found" 4/7
+- [x] The 5 wrong answers written by code are gone or corrected: 2 are right now, 1 says that it covers the even semester only, 2 go to the AI, which still fails on them
+- [x] The same 53 questions after the fix: 31 right (29 before). One false "another date" (Republic Day) seen there was fixed afterwards; 7 date questions were asked again, not all 53
+- [x] Tests: API 3425 passed, 4 failed, 39 skipped (Docker). The 4 fail on the code before this change too
+- [ ] Those 4: test_ask_limits (2, AI calls of a follow-up) and test_demo_journeys (2)
+- [ ] Still wrong, written by the AI: next holiday, "is 25th a holiday?", exams on 15 January 2027, Convocation 2028
+- [ ] Right answers hidden by the citation check: not looked at yet
+- [ ] Owner: approve D92; commit
+
+## The AI engine (2026-12-24, D90)
+- [x] `ANSWER_ENGINE=ai`: an AI plans, reads, writes and verifies; code checks quotes, sums, permissions and limits (services/ai_rag). No rule of plan.py, request.py or evidence.py reads the question on this way (tested: they are not called)
+- [x] OpenAI and Claude as providers, off until `ALLOW_PAID_LLM=true`
+- [x] `python -m app.evals.engine_benchmark` runs both engines on the same questions: accuracy, coverage, unsupported answers, calls, time, cost. 19 questions with other wordings in private/eval/engine_questions.jsonl
+- [x] Tests: API 3367 passed, 0 failed, 1 skipped (Linux, not the project's Docker image); 89 are new, with a scripted AI
+- [x] First runs with real models (Groq, 24 Dec 2026), cut short by the free daily limits. classic, gpt-oss-20b, 19 questions: 14 right; it misses freely worded ones. ai engine: 1 of 2 right with gpt-oss-20b, 1 of 5 with gpt-oss-120b, about 10,000 tokens and 20 to 120 s a question (classic: 0 to 11,000 tokens, 1 to 27 s)
+- [x] Fixed after them, tested offline only: right claims deleted by a word check, a printed total called a sum, the neighbour piece not read, waiting for the limit per minute, a false "nothing found" note
+- [ ] NOT PROVED BETTER yet: run the benchmark again when the free limits are back. The default stays `classic`
+- [ ] The staff page "Check an answer" gets the plan and the evidence in its data (`ai`), but does not show them yet
+- [ ] Owner: run the benchmark; then decide the default (D90)
+
+## The evaluation of 8 questions (2026-12-24, D89)
+- [x] False exam date: "It was first set for 12 November" was copied from the example in our prompt (answer_v8.txt) and accepted because the working-day table has a 12 in November. A date now needs a record about the same thing (services/claims.py)
+- [x] Both semesters' working days with sums, printed totals and the difference; the assessment marks deadline; the Student Affairs events in every wording tried
+- [x] "Scan the academic calendar for anomalies" went to the AI since D88 (our own regression); code answers it again
+- [x] The evaluation says the PDF prints 29.04.2026 and 04.01.2026. Its text and its page image print 29.04.2027, Thursday, and 04.01.2027, Monday; both are right, so they are not flagged. Misprints like these are tested on invented calendars
+- [x] 189 saved replies of real AI models checked again: the new check removes nothing from them (it was tuned on them, so new wordings can still surprise)
+- [x] Tests: API 3278 passed, 0 failed, 1 skipped (Linux, not the project's Docker image). Web code is unchanged since D88. Playwright was not run
+- [ ] The example in the prompt is unchanged: a new prompt version (v9) needs a run with real models first
+- [ ] Not checked with a real Groq or Ollama model after this change
+- [ ] Owner: approve D89; check the 8 questions in the app; commit; push
+
+## Facts, form and judgement (2026-12-24, D88)
+- [x] The live failure ("... starting dates, ending dates, and weekdays for all four periods") is fixed at its cause: words about how to answer are no longer looked up as facts (services/request.py)
+- [x] Table facts need no AI: they are answered with every provider down and with the daily AI limit used up; a half that was found is shown with the missing part named and "Ask a coordinator"
+- [x] A date that looks wrong is flagged beside its own record; a question about records is never answered with a report about the whole document
+- [x] The AI gets each chosen row with its table title (its semester); an answer line with the dates of another row is removed, also when there is no plan; code checks its own answer (`proved`)
+- [x] "Check an answer" also shows the wishes about the form, the final route and which AI models did not answer and why
+- [x] The brief for this work says the calendar prints 29.04.2026 for CLA-2 (even). It prints 29.04.2027, Thursday, which is right. The warning is tested on an invented misprint
+- [x] Tests: API 3229 passed, 1 skipped, run on the files in this folder (Linux, not the project's Docker image); web 250 passed on the project's Node 24. Playwright was not run
+- [ ] Not checked with a real Groq or Ollama model
+- [ ] Owner: approve D88; restart api and worker; commit; push
+
+## Lost facts in questions with several parts (2026-12-24, D87)
+- [x] Reproduced on the real amended calendar with the owner's question (feedback window and examination registration, both semesters, "Give the exact starting and ending dates"): the reader, the pieces and the rows were right; the answer had 1 of 4 date ranges
+- [x] Causes: the planner read "starting" and "ending dates" as two more facts and gave up; a cell named word for word in the question replaced the planner's rows, so the feedback rows were not pointed out to the AI (they were in its text, inside long lists); nothing compared the AI's answer with the facts code had found
+- [x] Fixed: the question is answered from the rows without AI; when an AI is needed, found facts are always given to it and never lost; dates of a neighbouring row are removed; weekdays in ranges come from the calendar; an open part makes the answer PARTIAL
+- [x] "Check an answer" also shows who answered and why, and every AI reply with its sources
+- [x] Tests: 74 new (63 of them fail on the old code, 40 are random unseen PDFs). API 3172 passed, 1 skipped (Linux, not the project's Docker image). Web 247 passed, 1 failed (Insights BOM test; it fails without this change too on that machine). Playwright was not run
+- [x] Owner's 45 calendar questions: 32 of 34 right, 0 wrong, same as before. 138 questions on 30 unseen PDFs of other kinds: code answered none, so none wrong
+- [ ] Not checked with a real Groq or Ollama model: the AI was scripted in these tests
+- [ ] Owner: approve D87; commit; push
+
 ## Forensic audit of PDF answers (2026-12-24, D85 + D86)
 - [x] Root causes traced on a real calendar, not guessed: column names lost on continuation pages (D85) and in two-row headers (D86); one busy minute at Groq sent questions to the small local AI; no check of dates over a whole document; wrong reasons for "not found"
 - [x] Questions a table can answer are now answered from its rows by code, without AI: one date or several, CLA-1 to CLA-3, all meetings of a series, everything between two milestones, day counts, totals and differences, wrong dates. Anything that does not fit exactly goes to the AI

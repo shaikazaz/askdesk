@@ -2,14 +2,17 @@
 
 Groq's free tier counts requests per model and day, so every Groq model in GROQ_MODELS gets
 its own counter (Redis, per India day). When a model has used GROQ_PER_MODEL_DAILY_CAP calls,
-or answers "daily limit reached" (429) or "model not found / decommissioned" (it was retired),
-it is skipped for the rest of the day and the chain moves to the next model at once, without
-calling it again. The workspace and global caps (9C Q1-Q3) still count every LLM call on top.
+or answers "model not found / decommissioned" (it was retired), it is skipped for the rest of the
+day and the chain moves to the next model at once, without calling it again. After "daily limit
+reached" (429) it is skipped only as long as the provider asks (D91): Groq counts the last 24
+hours, so one refusal at 01:15 must not leave the backup AI in charge until midnight. The
+workspace and global caps (9C Q1-Q3) still count every LLM call on top.
 
 Redis down: calls go through (the providers' own limits still apply); never block answers.
 """
 
 import datetime as dt
+import math
 from collections.abc import Callable
 
 from app.core.config import Settings
@@ -18,6 +21,7 @@ from app.providers.base import LLMClient
 from app.services.prompts import today_in_kolkata
 
 log = get_logger(__name__)
+LIMIT_PAUSE_SECONDS = 30 * 60  # after a daily limit when the provider names no time
 KEEP_SECONDS = 2 * 24 * 3600  # counters outlive their day a little, then go
 
 
@@ -61,14 +65,22 @@ class ModelBudget:
             log.warning("model_budget_unavailable", error=type(exc).__name__)
             return True
 
-    async def switch_off(self, client: LLMClient, reason: str) -> None:
-        """Skip this model for the rest of the India day."""
+    async def switch_off(self, client: LLMClient, reason: str, wait: float | None = None) -> None:
+        """Skip this model for the rest of the India day; after the provider's own daily limit
+        only for `wait` seconds (or LIMIT_PAUSE_SECONDS), then it is asked again."""
         _, off = self._keys(client)
+        seconds = KEEP_SECONDS
+        if reason == "daily_limit":
+            seconds = min(KEEP_SECONDS, max(1, math.ceil(wait or LIMIT_PAUSE_SECONDS)))
         event = log.error if reason == "model_gone" else log.warning
         event(
-            "llm_model_off_for_today", provider=client.provider, model=client.model, reason=reason
+            "llm_model_off_for_today",
+            provider=client.provider,
+            model=client.model,
+            reason=reason,
+            seconds=seconds,
         )
         try:
-            await self.redis.set(off, reason, ex=KEEP_SECONDS)
+            await self.redis.set(off, reason, ex=seconds)
         except Exception as exc:
             log.warning("model_budget_unavailable", error=type(exc).__name__)

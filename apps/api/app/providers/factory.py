@@ -14,9 +14,11 @@ from app.providers.chain import LLMChain
 from app.providers.fakes import FakeEmailSender, FakeEmbedder, FakeLLM
 from app.providers.ollama import OllamaEmbedder
 from app.providers.openai_compat import (
+    build_claude,
     build_gemini,
     build_groq,
     build_ollama,
+    build_openai,
     build_search_rewrite_groq,
     key_is_set,
 )
@@ -35,6 +37,8 @@ LLM_BUILDERS: dict[str, Callable[[Settings], LLMClient]] = {
     "ollama": build_ollama,
     "groq": build_groq,
     "gemini": build_gemini,
+    "openai": build_openai,
+    "claude": build_claude,
 }
 EMBEDDER_BUILDERS: dict[str, Callable[[Settings], Embedder]] = {
     FAKE: lambda s: FakeEmbedder(dim=s.EMBED_DIM),

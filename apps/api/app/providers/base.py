@@ -52,12 +52,14 @@ class LLMNoRetry(LLMError):
     refused the request with a 4xx): go straight to the next provider.
 
     kind (9E E3): "daily_limit" and "model_gone" (a retired model: 404 model_not_found,
-    "decommissioned") switch the model off for the rest of the day; "refused" (a bad key,
-    a bad request) only skips it for this question."""
+    "decommissioned") switch the model off; "refused" (a bad key, a bad request) only skips it
+    for this question. wait (D91): the seconds after which the provider says the daily limit has
+    room again. Groq counts the last 24 hours, not a calendar day, so this is often minutes."""
 
-    def __init__(self, message: str, *, kind: str = "refused") -> None:
+    def __init__(self, message: str, *, kind: str = "refused", wait: float | None = None) -> None:
         super().__init__(message)
         self.kind = kind
+        self.wait = wait
 
 
 class LLMClient(Protocol):

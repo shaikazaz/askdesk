@@ -28,9 +28,11 @@ from types import SimpleNamespace
 from app.services.context import Source
 from app.services.datecheck import _MONTHS, find_dates
 from app.services.dates import MONTHS
-from app.services.durations import dates_in
+from app.services.durations import dates_in, ranges_in
 from app.services.focus import academic_years_in, is_other_year
-from app.services.plan import Plan, closest_facts, make_plan
+from app.services.grounding import missing_parts, without_missing
+from app.services.plan import Fact, Plan, closest_facts, enough_words, make_plan, words_of
+from app.services.request import form_words
 from app.services.rows import (
     ODD_EVEN,
     SERIAL,
@@ -306,6 +308,26 @@ class RowChoice:
         return out
 
 
+_OFFICE = re.compile(
+    r"^(directorate|department|office|school|cent(?:re|er)|division|faculty|board|cell) of "
+)
+
+
+def _short_name(value: str, asked: str) -> str:
+    """D89: people say "Student Affairs events" and "the Commerce department" for the
+    "Directorate of Student Affairs" and the "Department of Commerce"."""
+    words = plain(value)
+    head = _OFFICE.match(words)
+    if not head:
+        return ""
+    own = words[head.end() :]
+    said = f"{own} {head[1]}", *([own] if " " in own else [])
+    return own if any(f" {s} " in asked for s in said) else ""
+
+
+_EVENTS = re.compile(r"\b(?:events?|activit\w+|program\w*|celebrations?|functions?)\b", re.I)
+
+
 def _named_value(asked: str, rows: Sequence[Row]) -> str:
     """The longest cell value (two words or more) the question says word for word."""
     best = ""
@@ -315,6 +337,8 @@ def _named_value(asked: str, rows: Sequence[Row]) -> str:
             if (
                 len(words) > len(plain(best))
                 and " " in words
+                # D89: "February 2027", the date of an event to be fixed, names no office
+                and not all(w in _PLAIN or w.isdigit() for w in words.split())
                 and not find_dates(value)
                 and f" {words} " in asked
             ):
@@ -331,9 +355,9 @@ def choose_rows(
 ) -> RowChoice | None:
     """pieces: the text pieces of the best documents, best document first. also: the question
     with its abbreviations written out (glossary, SPEC D8)."""
-    if not _LISTS.search(question):
-        return None
     months = months_asked(question, years)
+    if not _LISTS.search(question) and not (months and _EVENTS.search(question)):
+        return None
     asked = " " + " | ".join(plain(t) for t in [question, *also]) + " "
     found: list[RowChoice] = []
     for hits in list(pieces.values())[:ROW_DOCUMENTS]:
@@ -342,6 +366,9 @@ def choose_rows(
             continue
         rows = [r for r in rows_of(hits) if r.cells]
         named = _named_value(asked, rows)
+        if not named and _EVENTS.search(question):
+            values = dict.fromkeys(v for r in rows for v in r.cells.values())
+            named = max((v for v in values if _short_name(v, asked)), key=len, default="")
         if not named and not months:
             continue
         fits = [
@@ -364,6 +391,11 @@ def choose_rows(
         left = set(plain(" ".join(asking) or question).split())
         left -= _PLAIN | columns | set(plain(named).split())
         left -= {w for w in left if w.isdigit() or (named and _is_short_for(w, named))}
+        if all(plain(r.name) != plain(named) for r in fits):
+            # D89: "all events of this office, with weekdays, in chronological order": how to
+            # show them (D88). A question that names a record itself is the planner's
+            layout, _ = form_words(words_of, [r.name for r in fits])
+            left -= {w for w in left if words_of(w) <= layout}
         found.append(RowChoice(fits, named, bool(named) and not left, title))
     if not found:
         return None
@@ -589,6 +621,8 @@ class Evidence:
     differences: list[Difference] = field(default_factory=list)
     plan: Plan | None = None  # D86: every fact the question asks for, looked up in the rows
     closest: list[Row] = field(default_factory=list)  # near the question, when it has no plan
+    # D91: every text piece of the documents that count, to look rows up by meaning
+    pieces: Mapping[object, Sequence[SearchHit]] = field(default_factory=dict, repr=False)
 
     @property
     def direct(self) -> bool:
@@ -615,7 +649,7 @@ class Evidence:
                 )
             elif used:
                 notes.append(f"AskDesk chose table rows that may fit the question: {used}")
-        if self.plan and not self.rows:
+        if self.plan and not (self.rows and self.plan.open):
             facts = [
                 f"{f.group}: {f.text} [S{n}]"
                 for f in self.plan.facts
@@ -654,7 +688,7 @@ class Evidence:
         return bool(
             self.differences
             or (self.rows and self.rows.complete)
-            or (self.plan and self.plan.complete)
+            or (self.plan and (self.plan.complete or self.plan.looked_up))
         )
 
     def hits(self) -> list[SearchHit]:
@@ -662,14 +696,18 @@ class Evidence:
         only the chosen rows: eight rows from three pages, not three pages."""
         first = {f.hit.chunk.id: f.hit for d in self.differences for f in d.facts}
         by_piece: dict[object, list[Row]] = {}
-        chosen = list(self.rows.rows) if self.rows else self.plan.rows() if self.plan else []
-        for row in chosen:
+        chosen = list(self.rows.rows) if self.rows else []
+        if self.plan and not (self.rows and self.plan.open):
+            # D87: a cell value named in the question ("Examination Registration") chose its two
+            # rows, and nothing pointed the AI to the other facts the plan had found
+            chosen += self.plan.rows()
+        for row in {(r.hit.chunk.id, r.text): r for r in chosen}.values():
             by_piece.setdefault(row.hit.chunk.id, []).append(row)
         for one, rows in by_piece.items():
             chunk = rows[0].hit.chunk
             part = SimpleNamespace(
                 id=one,
-                content="\n".join(r.text for r in rows),
+                content=_with_titles(rows),
                 page=chunk.page,
                 section=chunk.section,
                 is_ocr=chunk.is_ocr,
@@ -679,9 +717,38 @@ class Evidence:
             first.setdefault(one, SearchHit(part, rows[0].hit.document, 0.0, None, None, None))
         return list(first.values())
 
+    def route(self) -> str:
+        """D87: why code did or did not answer alone, in one line."""
+        if self.direct:
+            return "code: every asked fact was found in the table rows"
+        if self.plan is None:
+            return "AI: the question is not a list of facts that code can look up"
+        if self.plan.open:
+            return "AI: the question has a limit that code can't judge"
+        if self.plan.missing:
+            return "AI: code found no row for: " + "; ".join(self.plan.missing)
+        return "AI: the found rows are not the whole answer"
+
+    def fields(self) -> list[dict]:
+        """D87: the answer fields the question asks for, each found (where) or missing."""
+        plan = self.plan
+        if plan is None or not (plan.looked_up or plan.missing):
+            return [{"field": n.label, "found": None, "pages": []} for n in self.needs]
+        found = [
+            {
+                "field": f"{f.rows[0].name} ({f.group})" if f.group else f.rows[0].name,
+                "found": f.text,
+                "pages": sorted({r.hit.chunk.page for r in f.rows if r.hit.chunk.page}),
+            }
+            for f in plan.facts
+        ]
+        return found + [{"field": m, "found": None, "pages": []} for m in plan.missing]
+
     def trace(self) -> dict:
         """For the staff "why this answer?" view."""
         return {
+            "route": self.route(),
+            "fields": self.fields(),
             "needs": [n.label for n in self.needs],
             "rows": {
                 "named": self.rows.named,
@@ -703,9 +770,110 @@ class Evidence:
         }
 
 
+def _with_titles(rows: Sequence[Row]) -> str:
+    """The chosen rows with the title they stand under. Without it "Examination Registration,
+    21.04.2027" did not say its semester, and the AI had to guess (D88). Rows without a title
+    come first: below another table's title they would seem to belong to it."""
+    lines, title = [], ""
+    for row in sorted(rows, key=lambda r: bool(r.under)):
+        if row.under != title:
+            lines.append(row.under)
+        title = row.under
+        lines.append(row.text)
+    return "\n".join(lines)
+
+
 def _day(document) -> str:
     day = document.doc_date
     return f"{day.day} {day:%b %Y}" if day else "no date"
+
+
+def unsaid_facts(answer: str, evidence: Evidence, number: Mapping[object, int]) -> list[Fact]:
+    """The looked-up facts whose dates the answer does not give. A fact that two documents
+    date differently is told with both dates below (`differences`)."""
+    told = [set(f.days) for d in evidence.differences for f in d.facts]
+    facts = [
+        (f, {d for r in f.rows for d in r.days})
+        for f in evidence.plan.looked_up
+        if all(r.hit.chunk.id in number for r in f.rows)
+    ]
+    said = {d for _, _, d in dates_in(answer, [d for _, days in facts for d in days])}
+    return [f for f, days in facts if not days <= said and days not in told]
+
+
+def left_open(answer: str, plan: Plan) -> list[str]:
+    """What the plan found no row for and no line of the AI's answer is about."""
+    said = words_of(answer)
+    return [
+        m
+        for m in plan.missing
+        if (words := words_of(m)) and len(words & said) < enough_words(len(words))
+    ]
+
+
+def _told(part: str, facts: Sequence[Fact]) -> bool:
+    """Is what the answer calls missing among these facts?"""
+    words, semester = words_of(part), semester_of(part)
+    return any(
+        (not semester or f.rows[0].semester in (semester, None))
+        and (words <= (name := words_of(f.rows[0].name)) or name <= words)
+        for f in facts
+    )
+
+
+_RELATIVE = re.compile(r"\b(?:before|after|until|till|by|than|not|instead|earlier|later)\b", re.I)
+
+
+def _rows_named_in(answer: str, sources: Mapping[int, Source]) -> list[Fact]:
+    """D88: without a plan, the dated table rows of the sources whose whole name the answer
+    says. The number check only asks "does this number stand in the cited source?"."""
+    said = words_of(answer)
+    out: dict[tuple, Fact] = {}
+    for s in sources.values():
+        document = SimpleNamespace(id=s.document_id, title=s.title, doc_date=None)
+        chunk = SimpleNamespace(id=s.chunk_id, content=s.content, page=s.page, section=s.section)
+        for row in rows_of([SearchHit(chunk, document, 0.0, None, None, None)]):
+            name = words_of(row.name)
+            if row.cells and row.days and len(name) >= 2 and name <= said:
+                out.setdefault((name, row.semester, row.days), Fact("", row.line(), (row,)))
+    return list(out.values())
+
+
+def without_mixed_rows(
+    answer: str, plan: Plan | None, sources: Mapping[int, Source]
+) -> tuple[str, list[str]]:
+    """D87: "Registration: 28 October to 6 November" takes its first date from the row above.
+    Every number stands in the source, so the grounding check can't see it; the looked-up row
+    can. (the answer without such lines, the lines); `completed` then gives the right row."""
+    facts = (plan.looked_up if plan else []) or _rows_named_in(answer, sources)
+    if not facts:
+        return answer, []
+    known = {d for f in facts for r in f.rows for d in r.days}
+    known |= {f.day for s in sources.values() for f in find_dates(s.content)}
+    about = iter(_statements(answer, sources))
+    kept, wrong = [], []
+    for line in answer.splitlines():
+        text = next(about)[0] if line.strip() else ""
+        said = {d for _, _, d in dates_in(line, known)}
+        words, semester = words_of(text), semester_of(line) or semester_of(text)
+        fits = [
+            f
+            for f in facts
+            if len(name := words_of(f.rows[0].name))
+            and len(name & words) >= enough_words(len(name))
+            and (not semester or f.rows[0].semester in (semester, None))
+        ]
+        if said and fits and len({words_of(f.rows[0].name) for f in fits}) == 1:
+            days = [f.rows[0].days for f in fits]
+            pairs = [(r.start, r.end) for r in ranges_in(line, known)]
+            half = any((a in d) != (b in d) for a, b in pairs for d in days if len(d) == 2)
+            right = any(set(p) <= set(d) for p in pairs for d in days)
+            other = all(said.isdisjoint(d) for d in days) and not _RELATIVE.search(line)
+            if other or (half and not right):
+                wrong.append(line.strip())
+                continue
+        kept.append(line)
+    return "\n".join(kept) if wrong else answer, wrong
 
 
 def completed(
@@ -720,6 +888,15 @@ def completed(
     if not answer and plan and (plan.complete or plan.disputed):
         parts.append(evidence.plan.answer(number))
         added.append(evidence.plan.kind)
+    elif plan and (left := unsaid_facts(answer, evidence, number)):
+        # D87: the AI gave one of four facts, or none, and code had all four
+        if answer and all(_told(p, left) for p in missing_parts(answer)):
+            parts = [without_missing(answer)]
+        lead = ["Also asked for, from the tables of the document:"] if answer else []
+        parts.append("\n\n".join([*lead, plan.text_of(left, number)]))
+        if plan.conflicts and (others := plan.other_dates_text(number)):
+            parts.append(others)
+        added.append("facts")
     if choice and choice.complete:
         rows = [r for r in choice.missing_in(answer) if r.hit.chunk.id in number]
         rows.sort(key=lambda r: r.day)
@@ -788,10 +965,17 @@ def gather(
     closest = [] if known else closest_facts(question, current)
     if plan and plan.open and not rows and len(plan.facts) <= 6:
         closest = plan.rows()  # if the AI finds no answer, what is printed for that day
+    differ = differences(question, pieces, years)
+    if plan is not None and plan.facts and (plan.complete or plan.disputed):
+        # D89: "end-term feedback and examination registration" has all the words of "end-term
+        # examinations", which nobody asked for: only the facts of the answer can differ
+        days = {d for f in plan.facts for r in f.rows for d in r.days}
+        differ = [d for d in differ if any(days & set(f.days) for f in d.facts)]
     return Evidence(
         needs=needs_of(question),
         rows=rows,
-        differences=differences(question, pieces, years),
+        differences=differ,
         plan=plan,
         closest=closest,
+        pieces=current,
     )

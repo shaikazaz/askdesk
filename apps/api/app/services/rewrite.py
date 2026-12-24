@@ -4,8 +4,14 @@ Only runs when the conversation has earlier messages. Any failure (all providers
 empty, too long or odd reply) falls back to the original question, so a rewrite problem
 never blocks an answer. The privacy rule still applies: the chain is called with the
 workspace's DataScope. A PrivacyRuleViolation is a bug and is never swallowed.
+
+D91: a rewrite may only ADD what the follow-up points at. On 24 Dec 2026 a small model returned
+the PREVIOUS question instead, and the student got the previous answer again. So the reply is
+compared with the new question (`keeps_the_question`); if it lost something, the student's own
+words are used.
 """
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -33,6 +39,37 @@ class Rewrite:
     question: str
     rewritten: bool  # False = the original question is used
     used_llm: bool
+
+
+# words that carry no topic; whatever the follow-up points at replaces them
+_EMPTY_TEXT = """
+    a about also am an and are as at be been but by can could did do does else for from get give
+    had has have how i if in into is it its just kindly let list many may me might more much my
+    no not now of ok okay on one ones only or other our out please same say shall she he should
+    show so some tell than thank thanks that the their them then there these they this those to
+    too us was we were what whats when where which while who whom whose why will with would yes
+    you your aur bhi hai ka kab kaun ke ki kya ko kyu kyun mein se toh wala wale wali woh
+    """
+_EMPTY = frozenset(_EMPTY_TEXT.split())
+KEPT = 0.8  # of the topic words; a question with fewer than five must keep them all
+
+
+def _topic(text: str) -> set[str]:
+    """The words that carry the topic, by their first letters: "dates" and "date" are one."""
+    words = re.findall(r"\w+", text.lower().replace("'", "").replace("\u2019", ""))
+    return {w if w.isdigit() else w[:5] for w in words if w not in _EMPTY}
+
+
+def keeps_the_question(question: str, rewritten: str, earlier: Sequence[str]) -> bool:
+    """Is the rewrite still this question? It must keep the question's topic words and every
+    number, and must not be an earlier question instead of this one."""
+    asked, new = _topic(question), _topic(rewritten)
+    lost = asked - new
+    if {w for w in lost if w.isdigit()}:
+        return False
+    if len(lost) > int(len(asked) * (1 - KEPT) + 1e-9):
+        return False
+    return not (lost and any(_topic(e) == new for e in earlier))
 
 
 def format_history(turns: Sequence[Turn], limit: int) -> str:
@@ -93,5 +130,12 @@ async def rewrite_question(
     cleaned = clean_reply(result.text)
     if cleaned is None:
         log.info("rewrite_unusable_reply")
+        return Rewrite(question, rewritten=False, used_llm=True)
+    earlier = [t.content for t in history if t.role == "user"]
+    if not keeps_the_question(question, cleaned, earlier):
+        log.warning("rewrite_changed_the_question")  # no text: it may be personal
+        return Rewrite(question, rewritten=False, used_llm=True)
+    if _topic(cleaned) <= _topic(question):
+        # nothing was added, so the question stood alone: the student's own words are better
         return Rewrite(question, rewritten=False, used_llm=True)
     return Rewrite(cleaned, rewritten=cleaned != question, used_llm=True)

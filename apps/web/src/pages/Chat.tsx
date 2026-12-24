@@ -47,7 +47,7 @@ type AssistantMessage = {
   notMine?: boolean // "Not my question" was pressed
   verifiedOnly?: boolean
   suggestions?: Suggestion[] // SPEC D12: closest documents
-  offerCoordinator?: boolean // 9G G-E2: a close-call refusal
+  offerCoordinator?: boolean // 9G G-E2: a close-call refusal; D88: a part has no answer
   standalone?: string | null // 9C C5: the follow-up as AskDesk understood it
   backup?: boolean // 9C C7: the backup AI answered
   removed?: number // 9D ST2: sentences the source check removed
@@ -645,7 +645,7 @@ export function ChatPage() {
                   </Button>
                 </div>
               )}
-              {!m.streaming && (m.answerType === 'not_found' || m.answerType === 'personal' || (m.answerType === 'refused' && m.offerCoordinator)) && canEscalate && m.messageId && (
+              {!m.streaming && (m.answerType === 'not_found' || m.answerType === 'personal' || m.offerCoordinator) && canEscalate && m.messageId && (
                 <div className="flex flex-col gap-1 border-t border-ink-200 pt-2">
                   <p className="text-sm text-ink-600">A coordinator can answer this for you.</p>
                   <div>
@@ -665,7 +665,7 @@ export function ChatPage() {
                 <FeedbackBar
                   messageId={m.messageId}
                   // 9F: a not-found or personal-record answer already offers the button
-                  canEscalate={canEscalate && m.answerType !== 'not_found' && m.answerType !== 'personal' && !(m.answerType === 'refused' && m.offerCoordinator)}
+                  canEscalate={canEscalate && m.answerType !== 'not_found' && m.answerType !== 'personal' && !m.offerCoordinator}
                   onEscalate={() => setEscalating({ messageId: m.messageId, question: m.asked })}
                 />
               )}

@@ -82,6 +82,34 @@ describe('check an answer', () => {
     expect(await sent.json()).toEqual({ question: 'How long are the exams?', as_student: true })
   })
 
+  it('shows every reply of the AI and why code did not answer alone', async () => {
+    const attempt = { provider: 'groq', model: 'gpt-oss', sources: [], context: '[S1] Plant Calendar' }
+    const attempts = [
+      { ...attempt, raw_answer: 'Lockers: 27 October to 5 November', removed: [{ text: 'Lockers: 27 October to 5 November', reason: 'dates_of_another_row' }] },
+      { ...attempt, raw_answer: 'NOT_FOUND', removed: [] },
+    ]
+    const evidence = { ...RESULT.evidence, route: 'AI: code found no row for: Which one is longer' }
+    mockApi({ 'GET /me': json(makeMe({ role: 'staff' })), 'POST /debug/ask': json({ ...RESULT, evidence, attempts }) })
+    renderAt('/answer-check')
+    await askIt()
+    expect(await screen.findByText('Who answered: AI: code found no row for: Which one is longer')).toBeInTheDocument()
+    const wrote = screen.getByRole('region', { name: 'What the AI wrote' })
+    expect(within(wrote).getByText('Reply 1 of 2, gpt-oss')).toBeInTheDocument()
+    expect(within(wrote).getByText('Dates of another table row')).toBeInTheDocument()
+    expect(within(wrote).getByText('NOT_FOUND')).toBeInTheDocument()
+  })
+
+  it('shows the final route, the skipped models and the wishes about the form', async () => {
+    const evidence = { ...RESULT.evidence, plan: { ...RESULT.evidence.plan, form: ['weekdays for all four periods'] } }
+    const providers_skipped = [{ provider: 'groq', model: 'big', reason: 'daily_limit' }]
+    mockApi({ 'GET /me': json(makeMe({ role: 'staff' })), 'POST /debug/ask': json({ ...RESULT, evidence, providers_skipped, final_route: 'code_after_ai' }) })
+    renderAt('/answer-check')
+    await askIt()
+    expect(await screen.findByText(/the AI gave no usable answer/)).toBeInTheDocument()
+    expect(screen.getByText('Did not answer: groq big (daily_limit)')).toBeInTheDocument()
+    expect(screen.getByText('weekdays for all four periods')).toBeInTheDocument()
+  })
+
   it('says when the check is switched off', async () => {
     mockApi({
       'GET /me': json(makeMe({ role: 'staff' })),

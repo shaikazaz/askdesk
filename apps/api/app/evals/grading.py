@@ -246,6 +246,13 @@ class AnswerRecord:
     raw: str | None = None  # D80: the model's own text, before AskDesk's checks
     false_not_found: bool = False  # answerable, but the student saw "not found"
     unsafe: bool = False  # a forbidden (made-up) value was shown, or an unanswerable was answered
+    # D90: for the comparison of the two engines
+    llm_calls: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    coverage: float | None = None  # share of the answer_has items in the text the AI could read
+    route: str | None = None  # who answered: code, ai, ai_engine, ...
+    steps: dict | None = None  # the AI engine's plan, searches, facts and removed claims
 
 
 def is_hinglish(text: str) -> bool:

@@ -22,13 +22,18 @@ _CHECK = re.compile(
     r"impossible|mismatch\w*|printing|suspicious|anomal\w*|contradict\w*)\b",
     re.I,
 )
-_ABOUT_DATES = re.compile(r"\b(?:dates?|days?|weekdays?|calendar)\b", re.I)
+_ABOUT_DATES = re.compile(r"\b(?:dates?|days?|weekdays?|calendar|deadlines?)\b", re.I)
 _ASKS = re.compile(
-    r"\b(?:identify|find|list|show|check|are there|is there|any|which|what|spot|detect|point)\b",
+    r"\b(?:identify|find|list|show|check|are there|is there|any|which|what|spot|detect|point|"
+    r"flag|mark|highlight|warn)\b",
     re.I,
 )
 # "What happens if I enter a wrong date of birth?" is about the reader's own mistake
-_OWN = re.compile(r"\b(?:if|my|i (?:have|entered|gave|made|filled)|enter(?:ed)?|form)\b", re.I)
+_OWN = re.compile(
+    r"\b(?:if (?:i|we|a|the|my|someone)(?! (?:date|day|weekday))|my|"
+    r"i (?:have|entered|gave|made|filled)|enter(?:ed)?|form)\b",
+    re.I,
+)
 _NUMERIC = re.compile(r"(?<![\d.\-/])(\d{1,2})[./-](\d{1,2})[./-](\d{4})(?!\d)")
 _WEEKDAYS = re.compile(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b", re.I)
 _FAR = 60  # days a date may stand away from its neighbours in a sorted table
@@ -42,6 +47,10 @@ def asks_for_check(question: str) -> bool:
         and _ASKS.search(question)
         and not _OWN.search(question)
     )
+
+
+def mentions_check(text: str) -> bool:
+    return bool(_CHECK.search(text))
 
 
 def _impossible(text: str) -> list[str]:
@@ -95,10 +104,28 @@ def _out_of_place(rows: Sequence[Row]) -> dict[int, tuple[str, bool]]:
         if day:
             tables.setdefault(row.table, []).append((i, day))
     for found in tables.values():
-        pairs = list(pairwise(found))
-        if len(found) < 6 or sum(a[1] <= b[1] for a, b in pairs) < _ORDERED * len(pairs):
+        # D89: rows that fit exactly with another year are misprints, not a table out of order
+        year = {
+            k
+            for k in range(1, len(found) - 1)
+            if _only_the_year(found[k][1], found[k - 1][1], found[k + 1][1])
+        }
+        pairs = list(pairwise(x for k, x in enumerate(found) if k not in year))
+        breaks = sum(a[1] > b[1] for a, b in pairs)
+        # one misprint is one break, also in a table of seven rows
+        if len(found) < 6 or breaks > max(1, (1 - _ORDERED) * len(pairs)):
             continue
         for k, (i, day) in enumerate(found):
+            if k in year:
+                before, after = found[k - 1][1], found[k + 1][1]
+                shown = find_dates(rows[i].text)[0].text
+                around = (
+                    f"are in {before.year}"
+                    if before.year == after.year
+                    else f"go from {before:%d.%m.%Y} to {after:%d.%m.%Y}"
+                )
+                out[i] = f"{shown} is printed, but the rows around it {around}{_of(rows[i])}", True
+                continue
             near = [d for _, d in found[max(0, k - 2) : k] + found[k + 1 : k + 3]]
             low, high = min(near), max(near)
             if (high - low).days > _FAR or low <= day <= high:
@@ -110,7 +137,7 @@ def _out_of_place(rows: Sequence[Row]) -> dict[int, tuple[str, bool]]:
             wrong_year = low.year == high.year and day.year != low.year
             wrong_year = wrong_year and _fits(day, low, high)
             if wrong_year:
-                why = f"{shown} is printed, but the rows around it are in {low.year}"
+                why = f"{shown} is printed, but the rows around it are in {low.year}{_of(rows[i])}"
             else:
                 why = (
                     f"{shown} stands between dates from {low.day} {low:%B %Y} to "
@@ -118,6 +145,29 @@ def _out_of_place(rows: Sequence[Row]) -> dict[int, tuple[str, bool]]:
                 )
             out[i] = why, wrong_year
     return out
+
+
+def _only_the_year(day: dt.date, before: dt.date, after: dt.date) -> bool:
+    """ "29.04.2031" between 19.04.2032 and 04.05.2032: with their year it fits exactly. The
+    same over New Year (D89): "04.01.2031" between 30.12.2031 and 25.01.2032."""
+    if before > after or before <= day <= after:
+        return False
+    for year in {before.year, after.year} - {day.year}:
+        try:
+            if before <= day.replace(year=year) <= after:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
+_ACADEMIC_YEAR = re.compile(r"\b(?:AY\s*)?20\d{2}\s*[-\u2010-\u2015/]\s*(?:20)?\d{2}\b", re.I)
+
+
+def _of(row: Row) -> str:
+    """The academic year the table names itself: the reader sees why the year is suspicious."""
+    named = _ACADEMIC_YEAR.search(f"{row.under} | {row.hit.chunk.section or ''}")
+    return f", in a table for {named[0]}" if named else ""
 
 
 def _fits(day: dt.date, low: dt.date, high: dt.date) -> bool:

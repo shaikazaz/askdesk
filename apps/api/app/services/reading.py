@@ -13,9 +13,10 @@ as far as the free AI can take it (about 6,000 tokens in one request):
 Every chunk comes from permissions.visible_chunks(): the one permission filter (SPEC D1).
 """
 
+import datetime as dt
 import re
 import uuid
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 
@@ -25,10 +26,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.ingest.chunking import count_tokens
 from app.models import Chunk, Document
+from app.providers.base import Embedder
 from app.services.context import Context, build_context
 from app.services.evidence import ROW_DOCUMENTS, Evidence, current_pieces, gather
+from app.services.meaning import Asked as Understood
+from app.services.meaning import Meaning, find
 from app.services.permissions import Viewer, visible_chunks
-from app.services.plan import Plan, enough_words, other_dates, words_to_search
+from app.services.plan import Plan, enough_words, finish_plan, other_dates, words_to_search
 from app.services.retrieve import Retrieval
 from app.services.rows import rows_of
 from app.services.search import ROW_MARKER, SearchHit, any_word_query, search_in_document
@@ -180,14 +184,58 @@ async def read_evidence(
         pieces = await _pieces(session, viewer, document_id, preview_drafts)
         out[document_id] = [SearchHit(c, hit.document, 0.0, None, None, None) for c in pieces]
     evidence = gather(question, out, years=found.years, also=found.queries)
-    plan = evidence.plan
-    if plan and (plan.complete or plan.disputed) and plan.kind not in ("check", "totals", "days"):
-        same = await _same_facts(session, viewer, plan, out, preview_drafts)
-        others = current_pieces({**out, **same}, found.years)
+    await _look_for_other_dates(session, viewer, evidence.plan, out, found, preview_drafts)
+    return evidence
+
+
+async def _look_for_other_dates(
+    session: AsyncSession,
+    viewer: Viewer,
+    plan: Plan | None,
+    read: Mapping[uuid.UUID, Sequence[SearchHit]],
+    found: Retrieval,
+    preview: bool,
+) -> None:
+    checked = plan and (plan.complete or plan.disputed or plan.looked_up)
+    if plan and checked and plan.kind not in ("check", "totals", "days"):
+        same = await _same_facts(session, viewer, plan, read, preview)
+        others = current_pieces({**read, **same}, found.years)
         plan.conflicts += other_dates(
             plan, [r for k in same if k in others for r in rows_of(same[k])]
         )
-    return evidence
+
+
+async def read_by_meaning(
+    session: AsyncSession,
+    viewer: Viewer,
+    question: str,
+    asked: Understood,
+    found: Retrieval,
+    evidence: Evidence,
+    embedder: Embedder,
+    *,
+    preview_drafts: bool = False,
+    today: dt.date | None = None,
+) -> Meaning:
+    """D91: the rows that mean what the AI understood (services/meaning.py), with the same
+    care as the rows found by words: printed dates that can't be right are marked, and other
+    documents with another date are shown."""
+    meaning = await find(
+        asked,
+        question,
+        evidence.pieces,
+        embedder,
+        relative=bool(found.date_notes),
+        today=today,
+    )
+    plan = meaning.plan
+    if plan and plan.kind in ("fields", "list", "overview"):
+        finish_plan(plan, question, evidence.pieces)
+        if plan.kind == "fields":  # a list of 20 events is not compared one by one
+            await _look_for_other_dates(
+                session, viewer, plan, evidence.pieces, found, preview_drafts
+            )
+    return meaning
 
 
 SAME_FACT_PIECES = 20  # of all other documents, for one fact

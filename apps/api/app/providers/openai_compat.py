@@ -84,6 +84,11 @@ class OpenAICompatibleLLM:
         }
         if stream:
             body["stream_options"] = {"include_usage": True}
+        if self.provider == "openai":  # its newer models refuse the two older fields
+            body["max_completion_tokens"] = body.pop("max_tokens")
+            del body["temperature"]
+        if schema := options.get("json_schema"):
+            body |= self._json_format(schema)
         effort = options.get("reasoning_effort")
         if effort and self.provider == "groq":  # Ollama's endpoint has no such field
             # gpt-oss has no "none": "low" is its smallest setting
@@ -91,6 +96,15 @@ class OpenAICompatibleLLM:
                 effort = "low"
             body["reasoning_effort"] = effort
         return body
+
+    def _json_format(self, schema: dict) -> dict:
+        """D90: ask for JSON of this schema, as far as the provider can force it. The reply is
+        validated by the caller in every case."""
+        if self.provider == "claude":  # its compatible endpoint has no response_format
+            return {}
+        if self.provider == "groq" and not self.model.startswith("openai/gpt-oss"):
+            return {"response_format": {"type": "json_object"}}
+        return {"response_format": {"type": "json_schema", "json_schema": schema}}
 
     def _check_usage(self, messages: Sequence[ChatMessage], usage: LLMUsage) -> None:
         if not self.warn_on_truncation or usage.prompt_tokens is None:
@@ -199,7 +213,11 @@ def _raise_for_status(provider: str, response: httpx.Response) -> None:
         # Groq's free tier has per-minute AND per-day limits; only the per-minute one is worth
         # waiting for. Its message says which ("tokens per day (TPD)", "requests per day").
         if "per day" in response.text.lower():
-            raise LLMNoRetry(f"{provider}: daily limit reached (HTTP 429)", kind="daily_limit")
+            raise LLMNoRetry(
+                f"{provider}: daily limit reached (HTTP 429)",
+                kind="daily_limit",
+                wait=_seconds(response.headers.get("retry-after")),
+            )
         raise LLMBusy(
             f"{provider}: rate limited (HTTP 429)",
             wait=_seconds(response.headers.get("retry-after")),
@@ -298,6 +316,33 @@ def build_gemini(s: Settings) -> OpenAICompatibleLLM:
         base_url=s.GEMINI_BASE_URL,
         model=s.GEMINI_MODEL,
         api_key=_key(s, "GEMINI_API_KEY"),
+        **_common(s, cloud=True),
+    )
+
+
+def _model(s: Settings, name: str) -> str:
+    value = getattr(s, name).strip()
+    if not value:
+        raise ProviderNotAvailableError(f"{name} is not set: put the model's name in .env")
+    return value
+
+
+def build_openai(s: Settings) -> OpenAICompatibleLLM:
+    return OpenAICompatibleLLM(
+        provider="openai",
+        base_url=s.OPENAI_BASE_URL,
+        model=_model(s, "OPENAI_MODEL"),
+        api_key=_key(s, "OPENAI_API_KEY"),
+        **_common(s, cloud=True),
+    )
+
+
+def build_claude(s: Settings) -> OpenAICompatibleLLM:
+    return OpenAICompatibleLLM(
+        provider="claude",
+        base_url=s.CLAUDE_BASE_URL,
+        model=_model(s, "CLAUDE_MODEL"),
+        api_key=_key(s, "ANTHROPIC_API_KEY"),
         **_common(s, cloud=True),
     )
 

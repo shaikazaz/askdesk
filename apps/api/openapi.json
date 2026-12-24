@@ -4448,6 +4448,23 @@
             ],
             "title": "Raw Answer"
           },
+          "attempts": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Attempts",
+            "description": "Every AI reply with the sources it had, first to last (D87)",
+            "default": []
+          },
+          "ai": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Ai",
+            "description": "ANSWER_ENGINE=ai: plan, searches, facts, removed claims (D90)",
+            "default": {}
+          },
           "dropped": {
             "items": {
               "$ref": "#/components/schemas/Dropped"
@@ -4455,6 +4472,28 @@
             "type": "array",
             "title": "Dropped",
             "default": []
+          },
+          "providers_skipped": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Providers Skipped",
+            "description": "AI models that did not answer this question, and why (D88)",
+            "default": []
+          },
+          "final_route": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Route",
+            "description": "code, ai, ai_and_code, code_after_ai, weak_search, check_removed, ..."
           },
           "answer_type": {
             "type": "string",

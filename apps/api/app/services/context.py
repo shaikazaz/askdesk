@@ -138,8 +138,10 @@ def build_context(
     budget: int = 6000,
     max_sources: int | None = None,
     max_per_document: int | None = None,
+    keep_all: bool = False,
 ) -> Context:
-    """hits: best first. None = no limit."""
+    """hits: best first. None = no limit. keep_all (D89): also a piece that stands in another
+    one: code cites every row by its own piece."""
     chosen: list[Source] = []
     keys: list[str] = []
     per_document: dict = {}
@@ -149,7 +151,7 @@ def build_context(
             break
         key = _key(hit.chunk.content)
         # 9C2 AN8: whole words: "fee rs 500" is not part of "fee rs 5000"
-        if not key or any(f" {key} " in f" {k} " for k in keys):
+        if not key or (not keep_all and any(f" {key} " in f" {k} " for k in keys)):
             continue  # duplicate (or part of a source we already have)
         if max_per_document is not None and (
             per_document.get(hit.document.id, 0) >= max_per_document

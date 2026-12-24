@@ -23,13 +23,13 @@ FAKE = "fake"
 # Dev and test only: a fixed, publicly known key, so local 2FA secrets survive restarts. The
 # app refuses to start with it when ENV=production (SPEC A10).
 DEV_TOTP_ENCRYPTION_KEY = base64.urlsafe_b64encode(b"askdesk-dev-only-totp-key-32byte").decode()
-KNOWN_LLM_PROVIDERS = {"ollama", "groq", "gemini", FAKE}
+KNOWN_LLM_PROVIDERS = {"ollama", "groq", "gemini", "openai", "claude", FAKE}
 # 9E E3 (pending owner approval): only gpt-oss-20b is measured (8A/8B); the other two are
 # fallbacks until the owner's Groq checks confirm them.
 DEFAULT_GROQ_MODELS = ("openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b")
-# 9C Q10: providers that are billed per use, not a free daily quota (none is built yet;
-# Claude can be added later through config).
-PAID_LLM_PROVIDERS = frozenset({"claude"})
+# 9C Q10, D90: providers that are billed per use, not a free daily quota. The app refuses them
+# unless ALLOW_PAID_LLM=true.
+PAID_LLM_PROVIDERS = frozenset({"claude", "openai"})
 # Groq's free tier: 100 requests a day per model; keep a margin for retries and evals.
 SAFE_FREE_DAILY_LLM_CALLS = 90
 # 9C2 QA9: the .env.example database password and other obvious ones
@@ -81,6 +81,15 @@ class Settings(BaseSettings):
     # OpenAI-compatible endpoints (SPEC E1). Ollama's is OLLAMA_BASE_URL + "/v1".
     GROQ_BASE_URL: str = "https://api.groq.com/openai/v1"
     GEMINI_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+    # D90: OpenAI and Claude cost money per call, and they get the text of your documents. Both
+    # stay off until ALLOW_PAID_LLM=true, and their model names have no default.
+    ALLOW_PAID_LLM: bool = False
+    OPENAI_API_KEY: SecretStr | None = None
+    OPENAI_MODEL: str = ""
+    OPENAI_BASE_URL: str = "https://api.openai.com/v1"
+    ANTHROPIC_API_KEY: SecretStr | None = None
+    CLAUDE_MODEL: str = ""
+    CLAUDE_BASE_URL: str = "https://api.anthropic.com/v1"  # its OpenAI-compatible endpoint
     # Answer generation (SPEC E1, E6)
     LLM_TIMEOUT_SECONDS: float = 180  # a cold local model can take a while to load
     CLOUD_LLM_TIMEOUT_SECONDS: float = 30  # Groq, Gemini (9C2 AN4)
@@ -171,6 +180,20 @@ class Settings(BaseSettings):
     # D86: when code found every fact the question asks for, answer with those rows and do not
     # call the AI at all (services/plan.py)
     ANSWER_BY_CODE: bool = True
+    # D91: when the rules of services/plan.py do not understand a question, one short AI call
+    # says what it means and the table rows are looked up by meaning (services/meaning.py)
+    UNDERSTAND_BY_AI: bool = True
+    # D90: who understands the question. "classic": the rules in services/plan.py first, then
+    # the AI. "ai": an AI plans, reads, writes and checks (services/ai_rag); when it can't (no
+    # provider, a limit), the classic way answers.
+    ANSWER_ENGINE: Literal["classic", "ai"] = "classic"
+    AI_MAX_ROUNDS: int = Field(default=3, ge=1, le=5)  # searches for one question
+    AI_MAX_CALLS: int = Field(default=8, ge=4, le=15)  # AI calls for one question
+    AI_MAX_SECONDS: float = Field(default=240, ge=10)  # after this no new search is started
+    # Together with the prompt itself these two stay under Groq's free 8,000 tokens a minute
+    # (our own token estimate runs about a third low, D81).
+    AI_MAX_TOKENS: int = Field(default=2000, ge=500)  # of one JSON reply
+    AI_EVIDENCE_TOKENS: int = Field(default=2600, ge=500)  # document text of one search
     # At most this many chunks of one document in the answer context (owner, 2026-12-16):
     # one long document (the AY 2025-26 calendar had 5 of 8 sources in Q4) must not crowd
     # out short circulars. The freed places go to the next documents in the ranking.
@@ -363,6 +386,15 @@ class Settings(BaseSettings):
             raise ValueError(f"unknown LLM providers: {sorted(unknown)}")
         return value
 
+    @model_validator(mode="after")
+    def _paid_only_on_purpose(self) -> "Settings":
+        paid = sorted(set(self.LLM_PROVIDERS) & PAID_LLM_PROVIDERS)
+        if paid and not self.ALLOW_PAID_LLM:
+            raise ValueError(
+                f"{paid} cost money for every call. Set ALLOW_PAID_LLM=true to use them"
+            )
+        return self
+
     @field_validator("SEARCH_REWRITE_PROVIDERS")
     @classmethod
     def _check_rewrite_providers(cls, value: list[str]) -> list[str]:
@@ -444,7 +476,12 @@ class Settings(BaseSettings):
         db_password = make_url(self.DATABASE_URL).password or ""
         if db_password.lower() in WEAK_DB_PASSWORDS:
             problems.append("DATABASE_URL uses the example database password")
-        for name, provider in (("GROQ_API_KEY", "groq"), ("GEMINI_API_KEY", "gemini")):
+        for name, provider in (
+            ("GROQ_API_KEY", "groq"),
+            ("GEMINI_API_KEY", "gemini"),
+            ("OPENAI_API_KEY", "openai"),
+            ("ANTHROPIC_API_KEY", "claude"),
+        ):
             secret = getattr(self, name)
             value = secret.get_secret_value() if secret is not None else ""
             if provider in self.LLM_PROVIDERS and (not value or value.startswith("your-")):

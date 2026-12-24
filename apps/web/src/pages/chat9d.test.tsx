@@ -202,6 +202,16 @@ describe('personal records (9E E2)', () => {
     expect(within(article).getByRole('button', { name: 'Ask a coordinator' })).toBeInTheDocument()
   })
 
+  it('a partial answer offers the coordinator once (D88)', async () => {
+    const text = 'Locker registration: 28.10.2031 [S1].\n\nI found nothing I could check about: canteen menu.'
+    mockApi({ 'GET /me': json(makeMe()), 'POST /ask': answer(text, { answer_type: 'answer', partial: true, offer_coordinator: true }) })
+    renderAt('/chat')
+    await ask('locker registration and canteen menu')
+    const article = await screen.findByRole('article', { name: 'Answer' })
+    expect(within(article).getByText('Partial answer')).toBeInTheDocument()
+    expect(within(article).getAllByRole('button', { name: 'Ask a coordinator' })).toHaveLength(1)
+  })
+
   it("someone else's records: refused, and no coordinator offer", async () => {
     mockApi({ 'GET /me': json(makeMe()), 'POST /ask': answer("AskDesk can't share marks, attendance or contact details of other people.", { answer_type: 'refused' }, []) })
     renderAt('/chat')
