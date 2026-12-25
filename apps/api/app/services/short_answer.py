@@ -203,9 +203,13 @@ NO_WORD_OF_IT = re.compile(
 )
 
 
+_GROUPED = re.compile(r"\[\s*S\d+\s*[,;]", re.I)
+
+
 def cleaned(reply: str, question: str, sources: Mapping[int, Source]) -> str:
     """The reply with a source for each sentence that is quoted from one; "" for "not found"."""
-    # "(S1)" and a bare "S1" are markers too
+    # "[S4,S5]" is two markers, "(S1)" and a bare "S1" are markers too
+    reply = check_citations(reply, set(sources)).text if _GROUPED.search(reply) else reply
     text = re.sub(r"\(\s*(S\d+)\s*\)|(?<![\w\[.-])(S\d+)\b(?!\])", r"[\1\2]", reply.strip())
     if looks_not_found(text) or NOT_FOUND in text or NO_WORD_OF_IT.search(text):
         return ""

@@ -1451,3 +1451,14 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Tests:** test_day_and_rule.py (invented documents), test_short_answer.py.
 **Interview Q1:** *Why show a quote instead of an answer?* A 3B model often picks the wrong Yes or No. The sentence of the policy can't be wrong, and the student can judge it.
 **Interview Q2:** *What did you learn from the CGPA question?* My first fix showed a "No" that the check had hidden. It was true for one rule and false for the next line. So I read every changed answer against the document, not only the score.
+
+## Conditions, parts, periods and clock times (D95, 2026-12-25)
+**Feature/why:** six wrong answers on the real calendar had one pattern: code said "complete" after it had dropped a word it did not understand ("8th semester", "begin", "how many days after", "odd", "timing").
+**How it works:**
+- `services/conditions.py`: `condition_of` reads the limit of a row, `group_in` the group in the question, `holds` compares them; `rows_for_asker` removes rows for others, `with_exceptions` shows the rule with its exception.
+- `services/plan.py`: `_by_name` (whole printed names), `_by_gap` and `gap_fact` (days), `no_time` and `told_without_time` (clock times), `in_semester`.
+- `services/periods.py`: `periods_in` finds the first and last day of a semester. `services/evidence.py`: `_semester_of_rows`.
+- `services/request.py`: `asks_clock`, `_NEXT_QUESTION`. `services/rewrite.py`: `other_semester`. `services/meaning.py`: `_counted`, year check. `services/short_answer.py`: "[S4,S5]" is two markers.
+**Tests:** test_conditions_and_parts.py (invented calendar), test_calendar_regression.py (R01 to R15, real PDF, skips without it).
+**Interview Q1:** *Why was a correct answer rejected?* Three small causes together: the word "Tentative" hid the row, the name was split at its commas, and the marker "[S4,S5]" was not read. The check itself was right, so I did not weaken it.
+**Interview Q2:** *Why does code count days and choose the period?* A language model guesses numbers. Code reads the two printed dates, subtracts them and shows both, so a student can check it.

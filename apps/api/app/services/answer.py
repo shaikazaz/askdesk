@@ -92,7 +92,7 @@ from app.services.permissions import Viewer, document_filter
 from app.services.personal_records import classify as classify_personal
 from app.services.personal_records import close_call as personal_close_call
 from app.services.personal_records import reply_for as personal_reply
-from app.services.plan import closest_facts, own_branch_first, proved
+from app.services.plan import closest_facts, own_branch_first, proved, told_without_time
 from app.services.prompts import answer_messages, format_today, today_in_kolkata
 from app.services.query_rewrite import rewrite_for_search
 from app.services.reading import (
@@ -854,6 +854,7 @@ async def _from_rows(ctx: AskContext, evidence: Evidence, asker) -> Event | None
             provider=provider,
             model=model,
             conflict=bool(evidence.differences or (evidence.plan and evidence.plan.conflicts)),
+            partial=bool(evidence.plan and evidence.plan.partial),
         ),
     )
 
@@ -1068,6 +1069,8 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             evidence.pieces,
             lambda d: profiles.fit(profiles.applies_of(d.applies_to), asker) == "match",
         )
+    if told := told_without_time(evidence.plan, evidence.pieces):  # D95: "exam timings"
+        evidence = replace(evidence, plan=told)
     if s.UNDERSTAND_BY_AI and not (
         evidence.direct or found.weak or found.catalog_text or ctx.verified_only
     ):
@@ -1087,6 +1090,8 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
                 ),
             )
             return
+    if told := told_without_time(evidence.plan, evidence.pieces):
+        evidence = replace(evidence, plan=told)
     catalog_tokens = count_tokens(found.catalog_text) if found.catalog_text else 0
     budget = max(s.CONTEXT_TOKEN_BUDGET - catalog_tokens, s.CONTEXT_TOKEN_BUDGET // 3)
     reading = await read_documents(  # D81: whole documents when they fit

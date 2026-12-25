@@ -65,6 +65,44 @@ _TAIL = re.compile(
 )
 
 
+# D95: a time of day is not a date: "exam timings", "at what time", "how many hours"
+_CLOCK = re.compile(
+    r"\b(?:(?:exact|daily|exam)\s+)*timings?\b|\b(?:at|from|by)?\s*(?:what|which)\s+(?:exact\s+)?time\b"
+    r"|\btime of (?:the )?day\b"
+    r"|\b(?:start(?:ing)?|end(?:ing)?|reporting|clock|exact|daily)\s+times?\b"
+    r"|\bhow many hours\b|\bkitne baje\b",
+    re.I,
+)
+_TIME_OF_DAY = re.compile(
+    r"\b\d{1,2}:\d{2}\b|\b\d{1,2}(?:[.:]\d{2})?\s*(?:a\.?m|p\.?m|hrs|noon)\b"
+    r"|(?<![\d.])\d{1,2}\.\d{2}\s*(?:to|[-\u2010-\u2015])\s*\d{1,2}\.\d{2}(?![\d.])",
+    re.I,
+)
+# "when does the even semester begin": the start of a semester is a fact of its own (D95)
+_SEMESTER_STARTS = re.compile(
+    r"\bsem(?:ester)?s?\s+(?:begin|start|commence|open)s?\b"
+    r"|\b(?:start|beginning|commencement|opening)\s+of\s+(?:the\s+)?(?:\w+\s+)?sem(?:ester)?s?\b",
+    re.I,
+)
+
+
+def asks_clock(question: str) -> bool:
+    return bool(_CLOCK.search(question))
+
+
+def without_clock(question: str) -> str:
+    return " ".join(_CLOCK.sub(" ", question).split())
+
+
+def has_clock(text: str) -> bool:
+    return bool(_TIME_OF_DAY.search(text))
+
+
+_NEXT_QUESTION = re.compile(
+    r",?\s+(?:and|but)\s+(?=(?:also\s+)?(?:when|what|which|how|who|whom|where|why)\b)", re.I
+)
+
+
 @dataclass
 class Request:
     facts: list[str] = field(default_factory=list)  # phrases to look up
@@ -118,7 +156,14 @@ def read_request(
     )
     form, pointers = form_words(words_of, names)
     lookup = []
+    sentences = []
     for one in filter(str.strip, sentence.split(question)):
+        # D95: "when does the semester begin and what is the hostel fee?": the second half is
+        # for a reader, the first one is not
+        parts = _NEXT_QUESTION.split(one)
+        mixed = len({bool(judged.search(p)) for p in parts}) == 2
+        sentences += parts if mixed else [one]
+    for one in sentences:
         if judged.search(one):
             out.judged.append(one.strip())
         else:
@@ -132,7 +177,10 @@ def read_request(
         if not words:
             continue
         rest = words - form
-        if rest <= EDGES:
+        if rest == {"start"} and _SEMESTER_STARTS.search(phrase):
+            edged |= rest
+            phrases.append(_without(phrase, pointers, words_of))
+        elif rest <= EDGES:
             bare |= rest
             out.form.append(phrase.strip(" .,;:?"))
         else:

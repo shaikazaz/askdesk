@@ -31,7 +31,17 @@ from app.services.dates import MONTHS
 from app.services.durations import dates_in, ranges_in
 from app.services.focus import academic_years_in, is_other_year
 from app.services.grounding import missing_parts, without_missing
-from app.services.plan import Fact, Plan, closest_facts, enough_words, make_plan, words_of
+from app.services.periods import Period, inside, outside_note, without_period
+from app.services.plan import (
+    Fact,
+    Plan,
+    closest_facts,
+    enough_words,
+    make_plan,
+    named_scopes,
+    semester_periods,
+    words_of,
+)
 from app.services.request import form_words
 from app.services.rows import (
     ODD_EVEN,
@@ -296,6 +306,11 @@ class RowChoice:
     named: str  # the cell value the question names ("Directorate of Student Affairs"), or ""
     complete: bool  # code understood the whole question: these rows ARE the answer
     title: str
+    periods: tuple[Period, ...] = ()  # D95: "during the odd semester": the dates that count
+    outside: int = 0  # rows of the same name before or after them
+
+    def proof(self) -> list[Row]:
+        return [r for p in self.periods for r in (p.first, p.last)]
 
     def missing_in(self, answer: str) -> list[Row]:
         """The rows the answer does not name (most words of the name must be there)."""
@@ -381,6 +396,13 @@ def choose_rows(
             topic = {w[:5] for w in set(plain(question).split()) - _PLAIN if len(w) > 3}
             topic -= {w for w in topic if w.isdigit()}
             fits = [r for r in fits if any(w[:5] in topic for w in plain(r.about).split())]
+        periods, all_of_it = (
+            _semester_of_rows(question, fits, rows, pieces) if not months else ([], 0)
+        )
+        if periods:
+            fits = inside(periods, fits)
+        elif periods == [] and not months:
+            fits = _of_semester(question, fits)
         if not fits or len(fits) > MAX_ROWS:
             continue
         columns = {w for r in fits for name in r.cells for w in plain(name).split()}
@@ -388,7 +410,7 @@ def choose_rows(
         # the sentences that ask for the rows: "I'm planning activities. Show me all events of
         # the Directorate ..." has its request in the second one (D86)
         asking = [q for q in re.split(r"(?<=[.?!])\s+", question) if _asks_rows(q, named)]
-        left = set(plain(" ".join(asking) or question).split())
+        left = set(plain(without_period(" ".join(asking) or question)).split())
         left -= _PLAIN | columns | set(plain(named).split())
         left -= {w for w in left if w.isdigit() or (named and _is_short_for(w, named))}
         if all(plain(r.name) != plain(named) for r in fits):
@@ -396,7 +418,12 @@ def choose_rows(
             # show them (D88). A question that names a record itself is the planner's
             layout, _ = form_words(words_of, [r.name for r in fits])
             left -= {w for w in left if words_of(w) <= layout}
-        found.append(RowChoice(fits, named, bool(named) and not left, title))
+        understood = bool(named) and not left and periods is not None
+        found.append(
+            RowChoice(
+                fits, named, understood, title, tuple(periods or ()), max(all_of_it - len(fits), 0)
+            )
+        )
     if not found:
         return None
     # the newest of the documents that have (nearly) all of them: an old calendar may list more
@@ -405,6 +432,29 @@ def choose_rows(
         (c for c in found if len(c.rows) * 2 >= most),
         key=lambda c: (bool(c.named), c.rows[0].hit.document.doc_date or dt.date.min),
     )
+
+
+def _semester_of_rows(
+    question: str,
+    fits: Sequence[Row],
+    rows: Sequence[Row],
+    pieces: Mapping[object, Sequence[SearchHit]],
+) -> tuple[list[Period] | None, int]:
+    """(the dates of the semester the question names, how many rows there were). []: it names
+    none, or the rows stand under a semester themselves. None: its dates are unknown."""
+    if any(r.semester for r in fits):
+        return [], 0
+    periods = semester_periods(question, rows)
+    if periods is None:  # the events in one document, the semester's dates in the calendar
+        for hits in pieces.values():
+            if periods := semester_periods(question, rows_of(hits)):
+                break
+    return periods, len(fits)
+
+
+def _of_semester(question: str, fits: Sequence[Row]) -> list[Row]:
+    named = named_scopes(question)
+    return [r for r in fits if not named or r.semester in named]
 
 
 def _asks_rows(sentence: str, named: str) -> bool:
@@ -696,7 +746,7 @@ class Evidence:
         only the chosen rows: eight rows from three pages, not three pages."""
         first = {f.hit.chunk.id: f.hit for d in self.differences for f in d.facts}
         by_piece: dict[object, list[Row]] = {}
-        chosen = list(self.rows.rows) if self.rows else []
+        chosen = [*self.rows.rows, *self.rows.proof()] if self.rows else []
         if self.plan and not (self.rows and self.plan.open):
             # D87: a cell value named in the question ("Examination Registration") chose its two
             # rows, and nothing pointed the AI to the other facts the plan had found
@@ -902,11 +952,27 @@ def completed(
         rows.sort(key=lambda r: r.day)
         if rows:
             lead = "Also in the same table:" if answer else f"{choice.title} lists {len(rows)}:"
+            if (
+                choice.periods
+                and not answer
+                and all(r.hit.chunk.id in number for r in choice.proof())
+            ):
+                when = "; ".join(
+                    p.text()
+                    + "".join(
+                        f" [S{n}]"
+                        for n in dict.fromkeys(number[r.hit.chunk.id] for r in (p.first, p.last))
+                    )
+                    for p in choice.periods
+                )
+                lead = f"{choice.title} lists {len(rows)} in this period: {when}."
             parts.append(
                 "\n".join(
                     [lead] + [f"- {r.line(choice.named)} [S{number[r.hit.chunk.id]}]" for r in rows]
                 )
             )
+            if not answer and (note := outside_note(choice.outside)):
+                parts.append(note)
             added.append("rows")
     by_plan = not answer and plan is not None and plan.disputed  # it shows both dates itself
     for d in [] if by_plan else evidence.differences:

@@ -27,7 +27,9 @@ from app.providers.base import Embedder
 from app.providers.chain import DataScope, LLMChain
 from app.services.ai_rag.calls import AIFailed, Budget, ask_json
 from app.services.claims import initials_have, named_in, says_word
+from app.services.conditions import rows_for_asker, with_exceptions
 from app.services.datecheck import WEEKDAY_FULL, find_dates, printed_weekdays
+from app.services.periods import Period, inside, outside_note
 from app.services.plan import (
     COMMON_WORDS,
     MAX_FACTS,
@@ -35,16 +37,24 @@ from app.services.plan import (
     Fact,
     Plan,
     about_it,
+    asks_length,
+    between_two,
     check_plan,
     dated_elsewhere,
     fact_of,
     find_scopes,
+    gap_fact,
+    in_semester,
+    no_time,
+    of_the_year,
     only_for,
     other_kind,
     other_semester_note,
+    semester_periods,
     title_of,
     total_row,
     totals_plan,
+    with_length,
     words_of,
 )
 from app.services.prompts import load_prompt
@@ -337,6 +347,7 @@ async def _facts(
         for thing in things:
             if not any(found[(scope, thing)] for scope in scopes):
                 rest = _rows_for(thing, [r for r in dated if r.semester is None], vectors, names)
+                rest = in_semester(question, rest, rows) or []  # D95: "during the odd semester"
                 if rest:
                     found[(None, thing)] = rest
                     for scope in scopes:
@@ -346,7 +357,8 @@ async def _facts(
     for (scope, thing), rows_found in found.items():
         if not rows_found:
             plan.missing.append(f"{thing}{f' ({scope} semester)' if scope else ''}")
-        for row in rows_found:
+        shown = [x for row in rows_found for x in with_exceptions(row, rows, words_of)]
+        for row in shown:
             if (key := (row.hit.chunk.id, row.text)) not in seen:
                 seen.add(key)
                 plan.facts.append(fact_of(row, row.semester))
@@ -362,6 +374,15 @@ async def _facts(
         return plan
     plan.missing += _no_date_asked(question)
     printed = list(plan.facts)
+    if asks_length(question):  # D95: two dates are no answer to "how many days"
+        plan.facts += _counted(question, printed)
+        if plan.facts == printed:
+            plan.missing.append("the number of days")
+        else:
+            plan.facts = (
+                [f for f in plan.facts if f.calculated] if len(printed) == 1 else plan.facts
+            )
+        return plan
     if claimed and len({f.rows[0].days for f in printed}) == 1:
         plan.facts += _compared(question, printed[0].rows[0])
     if asked.extremes and len(printed) > 1:
@@ -407,6 +428,27 @@ def _compared(question: str, row: Row) -> list[Fact]:
         text = f"{day:%d.%m.%Y} is a {WEEKDAY_FULL[day.weekday()]}"
         text += ", as printed" if right else f", but the document prints {WEEKDAY_FULL[weekday]}"
         out.append(Fact(WORKED_OUT, text, (row,), True))
+    return out
+
+
+def _counted(question: str, facts: Sequence[Fact]) -> list[Fact]:
+    """The number of days between the two rows found, or from the first to the last day of one
+    period."""
+    out = []
+    if len(facts) == 1:
+        if between_two(question):
+            return []
+        counted = with_length(facts[0])
+        return [counted] if counted.calculated else []
+    for group in dict.fromkeys(f.group for f in facts):
+        two = [f.rows[0] for f in facts if f.group == group]
+        if len(facts) == 2:
+            two = [f.rows[0] for f in facts]
+        if len(two) == 2:
+            first, last = sorted(two, key=lambda r: r.days)
+            if first.days[-1] < last.days[0]:
+                fact = gap_fact(question, first, last, first.days[-1], last.days[0], WORKED_OUT)
+                out += [fact] if fact not in out else []
     return out
 
 
@@ -558,7 +600,8 @@ async def _list(
     if (asked.start or asked.end) and not months:
         return None  # a period that was not understood is never left out in silence
     months = _in_question(months, question, rows)
-    lead = named_office = period = ""
+    lead = named_office = period = outside = ""
+    periods: list[Period] | None = None
     if asked.office:
         chosen = []
         for table in tables:
@@ -585,7 +628,14 @@ async def _list(
             chosen = [r for r in chosen if any(o and o <= words_of(r.text) for o in own)]
     named = [s for s in find_scopes(question, chosen) if s]
     if re.search(r"\b(?:odd|even)\b", question, re.I):
-        chosen = [r for r in chosen if r.semester in named]
+        if any(r.semester for r in chosen):
+            chosen = [r for r in chosen if r.semester in named]
+        elif not months:  # D95: a table without semesters: the dates of the semester decide
+            periods = semester_periods(question, rows)
+            if not periods:
+                return None
+            every, chosen = len(chosen), inside(periods, chosen)
+            outside = outside_note(every - len(chosen))
     undated = [r for r in chosen if not r.days]
     if months:
         ((first, last),) = months
@@ -612,7 +662,10 @@ async def _list(
     plan.facts = [
         Fact("" if months else title_of(r, r.semester), r.line(named_office), (r,)) for r in chosen
     ]
-    notes = []
+    plan.facts += [
+        Fact("Dates that were counted", p.text(), (p.first, p.last), True) for p in periods or ()
+    ]
+    notes = [outside] if outside else []
     if left_out:
         notes.append(
             f"The {named_office} has {left_out} more entries{period}; their names do not say "
@@ -717,6 +770,7 @@ async def find(
         rows = rows_of(hits)
         if not any(r.cells for r in rows):
             continue
+        rows = rows_for_asker(question, rows, words_of)  # D95: for whom each row holds
         if kind == "wrong_dates":
             plan = check_plan(rows)
         elif kind == "timeline":
@@ -736,12 +790,16 @@ async def find(
             plan = await _facts(asked, question, rows, embedder, today)
         if plan is None or not (plan.facts or plan.lead):
             continue
+        own_year = find_dates(question) or of_the_year(question, plan, titles=True)
+        if plan.kind == "fields" and not own_year:
+            continue  # D95: "Convocation 2028" is not the one of 2027
         if best is None or len(plan.missing) < len(best.missing):
             best = plan
         if plan.complete:
             break
     if best is not None and best.kind == "fields":
         best.conflicts = dated_elsewhere(best, pieces)
+        no_time(best, question)
         if not (today and _NEXT.search(question)):
             best.note = other_semester_note(question, best, pieces)
     out.plan = best

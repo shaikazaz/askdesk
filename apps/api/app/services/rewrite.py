@@ -99,6 +99,29 @@ def clean_reply(reply: str) -> str | None:
     return text
 
 
+_SEMESTER = re.compile(r"\b(odd|even)\b", re.I)
+_SEMESTER_WORDS = frozenset(("odd", "even", "sem", "semes", "about"))
+
+
+def other_semester(question: str, history: Sequence[Turn]) -> str | None:
+    """D95: "and in the even semester?" after a question about the odd one: the same question
+    with the other word. No AI is needed for that, and a small one gets it wrong."""
+    named = {m.lower() for m in _SEMESTER.findall(question)}
+    if len(named) != 1 or not _topic(question) <= _SEMESTER_WORDS:
+        return None
+    (semester,) = named
+    for turn in reversed(history):
+        if turn.role != "user" or not _topic(turn.content) - _SEMESTER_WORDS:
+            continue
+        before = {m.lower() for m in _SEMESTER.findall(turn.content)}
+        if len(before) == 1:
+            return _SEMESTER.sub(semester, turn.content)
+        if not before and not re.search(r"\bsem", turn.content, re.I):
+            return f"{turn.content.rstrip(' ?.!')} for the {semester} semester?"
+        return None
+    return None
+
+
 async def rewrite_question(
     chain: LLMChain,
     scope: DataScope,
@@ -110,6 +133,8 @@ async def rewrite_question(
 ) -> Rewrite:
     if not history:
         return Rewrite(question, rewritten=False, used_llm=False)
+    if same := other_semester(question, history):
+        return Rewrite(same, rewritten=True, used_llm=False)
     messages = rewrite_messages(history=format_history(history, history_limit), question=question)
     try:
         # 9C Q3: "low" reasoning, or gpt-oss may spend all 120 tokens thinking and return
