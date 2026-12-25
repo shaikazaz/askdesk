@@ -36,6 +36,7 @@ _DETAILS = r"(?:marks?|attendance|results?|grades?|cgpa|phone|mobile|number|addr
 _RULE_CUE = re.compile(
     r"\b(?:need|needed|required|requirement|minimum|maximum|rules?|policy|how\s+(?:do|can|to|should)|"
     r"where|when|last\s+date|deadline|procedure|process|apply|download|pay|online|portal|"
+    r"condon\w*|appeal\w*|enough\s+to|shortage|"  # D93: a rule, also with "my attendance"
     r"can\s+i|should\s+i|chahiye|kab|kaise|kahan)\b",
     re.IGNORECASE,
 )

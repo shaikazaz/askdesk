@@ -7,6 +7,16 @@ One exception: the owner asked for new screens on 2026-12-23 (D84, below).
 ## Current
 Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fixed or decided (DECISIONS D63-D74, pending the owner), and the Groq checks from 8B are run. The building work is finished. Then the Principal Engineering Review Panel (2026-12-22): docs/review/PANEL-REVIEW.md, 9 small fixes, D75-D78. Next: the owner's hand check (docs/HUMAN-CHECKS.md), the decisions table, then hosting and the deploy (Prompt 10).
 
+## A short question for a small AI (2026-12-25, D93)
+- [x] 22 questions about 2 college PDFs (attendance, on-duty), local AI: 19 right, 8 before. Prompt and rules were tuned on these
+- [x] 16 control questions about 3 other PDFs: 12 right, 10 before. Afterwards one more rule ("does not mention" is no answer) and only 3 of them asked again: the trip abroad is right now
+- [x] 52 older questions: 39 right, 30 before (automatic grade; "is 25th a holiday?" and "Monday ko chutti hai?" pass it with a poor answer)
+- [x] Tests: API 3473 passed, 5 failed, 39 skipped (Docker). Four are the old ones below. The fifth, test_email_sending, depends on the order of the files; it fails in the same order without this change
+- [ ] Still "not found": how many leaves, exam during an open appeal, 15% + 10% OD, 65% and appeal, CGPA 7.5 and seed grant
+- [ ] The check refuses the CGPA the student wrote (7.5): right answer hidden
+- [ ] New wrong answer in the control: in whose name the seed grant is released
+- [ ] Owner: approve D93; push
+
 ## Table rows that answered another question (2026-12-25, D92)
 - [x] Test of the search and answers alone on 27 college PDFs, 53 old pilot questions, local AI (qwen2.5:3b): reading 26/26, search 44/46, right answers 25/46, "not found" 4/7
 - [x] The 5 wrong answers written by code are gone or corrected: 2 are right now, 1 says that it covers the even semester only, 2 go to the AI, which still fails on them

@@ -73,12 +73,14 @@ from app.services.evidence import (
 )
 from app.services.freshness import annotate_citations
 from app.services.grounding import (
+    cite_quotes,
     day_months,
     ground_answer,
     missing_parts,
     numbers_in,
     only_missing,
     question_counts,
+    without_false_missing,
     without_missing,
     without_placeholder,
 )
@@ -101,6 +103,10 @@ from app.services.retrieve import Retrieval, embed_many, retrieve
 from app.services.rewrite import Turn, rewrite_question
 from app.services.rows import Row, rows_of
 from app.services.search import SearchHit, SearchResult
+from app.services.short_answer import PROMPT_VERSION as SHORT_PROMPT
+from app.services.short_answer import ask_short
+from app.services.short_answer import fits as fits_short
+from app.services.verdict import unsound
 from app.services.verified import find_verified_answer
 
 log = get_logger("app.services.answer")
@@ -1233,13 +1239,75 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             yield event
         return
 
+    def checked(text: str, sources: dict[int, Source]):
+        """The grounding check, the same for both ways."""
+        # SPEC D10: today's date and the resolved dates come from AskDesk, not from a source
+        # 9C C3: ...but only when the question had a relative date. Otherwise an invented
+        # "classes end on 17 December 2026 [S1]" asked on 17 Dec 2026 would pass.
+        resolved = format_today(today) + " " + " ".join(found.date_notes)
+        if s.GROUNDING_WHOLE_DATES and not found.date_notes:
+            resolved = ""
+        # D83: the sums the question asks for with its own numbers
+        own_numbers = numbers_in(" ".join(sums).replace(",", ""))
+        contents = [x.content for x in sources.values()]
+        return ground_answer(
+            # D91: a weekday the student wrote is quoted, never "corrected" inside the quote
+            with_right_weekdays(with_right_day_counts(text, contents), [*contents, standalone]),
+            sources,
+            trusted_numbers=numbers_in(resolved) | counts | own_numbers,
+            trusted_dates=day_months(resolved),
+            whole_dates=s.GROUNDING_WHOLE_DATES,
+            question=standalone,
+            counts=counts,  # 9G row 117: "40 held" + "75%" -> attend 30 / miss 10, by role
+        )
+
+    # 9C2 ST1: counts and percentages the student wrote ("40 classes held") need no source
+    counts = question_counts(standalone)
+    sums = asked_sums(standalone)
+    prompt_version = s.ANSWER_PROMPT_VERSION
+    grounded = None
+    # D93: a small local model first gets the few best pieces and a short prompt
+    first_client = next(iter(ctx.chain.clients_for(scope)), None)
+    if (
+        s.SHORT_ANSWER_FIRST
+        and first_client is not None
+        and first_client.provider == "ollama"
+        and fits_short(standalone, found, evidence)
+    ):
+        own = question_notes(found, standalone)
+        short = await ask_short(standalone, ranked, own, chain=ctx.chain, scope=scope)
+        if short is not None:
+            spent.append(LLMUsage(short.reply.prompt_tokens, short.reply.completion_tokens))
+            grounded = checked(short.text, short.sources)
+            _add_attempt(
+                ctx,
+                provider=short.reply.provider,
+                model=short.reply.model,
+                raw_answer=short.reply.text,
+                sources=[
+                    {"n": n, "chunk_id": str(x.chunk_id), "page": x.page}
+                    for n, x in short.sources.items()
+                ],
+                context="",
+                removed=[{"text": x["text"], "reason": x["reason"]} for x in grounded.dropped],
+            )
+            if grounded.kept and not grounded.dropped_ungrounded:
+                full, sources, messages = short.text, short.sources, short.messages
+                provider, model = short.reply.provider, short.reply.model
+                prompt_version = SHORT_PROMPT
+            else:
+                grounded = None
+        if grounded is None and not await _use_llm(ctx):
+            yield await _finish(ctx, cap_reached)
+            return
+
     def still_hidden() -> bool:  # 9C2 AN7: nothing of this reply was shown yet
         return not gate.decided or gate.not_found
 
     # D81: "not found" after reading a part of the documents is only a guess: read on in the
     # best ones (services/reading.py) before saying it to the student. The same when one part
     # of the question is missing: only that part is asked again and added to the answer.
-    while True:
+    while grounded is None:
         try:
             async for item in ctx.chain.stream(
                 messages,
@@ -1399,7 +1467,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     common = {
         "provider": provider,
         "model": model,
-        "prompt_version": s.ANSWER_PROMPT_VERSION,
+        "prompt_version": prompt_version,
         "prompt_tokens": sum(u.prompt_tokens or estimate_tokens(messages) for u in spent),
         "completion_tokens": sum(u.completion_tokens or count_tokens(full) for u in spent),
     }
@@ -1408,6 +1476,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     if cut:
         full = _finished_part(full)
     full = without_placeholder(full)
+    full = cite_quotes(without_false_missing(full, standalone, sources), sources)  # D93
     allowed = set(sources)
     check = check_citations(full, allowed)
     if gate.not_found or not check.has_citations or only_missing(full, standalone):
@@ -1429,27 +1498,10 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     # Grounding check: move a citation to the source the sentence's wording comes from, drop
     # uncited sentences and sentences with numbers their cited sources don't contain;
     # nothing left -> not found.
-    # SPEC D10: today's date and the resolved dates come from AskDesk, not from a source
-    # 9C C3: ...but only when the question had a relative date. Otherwise an invented
-    # "classes end on 17 December 2026 [S1]" asked on 17 Dec 2026 would pass.
-    resolved = format_today(today) + " " + " ".join(found.date_notes)
-    if s.GROUNDING_WHOLE_DATES and not found.date_notes:
-        resolved = ""
-    # 9C2 ST1: counts and percentages the student wrote ("40 classes held") need no source
-    counts = question_counts(standalone)
-    sums = asked_sums(standalone)  # D83: and the sums it asks for with its own numbers
-    own_numbers = numbers_in(" ".join(sums).replace(",", ""))
-    contents = [x.content for x in sources.values()]
-    grounded = ground_answer(
-        # D91: a weekday the student wrote is quoted, never "corrected" inside the quote
-        with_right_weekdays(with_right_day_counts(check.text, contents), [*contents, standalone]),
-        sources,
-        trusted_numbers=numbers_in(resolved) | counts | own_numbers,
-        trusted_dates=day_months(resolved),
-        whole_dates=s.GROUNDING_WHOLE_DATES,
-        question=standalone,
-        counts=counts,  # 9G row 117: "40 held" + "75%" -> attend 30 / miss 10, each in its role
-    )
+    if grounded is None:
+        grounded = checked(check.text, sources)
+        if provider == "ollama" and unsound(grounded.text, standalone):  # D93: not shown
+            grounded = checked("", sources)
     if ctx.trace is not None:
         ctx.trace["dropped"] = grounded.dropped
     checks = {

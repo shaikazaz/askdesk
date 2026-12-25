@@ -73,7 +73,7 @@ _MARKERS_AFTER_STOP = re.compile(r"([.!?])((?:\s*\[S\d+\])+)")
 _SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(\"'*" + "\u201c\u2018" + "])")
 # "B.", "B.Sc.", "Dr." at the end of a piece: an abbreviation, not the end of a sentence.
 _ABBREVIATION_END = re.compile(
-    r"(?:\b[A-Z](?:\.[A-Za-z]{1,3})*|\b(?:Dr|Mr|Mrs|Ms|Prof|No|St|Sr|Jr|vs|approx))\.$"
+    r"(?:\b[A-Z](?:\.[A-Za-z]{1,3})*|\b(?:Dr|Mr|Mrs|Ms|Prof|No|Nos|Rs|St|Sr|Jr|vs|approx))\.$"
 )
 # "- x", "1. x", "2) x", "a. x", "b) x" (lowercase only: "B. Tech ..." is not a list item)
 _LIST_ITEM = re.compile(r"^\s*(?:[-*•]|\d{1,2}[.)]|[a-z][.)])\s+")
@@ -151,9 +151,15 @@ def _is_heading(units: list[str]) -> bool:
     )
 
 
+_NO_CLAIM = {"source", "sources", "ref", "reference", "references", "see", "from", "answer", "s"}
+_NO_CLAIM |= {"yes", "no"}
+_ECHO = re.compile(r"\bS\.?\s?\d+\b", re.I)  # "S.1 [S1]": the marker said twice
+
+
 def _only_markers(line: str) -> bool:
-    """ "Source: [S1]", "Sources: [S1][S2]", "[S1]": a line that is just a citation."""
-    return bool(_MARKER.search(line)) and len(_WORD.findall(_MARKER.sub(" ", line))) <= 1
+    """ "Source: [S1]", "Sources: [S1][S2]", "[S1]": a line that is just a citation. A bare
+    "Yes [S1]" gives no reason either. "75% [S1]" is a whole answer (D93: it was deleted)."""
+    return bool(_MARKER.search(line)) and set(_words(_ECHO.sub(" ", line))) <= _NO_CLAIM
 
 
 def tables_to_lists(text: str) -> str:
@@ -651,6 +657,15 @@ def _words(text: str) -> list[str]:
     return [w.lower() for w in _WORD.findall(_MARKER.sub(" ", text))]
 
 
+_ARTICLES = frozenset(("a", "an", "the"))
+
+
+def _quoted_words(text: str) -> list[str]:
+    """Without articles: "in the name of the Faculty supervisor" is quoted from "in the name of
+    Faculty supervisor" (D93)."""
+    return [w for w in _words(text) if w not in _ARTICLES]
+
+
 def shared_run(a: list[str], b: list[str]) -> int:
     """Length of the longest run of words that a and b have in common."""
     best = 0
@@ -667,8 +682,8 @@ def shared_run(a: list[str], b: list[str]) -> int:
 
 def better_source(unit: str, cited: int, sources: Mapping[int, Source]) -> int | None:
     """The one source the unit's wording clearly comes from, if it is not the cited one."""
-    words = _words(unit)
-    runs = {n: shared_run(words, _words(s.content)) for n, s in sources.items()}
+    words = _quoted_words(unit)
+    runs = {n: shared_run(words, _quoted_words(s.content)) for n, s in sources.items()}
     top = max(runs.values(), default=0)
     leaders = [n for n, r in runs.items() if r == top]
     if len(leaders) != 1 or leaders[0] == cited:
@@ -678,6 +693,65 @@ def better_source(unit: str, cited: int, sources: Mapping[int, Source]) -> int |
     if top < runs.get(cited, 0) + MOVE_MARGIN:
         return None
     return leaders[0]
+
+
+def quoted_from(unit: str, sources: Mapping[int, Source]) -> int | None:
+    """The source a sentence is quoted from, by the same measure as better_source. Neighbouring
+    pieces repeat each other's text; then the first one."""
+    words = _quoted_words(unit)
+    if not words:
+        return None
+    runs = {n: shared_run(words, _quoted_words(s.content)) for n, s in sources.items()}
+    top = max(runs.values(), default=0)
+    if top < MIN_SHARED_RUN or top < MIN_QUOTED_SHARE * len(words):
+        return None
+    return next(n for n, r in runs.items() if r == top)
+
+
+def cite_quotes(text: str, sources: Mapping[int, Source]) -> str:
+    """D93: a small AI copies the right sentence and forgets its marker, and the answer was
+    hidden. A sentence that is quoted from a source gets that source's marker; a sentence in
+    other words stays without one. Every other check still follows."""
+    out = []
+    for line in move_markers_before_stop(text).splitlines():
+        if _MARKER.search(line) or NOT_IN_DOCUMENTS.match(line):
+            out.append(line)
+            continue
+        units = []
+        for unit in split_sentences(line):
+            if n := quoted_from(unit, sources):
+                unit = re.sub(r"\s*([.!?]?)\s*$", rf" [S{n}]\1", unit, count=1)
+            units.append(unit)
+        out.append(" ".join(units) if units else line)
+    return "\n".join(out)
+
+
+_STATES = re.compile(
+    r"\b(?:is|are|was|were|will|must|should|shall|can|cannot|may|has|have|had|leads?|gets?|"
+    r"requires?|needs?)\b",
+    re.I,
+)
+MIN_OWN_WORDS = 4
+
+
+def without_false_missing(text: str, question: str, sources: Mapping[int, Source]) -> str:
+    """D93: "Not in the documents: If the appeal is rejected, the exam will be cancelled [S7]" is
+    an answer with a wrong label. The label goes when what follows is a whole statement quoted
+    from a source, with words the question does not have. A missing part that is only named
+    ("the hostel fee") keeps it."""
+    asked = set(_words(question))
+    out = []
+    for line in text.splitlines():
+        rest = NOT_IN_DOCUMENTS.sub("", line, count=1).strip()
+        statement = (
+            NOT_IN_DOCUMENTS.match(line)
+            and not _MARKER.sub("", rest).strip().endswith("?")
+            and _STATES.search(rest)
+            and len(set(_words(rest)) - asked) >= MIN_OWN_WORDS
+            and quoted_from(rest, sources) is not None
+        )
+        out.append(rest if statement else line)
+    return "\n".join(out)
 
 
 def repoint(unit: str, sources: Mapping[int, Source]) -> tuple[str, bool]:

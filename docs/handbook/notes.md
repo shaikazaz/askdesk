@@ -1428,3 +1428,15 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Tests:** test_asked_for_a_date.py (invented documents).
 **Interview Q1:** *Why not only improve the prompt?* A small model will misread some questions with any prompt. A check in code works the same way every time.
 **Interview Q2:** *How did you know the fix did not break other answers?* The same 53 questions ran before and after. That showed a false "another date" beside Republic Day, which no test had caught, so it got its own test.
+
+## A short question for a small AI (D93, 2026-12-25)
+**Feature/why:** the 3B model on the laptop got 18 pieces of text and 14 rules. It got lost and said "not found" with the rule in front of it. Our own check also deleted right answers.
+**How it works:**
+- `services/short_answer.py`: `fits` picks plain questions, `ask_short` sends five pieces with `prompts/short_v1.txt`, `number_notes` compares numbers by code, `cleaned` puts the markers in the right place.
+- `services/verdict.py`: `unsound` finds a Yes or No that its reason does not carry, `rule_instead` shows the rule and the comparison instead, `cite_the_limit` moves a marker to the source that prints the limit.
+- `services/grounding.py`: `_only_markers`, `cite_quotes`, `without_false_missing`, `quoted_from`.
+- `services/answer.py`: `checked` is the one check for both ways.
+**Limits:** only for Ollama. One more AI call when the short way fails (it counts for the daily limit). The answer is not streamed. The small AI leans to "No"; code hides only the two kinds it can prove.
+**Tests:** test_short_answer.py (invented documents).
+**Interview Q1:** *Why do fewer sources give better answers?* A small model has little attention to share. With five pieces the right one is not buried. If they are not enough, the long way still follows.
+**Interview Q2:** *Why did you keep a check that made the score lower?* The score was higher because "75% [S1]" passed while 75% stands in S2. A right number with a wrong source teaches students to trust links that prove nothing. Moving the marker fixed both.

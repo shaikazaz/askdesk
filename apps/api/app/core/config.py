@@ -183,6 +183,9 @@ class Settings(BaseSettings):
     # D91: when the rules of services/plan.py do not understand a question, one short AI call
     # says what it means and the table rows are looked up by meaning (services/meaning.py)
     UNDERSTAND_BY_AI: bool = True
+    # D93: a local Ollama model is first asked with the five best pieces and a short prompt
+    # (services/short_answer.py). Larger models of other providers never are.
+    SHORT_ANSWER_FIRST: bool = True
     # D90: who understands the question. "classic": the rules in services/plan.py first, then
     # the AI. "ai": an AI plans, reads, writes and checks (services/ai_rag); when it can't (no
     # provider, a limit), the classic way answers.
