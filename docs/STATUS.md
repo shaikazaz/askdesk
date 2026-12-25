@@ -7,6 +7,15 @@ One exception: the owner asked for new screens on 2026-12-23 (D84, below).
 ## Current
 Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fixed or decided (DECISIONS D63-D74, pending the owner), and the Groq checks from 8B are run. The building work is finished. Then the Principal Engineering Review Panel (2026-12-22): docs/review/PANEL-REVIEW.md, 9 small fixes, D75-D78. Next: the owner's hand check (docs/HUMAN-CHECKS.md), the decisions table, then hosting and the deploy (Prompt 10).
 
+## One day, and the rule itself (2026-12-25, D94)
+- [x] Local AI, same questions as D93: 22 questions on 2 PDFs 21 right (19 before), 16 control questions 14 (12), 52 older questions 45 (39). The control questions were used to find errors this time, so they are no longer untouched
+- [x] After these runs five more fixes; only the questions they touch were asked again, all right: OD travel, CGPA 7.5, cyclone holidays, the sum of 25%, the seed grant name
+- [x] Tests: full suite API 3516 passed, 0 failed, 39 skipped (Docker). After one last small fix only the 7 test files around it ran again: 300 passed. The 5 old failures are fixed
+- [ ] Still wrong or unclear: exam session timings in January 2027 (now "could not check"), "when do the exams start?" and "when is the registration complete?" (one of two possible readings)
+- [ ] Playwright was not run
+- [ ] New control questions are needed for the next measurement
+- [ ] Owner: approve D93 and D94; push
+
 ## A short question for a small AI (2026-12-25, D93)
 - [x] 22 questions about 2 college PDFs (attendance, on-duty), local AI: 19 right, 8 before. Prompt and rules were tuned on these
 - [x] 16 control questions about 3 other PDFs: 12 right, 10 before. Afterwards one more rule ("does not mention" is no answer) and only 3 of them asked again: the trip abroad is right now

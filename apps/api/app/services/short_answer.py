@@ -17,7 +17,7 @@ from app.core.logging import get_logger
 from app.providers.base import ChatMessage, LLMResult
 from app.providers.chain import AllProvidersFailed, DataScope, LLMChain
 from app.services.citations import check_citations, looks_not_found
-from app.services.context import Source, build_context
+from app.services.context import Context, Source, build_context
 from app.services.evidence import Evidence
 from app.services.focus import question_parts
 from app.services.grounding import (
@@ -27,6 +27,7 @@ from app.services.grounding import (
     without_false_missing,
 )
 from app.services.prompts import NOT_FOUND, format_notes, load_prompt
+from app.services.quoted_rule import right_ending, rule_for, second_way
 from app.services.reading import is_summary_question
 from app.services.retrieve import Retrieval
 from app.services.search import SearchHit
@@ -38,6 +39,7 @@ PROMPT_VERSION = "short-v1"
 SOURCES = 5
 TOKENS = 2600
 MAX_TOKENS = 300
+RULE_SOURCES, ALL_SOURCES, RULE_TOKENS = 14, 60, 30000  # read by code: more than the AI gets
 MAX_NOTES = 4
 
 _YES_NO = re.compile(
@@ -194,7 +196,7 @@ def _marker_last(text: str) -> str:
 
 
 # "No, the policy does not mention travel": nothing was found; it is no rule against it
-_NO_WORD_OF_IT = re.compile(
+NO_WORD_OF_IT = re.compile(
     r"\b(?:do|does|did|is|are)(?:\s+not|n't)\s+(?:\w+ly\s+)?(?:mention|specif|state[ds]?\b|"
     r"defin|provide\s+(?:any\s+)?(?:information|details)|say\s+(?:anything|whether|if))",
     re.I,
@@ -205,7 +207,7 @@ def cleaned(reply: str, question: str, sources: Mapping[int, Source]) -> str:
     """The reply with a source for each sentence that is quoted from one; "" for "not found"."""
     # "(S1)" and a bare "S1" are markers too
     text = re.sub(r"\(\s*(S\d+)\s*\)|(?<![\w\[.-])(S\d+)\b(?!\])", r"[\1\2]", reply.strip())
-    if looks_not_found(text) or NOT_FOUND in text or _NO_WORD_OF_IT.search(text):
+    if looks_not_found(text) or NOT_FOUND in text or NO_WORD_OF_IT.search(text):
         return ""
     text = _marker_last(_verdict_marker_last(text))
     text = cite_quotes(without_false_missing(text, question, sources), sources)
@@ -241,5 +243,20 @@ async def ask_short(
     except AllProvidersFailed:
         return None  # the usual way tries again and says so
     text = cleaned(reply.text, question, sources)
+    text = second_way(text, question, context.sources)  # D94
+    if text:  # D94: compared with more sources than the AI got
+        wide = _wide(ranked, ALL_SOURCES)
+        if (fixed := right_ending(text, question, wide.sources)) != text:
+            text, sources = fixed, wide.by_number()
     log.info("short_answer", found=bool(text), sources=len(sources))
     return Short(text, sources, reply, messages)
+
+
+def _wide(ranked: Sequence[SearchHit], count: int = RULE_SOURCES) -> Context:
+    return build_context(ranked, budget=RULE_TOKENS, max_sources=count, max_per_document=count)
+
+
+def by_rule(question: str, ranked: Sequence[SearchHit]) -> tuple[str, dict[int, Source]]:
+    """D94: the AI found nothing that holds: the rule itself, if one is about the question."""
+    context = _wide(ranked)
+    return rule_for(question, context.sources), context.by_number()

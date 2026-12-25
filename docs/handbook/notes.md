@@ -1440,3 +1440,14 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Tests:** test_short_answer.py (invented documents).
 **Interview Q1:** *Why do fewer sources give better answers?* A small model has little attention to share. With five pieces the right one is not buried. If they are not enough, the long way still follows.
 **Interview Q2:** *Why did you keep a check that made the score lower?* The score was higher because "75% [S1]" passed while 75% stands in S2. A right number with a wrong source teaches students to trust links that prove nothing. Moving the marker fixed both.
+
+## One day, and the rule itself (D94, 2026-12-25)
+**Feature/why:** "when is the next holiday?" got the first row of the wrong list, and "are there exams on 15 January?" got "Yes" for a holiday. When the small AI failed, a student got nothing, although the rule was on the page.
+**How it works:**
+- `services/holidays.py`: `asked_about` finds the day a question means, `statements` collects what every document says about a day, `holidays` lets the newest one decide, `day_plan` writes the facts. `read_days` uses the one permission filter.
+- `services/quoted_rule.py`: `rule_for` picks the sentence that shares the most words with the question; `right_ending` compares a name with the source; `second_way` finds another limit in the same rule.
+- `services/verdict.py`: `other_year`. `services/plan.py`: `own_branch_first`, `_FILE_NUMBER`. `services/grounding.py`: `_without_own_figures`.
+**Limits:** English and some Hinglish words. A quoted rule can be long or stiff. A day that no document names still goes to the AI.
+**Tests:** test_day_and_rule.py (invented documents), test_short_answer.py.
+**Interview Q1:** *Why show a quote instead of an answer?* A 3B model often picks the wrong Yes or No. The sentence of the policy can't be wrong, and the student can judge it.
+**Interview Q2:** *What did you learn from the CGPA question?* My first fix showed a "No" that the check had hidden. It was true for one rule and false for the next line. So I read every changed answer against the document, not only the score.

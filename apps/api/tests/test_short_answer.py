@@ -4,6 +4,7 @@ check no longer deletes right answers. All documents are invented."""
 import pytest
 
 from app.providers.fakes import FakeLLM
+from app.services import answer
 from app.services import short_answer as sa
 from app.services.grounding import (
     cite_quotes,
@@ -182,12 +183,24 @@ async def test_the_short_way_never_shows_a_draft_to_a_member(app, db_client, mem
 
 
 @pytest.mark.parametrize("first", ["NOT_FOUND", "For 45 days [S1].", "Ask the warden."])
-async def test_a_short_reply_that_fails_goes_the_usual_way(app, db_client, member, first):
+async def test_a_short_reply_that_fails_goes_the_usual_way(
+    app, db_client, member, monkeypatch, first
+):
+    monkeypatch.setattr(answer, "by_rule", lambda *_: ("", {}))  # no rule is close enough
     llm = use_llm(app, first, GOOD)
     _, events = await ask(db_client, QUESTION)
     done = last(events)
     assert (len(llm.calls), done["prompt_version"]) == (2, "answer-v8")
     assert shown_text(events) == GOOD
+
+
+async def test_when_the_ai_finds_nothing_the_rule_itself_is_shown(app, db_client, member):
+    llm = use_llm(app, "NOT_FOUND")
+    _, events = await ask(db_client, QUESTION)
+    done = last(events)
+    assert len(llm.calls) == 1 and done["content"].startswith("A reader may keep a library book")
+    assert "99 days" not in done["content"]  # the draft
+    assert done["citations"][0]["title"] == "Library Rules"
 
 
 async def test_larger_models_do_not_take_the_short_way(app, db_client, member):
@@ -241,7 +254,8 @@ def test_the_marker_goes_to_the_source_that_prints_the_limit():
 async def test_a_wrong_no_is_not_shown(app, db_client, db_session, member):
     use_llm(app, "No, nobody may keep it if the desk is closed [S1].", "NOT_FOUND", "NOT_FOUND")
     _, events = await ask(db_client, "May a reader keep a library book for 20 days?")
-    assert last(events)["answer_type"] == "not_found"
+    done = last(events)
+    assert "nobody" not in done["content"] and "21 days" in done["content"]  # the rule instead
 
 
 def test_a_wrong_no_becomes_the_rule_and_the_comparison():

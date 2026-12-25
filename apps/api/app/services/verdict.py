@@ -8,6 +8,7 @@ stands in the source. A verdict that its own reason does not carry is not shown.
 import re
 from collections.abc import Mapping
 
+from app.services.context import Source
 from app.services.grounding import split_sentences
 
 PERCENT = re.compile(r"(?<![\d.])(\d{1,3}(?:\.\d+)?)\s*(?:%|percent\b|per\s*cent\b)", re.I)
@@ -73,6 +74,23 @@ def rule_instead(text: str, question: str) -> str:
     than = "exactly" if value == limit else "less than" if value < limit else "more than"
     rule = rules[0][:1].upper() + rules[0][1:]
     return f"{rule} {value:g}% is {than} {limit:g}% {marker}."
+
+
+_YEARS = re.compile(r"\b(20\d{2})(?:\s*[-\u2010-\u2015/]\s*(?:20)?(\d{2})\b(?![-./]))?")
+
+
+def _years(text: str) -> set[str]:
+    return {y for m in _YEARS.finditer(text) for y in (m[1], f"20{m[2]}" if m[2] else m[1])}
+
+
+def other_year(text: str, question: str, sources: Mapping[int, Source]) -> bool:
+    """ "When is Convocation 2028?" answered with "8 December 2026": the question names a year
+    that neither the answer nor the sources it cites know."""
+    asked, said = _years(question), _years(text)
+    if len(asked) != 1 or not said or asked & said:
+        return False
+    cited = [sources[int(n)] for n in _MARKER.findall(text) if int(n) in sources]
+    return not any(asked & _years(f"{s.label}\n{s.content}") for s in cited)
 
 
 def unsound(text: str, question: str) -> bool:

@@ -12,6 +12,17 @@ _FOLLOW_UP = re.compile(r"^Follow-up question: (.+)$", re.MULTILINE)
 _WORD = re.compile(r"[a-z0-9]+")
 
 
+_SOURCE = re.compile(r"^\[S(\d+)\] .*\n((?:(?!\[S\d+\] |</sources>).*\n?)*)", re.MULTILINE)
+
+
+def _default_answer(messages: Sequence[ChatMessage]) -> str:
+    """Cites the first source without a table: the answer check refuses a sentence about a
+    table that gives no value of it (D91), and this one never does."""
+    text = messages[-1]["content"] if messages else ""
+    plain = next((m[1] for m in _SOURCE.finditer(text) if "S. No.: " not in m[2]), "1")
+    return DEFAULT_FAKE_ANSWER.replace("[S1]", f"[S{plain}]")
+
+
 class FakeLLM:
     """Returns queued replies in order (or a default reply) and records every call.
 
@@ -54,7 +65,7 @@ class FakeLLM:
         # 9F: a rewrite request without a scripted reply gets the question back unchanged,
         # like a real model for a standalone question (the rewrite prompt asks for that)
         follow_up = _FOLLOW_UP.search(messages[-1]["content"]) if messages else None
-        return follow_up.group(1).strip() if follow_up else DEFAULT_FAKE_ANSWER
+        return follow_up.group(1).strip() if follow_up else _default_answer(messages)
 
     async def complete(self, messages: Sequence[ChatMessage], **options) -> LLMResult:
         text = self._next_reply(messages)

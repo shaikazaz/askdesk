@@ -1062,10 +1062,40 @@ def enough_words(count: int) -> int:
     return min(count, max(2, round(0.7 * count)))
 
 
+# "ADC/Reg. Off/Circular/24/2026-27 | Date: 10.12.2026": when it was issued, no date of a thing
+_FILE_NUMBER = re.compile(r"/\s*\d+\s*/\s*20\d\d|^\W*(?:ref|dated?)\s*[.:]", re.I)
+
+
+def own_branch_first(plan: Plan, pieces: Mapping[object, Sequence], mine) -> None:
+    """D94: an ECE student asks for the lab exams. The calendar has the week for everyone, the
+    circular for ECE has the days: its rows come first. mine(document): written for the asker."""
+    have = {r.hit.document.id for f in plan.facts for r in f.rows}
+    things = [words_of(f.rows[0].name) - {"start", "end"} for f in plan.facts if f.rows]
+    for key, hits in pieces.items():
+        if not hits or key in have or not mine(hits[0].document):
+            continue
+        title = hits[0].document.title or ""
+        if not any(t and t <= words_of(title) for t in things):
+            continue
+        rows = [r for r in _real_tables(rows_of(hits)) if r.cells and r.days]
+        if rows and len(rows) <= MAX_OWN_ROWS:
+            plan.facts[:0] = [_fact_of(title, r) for r in rows]
+            plan.conflicts = [r for r in plan.conflicts if r.hit.document.id != key]
+
+
+MAX_OWN_ROWS = 15
+
+
+def _fact_of(title: str, row: Row) -> Fact:
+    return Fact(title, row.line(), (row,))
+
+
 def _said_days(row: Row, name: frozenset[str]) -> set[dt.date]:
     """The dates a text gives for this thing. "Break until 24 January. Republic Day, 26 January,
     remains a holiday." says nothing else about Republic Day than 26 January (D92)."""
     if not row.cells:
+        if _FILE_NUMBER.search(row.text):
+            return set()
         parts = [p for p in re.split(r"(?<=[.?!])\s+(?=[A-Z])", row.text) if name <= words_of(p)]
         if said := {f.day for p in parts for f in find_dates(p)}:
             return said
@@ -1086,6 +1116,8 @@ def other_dates(plan: Plan, others: Sequence[Row]) -> list[Row]:
             theirs = _said_days(other, own or name)
             if not theirs or theirs <= days:
                 continue
+            if len(days) == 2 and min(days) <= min(theirs) and max(theirs) <= max(days):
+                continue  # D94: one day inside the printed period
             if min(abs((a - b).days) for a in theirs for b in days) > MAX_MOVE_DAYS:
                 continue  # Good Friday of another year is no other date of this one
             if row.semester and other.semester and row.semester != other.semester:

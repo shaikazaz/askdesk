@@ -396,6 +396,27 @@ _QUESTION_COUNT = re.compile(
 )
 
 
+_OWN_FIGURE = re.compile(
+    r"\b[cs]?gpa\s*(?:of|is|=|:)?\s*(\d{1,2}(?:\.\d+)?)|(\d{1,2}(?:\.\d+)?)\s*[cs]?gpa\b"
+    r"|(\d{1,3}\.\d+)\s*(?:%|percent\b|per cent\b)",
+    re.I,
+)
+
+
+_AS_LIMIT = r"(?:minimum|maximum|at least|at most|cut-?off|limit)[^.;\d]{0,30}"
+
+
+def _without_own_figures(unit: str, question: str) -> str:
+    """D94: the student's own CGPA or "74.5%" needs no source; the check even read 7.5 as the
+    7th of May. As a limit ("the minimum is 7.5") it is a claim and is checked."""
+    for m in _OWN_FIGURE.finditer(question):
+        value = next(g for g in m.groups() if g)
+        if re.search(rf"{_AS_LIMIT}{re.escape(value)}(?!\d)", unit, re.I):
+            continue
+        unit = re.sub(rf"(?<![\d.]){re.escape(value)}(?!\.?\d)", " ", unit)
+    return unit
+
+
 def question_counts(question: str) -> set[int]:
     """Whole numbers the student gave as counts or percentages (see _QUESTION_COUNT)."""
     out = set()
@@ -584,7 +605,7 @@ def _missing_numbers(
     stated (D81): the sentences kept so far; a sum may use their numbers.
     above (D91): the heading the unit stands under. verdicts (D91): refuse a sentence about a
     table that gives no value of it; reported as the number 0."""
-    unit = _without_denied(unit, question)
+    unit = _without_own_figures(_without_denied(unit, question), question)
     allowed: set[int] = set(trusted)
     for n in cited:
         if whole_dates:

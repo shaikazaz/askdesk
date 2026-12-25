@@ -66,6 +66,8 @@ def test_email_task_is_registered():
 def test_task_sends_through_the_configured_sender_and_masks_the_log(monkeypatch):
     sender = FakeEmailSender()
     monkeypatch.setattr(email_task, "get_email_sender", lambda _s: sender)
+    # a logger keeps the settings of its first use, so after other tests it is not captured
+    monkeypatch.setattr(email_task, "log", structlog.get_logger("app.tasks.email"))
     with structlog.testing.capture_logs() as logs:
         email_task.send_email.apply(args=(MSG.to, MSG.subject, MSG.text)).get()
     assert sender.outbox == [MSG]

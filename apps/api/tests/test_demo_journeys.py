@@ -83,7 +83,7 @@ async def test_the_other_journey_questions(app, db_client, db_session, settings,
     await _student(
         db_client, db_session, settings, college, {"asked": True, "programme": "ECE", "year": 2}
     )
-    use_llm(app, "This is a fake answer [S1].")
+    use_llm(app)  # the default answer, as in the browser tests
     cases = {
         "What time should I reach the examination hall?": {"answer"},
         "kal college hai?": {"answer", "clarify", "not_found"},

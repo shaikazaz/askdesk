@@ -80,17 +80,19 @@ from app.services.grounding import (
     numbers_in,
     only_missing,
     question_counts,
+    split_sentences,
     without_false_missing,
     without_missing,
     without_placeholder,
 )
+from app.services.holidays import read_days
 from app.services.language import language_note
 from app.services.meaning import Asked, missing_names, outside_period, understand
 from app.services.permissions import Viewer, document_filter
 from app.services.personal_records import classify as classify_personal
 from app.services.personal_records import close_call as personal_close_call
 from app.services.personal_records import reply_for as personal_reply
-from app.services.plan import closest_facts, proved
+from app.services.plan import closest_facts, own_branch_first, proved
 from app.services.prompts import answer_messages, format_today, today_in_kolkata
 from app.services.query_rewrite import rewrite_for_search
 from app.services.reading import (
@@ -103,10 +105,10 @@ from app.services.retrieve import Retrieval, embed_many, retrieve
 from app.services.rewrite import Turn, rewrite_question
 from app.services.rows import Row, rows_of
 from app.services.search import SearchHit, SearchResult
+from app.services.short_answer import NO_WORD_OF_IT, ask_short, by_rule
 from app.services.short_answer import PROMPT_VERSION as SHORT_PROMPT
-from app.services.short_answer import ask_short
 from app.services.short_answer import fits as fits_short
-from app.services.verdict import unsound
+from app.services.verdict import other_year, unsound
 from app.services.verified import find_verified_answer
 
 log = get_logger("app.services.answer")
@@ -1054,6 +1056,18 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         preview_drafts=ctx.preview_drafts,
     )
     understood = None
+    if s.ANSWER_BY_CODE and not evidence.direct:
+        days = await read_days(  # D94: "is 25th a holiday?", "when is the next holiday?"
+            ctx.session, ctx.viewer, standalone, today, asker, preview_drafts=ctx.preview_drafts
+        )
+        if days is not None:
+            evidence = replace(evidence, plan=days, rows=None, closest=[], differences=[])
+    if asker.programme and evidence.plan is not None:  # D94: the asker's own circular first
+        own_branch_first(
+            evidence.plan,
+            evidence.pieces,
+            lambda d: profiles.fit(profiles.applies_of(d.applies_to), asker) == "match",
+        )
     if s.UNDERSTAND_BY_AI and not (
         evidence.direct or found.weak or found.catalog_text or ctx.verified_only
     ):
@@ -1250,6 +1264,8 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         # D83: the sums the question asks for with its own numbers
         own_numbers = numbers_in(" ".join(sums).replace(",", ""))
         contents = [x.content for x in sources.values()]
+        if other_year(text, standalone, sources):  # D94: "Convocation 2028" got 2026's date
+            text = ""
         return ground_answer(
             # D91: a weekday the student wrote is quoted, never "corrected" inside the quote
             with_right_weekdays(with_right_day_counts(text, contents), [*contents, standalone]),
@@ -1291,6 +1307,11 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
                 context="",
                 removed=[{"text": x["text"], "reason": x["reason"]} for x in grounded.dropped],
             )
+            if not grounded.kept or grounded.dropped_ungrounded:
+                rule, rule_sources = by_rule(standalone, ranked)  # D94: the rule, word for word
+                quoted = checked(rule, rule_sources) if rule else None
+                if quoted and quoted.kept and not quoted.dropped_ungrounded:
+                    short, grounded = replace(short, text=rule, sources=rule_sources), quoted
             if grounded.kept and not grounded.dropped_ungrounded:
                 full, sources, messages = short.text, short.sources, short.messages
                 provider, model = short.reply.provider, short.reply.model
@@ -1500,7 +1521,11 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     # nothing left -> not found.
     if grounded is None:
         grounded = checked(check.text, sources)
-        if provider == "ollama" and unsound(grounded.text, standalone):  # D93: not shown
+        # D93, D94: a verdict against its own reason; "travel is not mentioned [S1]" alone
+        told = split_sentences(grounded.text)
+        if provider == "ollama" and (
+            unsound(grounded.text, standalone) or (len(told) == 1 and NO_WORD_OF_IT.search(told[0]))
+        ):
             grounded = checked("", sources)
     if ctx.trace is not None:
         ctx.trace["dropped"] = grounded.dropped

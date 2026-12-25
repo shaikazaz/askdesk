@@ -291,6 +291,8 @@ def asked_sums(question: str) -> list[str]:
         if not words.search(question):
             continue
         if sign == "+":
+            if len(values) > 2 and max(values) * 2 == sum(values):
+                continue  # D94: "15% and 10%, can I get 25% in total?" gives the sum itself
             out.append(f"{' + '.join(numbers)} = {sum(values):,}")
         elif sign == "-" and len(values) == 2:
             pair = sorted(zip(values, numbers, strict=True), reverse=True)
