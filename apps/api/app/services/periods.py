@@ -21,6 +21,8 @@ _WIDE = re.compile(
     r"|\bacademic period\b",
     re.I,
 )
+# "the odd-semester teaching period": which days count, as the semester itself (D96)
+_TEACHING = re.compile(r"\b(?:teaching|class(?:es)?)\s+(?:period|time|days?|weeks?)\b", re.I)
 
 
 @dataclass(frozen=True)
@@ -50,7 +52,7 @@ class Period:
 
 def without_period(question: str) -> str:
     """Without "including the exam period": which days count, not what is asked for."""
-    return _WIDE.sub(" ", question)
+    return _TEACHING.sub(" ", _WIDE.sub(" ", question))
 
 
 FindRow = Callable[[str, Sequence[Row], str], Row | None]

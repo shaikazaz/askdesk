@@ -63,11 +63,15 @@ from app.services.durations import (
     with_right_day_counts,
 )
 from app.services.evidence import (
+    NOT_SURE_ALL,
     Evidence,
     completed,
     exam_kind_note,
     left_open,
+    names_another_office,
     unmet,
+    unsure_list,
+    without_foreign_rows,
     without_midterm_dates,
     without_mixed_rows,
 )
@@ -77,6 +81,7 @@ from app.services.grounding import (
     day_months,
     ground_answer,
     missing_parts,
+    named_missing,
     numbers_in,
     only_missing,
     question_counts,
@@ -1503,6 +1508,18 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         full = _finished_part(full)
     full = without_placeholder(full)
     full = cite_quotes(without_false_missing(full, standalone, sources), sources)  # D93
+    if s.EVIDENCE_BY_CODE:  # D96: rows of another department or outside the days asked for
+        full, foreign = without_foreign_rows(full, standalone, evidence, found.years)
+        if not foreign and names_another_office(full, standalone, evidence.pieces):
+            full, foreign = "", [full]
+        if foreign:
+            log.info("answer_foreign_rows", lines=len(foreign))
+            grounded = None
+            _add_attempt(
+                ctx,
+                raw_answer="",
+                removed=[{"text": x, "reason": "row_of_something_else"} for x in foreign],
+            )
     allowed = set(sources)
     check = check_citations(full, allowed)
     if gate.not_found or not check.has_citations or only_missing(full, standalone):
@@ -1590,6 +1607,11 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     if evidence.plan and "facts" in checks.get("by_code", ()):
         # D87: an AI that left out facts may have left out the rest too: say so, never COMPLETE
         gaps = list(dict.fromkeys([*gaps, *left_open(by_ai, evidence.plan)]))
+    if not gaps:  # D96: said by the AI, and deleted with its line
+        gaps = named_missing(full)
+    unsure = unsure_list(final.text, standalone, evidence)
+    if unsure:
+        text = text.rstrip() + "\n\n" + NOT_SURE_ALL
     if gaps and not missing_parts(final.text):  # the answer does not say it itself
         text = text.rstrip() + "\n\n" + _nothing_about(gaps)
     if cut:
@@ -1612,7 +1634,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         citations=citations,
         checks=checks,
         backup_provider=backup,
-        partial=cut or bool(gaps),
+        partial=cut or bool(gaps) or unsure,
         offer_coordinator=bool(gaps),
         conflict=bool(evidence.differences or (evidence.plan and evidence.plan.conflicts)),
         **common,

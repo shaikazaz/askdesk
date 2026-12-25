@@ -230,6 +230,8 @@ EVENTS = "\n".join([
         ("What is happening on 1 October 2031?", ["Safety Fair"], ["Open Day", "Winter Fair"]),
         ("What is on 20.10.2031?", ["Open Day", "AUD-2"], ["Safety Fair"]),
         ("Which events are there in October 2031?", ["Safety Fair", "Open Day"], ["Winter Fair"]),
+        # D96: exact days were a limit that code could not read; now it can
+        ("Which events are there from 1 to 10 October 2031?", ["Safety Fair"], ["Open Day"]),
         ("What happens in October and November 2031?", ["Open Day", "Winter Fair"], []),
     ],
 )
@@ -252,7 +254,6 @@ def test_everything_on_a_day_or_in_a_month(question, has, has_not):
         "What happens in the first week of October 2031?",
         "Which music events are there in October 2031?",
         "What happened before October 2031?",
-        "Which events are there from 1 to 10 October 2031?",
         "What must I pay in October 2031?",
         "Who runs the events in October 2031?",
     ],

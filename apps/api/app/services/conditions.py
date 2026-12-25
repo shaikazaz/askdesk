@@ -40,7 +40,8 @@ _LEVEL = re.compile(
     re.I,
 )
 _DEGREE = re.compile(
-    r"\b(?:(?:B|M)\.?\s?(?:Tech|Sc|Com|Arch|Pharm|Des|Ed|BA|CA)|(?:BBA|MBA|BCA|MCA|LLB|LLM|BA|MA)"
+    # "March" is a month, not an M.Arch (D96)
+    r"\b(?!march\b)(?:(?:B|M)\.?\s?(?:Tech|Sc|Com|Arch|Pharm|Des|Ed|BA|CA)|(?:BBA|MBA|BCA|MCA|LLB|LLM|BA|MA)"
     r"|Ph\.?\s?D)\b\.?",
     re.I,
 )
@@ -143,6 +144,11 @@ def holds(condition: Condition, asker: Group) -> bool | None:
     return inside if inside is None or not condition.excluded else not inside
 
 
+_EVERYONE_ELSE = re.compile(
+    r"\b(?:and|or|with|versus|vs\.?|than)\s+(?:for\s+|that\s+of\s+)?(?:all\s+|the\s+)*"
+    r"(?:others?|remaining|rest|everyone\s+else|non[\s-]?\d)\b",
+    re.I,
+)
 Words = Callable[[str], frozenset[str]]
 
 
@@ -150,6 +156,8 @@ def rows_for_asker(question: str, rows: Sequence[Row], words_of: Words) -> list[
     """Without the rows that are for other students, and without a general row where the
     document has a row for exactly this student."""
     limits = {id(r): c for r in rows if r.cells and (c := condition_of(r.name))}
+    if _EVERYONE_ELSE.search(question):
+        return list(rows)  # D96: "for the 8th semester and for all others": both rules
     asker = group_in(question)
     if not limits or not asker:
         return list(rows)

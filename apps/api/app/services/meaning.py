@@ -26,9 +26,10 @@ from app.core.logging import get_logger
 from app.providers.base import Embedder
 from app.providers.chain import DataScope, LLMChain
 from app.services.ai_rag.calls import AIFailed, Budget, ask_json
-from app.services.claims import initials_have, named_in, says_word
+from app.services.claims import initials_have, named_in, names_of_one, says_word
 from app.services.conditions import rows_for_asker, with_exceptions
 from app.services.datecheck import WEEKDAY_FULL, find_dates, printed_weekdays
+from app.services.focus import academic_years_in
 from app.services.periods import Period, inside, outside_note
 from app.services.plan import (
     COMMON_WORDS,
@@ -58,8 +59,10 @@ from app.services.plan import (
     words_of,
 )
 from app.services.prompts import load_prompt
+from app.services.request import asked_name, parts_of
 from app.services.retrieve import embed_many
 from app.services.rows import SERIAL, Row, plain, rows_of
+from app.services.window import dates_left, window_in
 
 log = get_logger("app.services.meaning")
 
@@ -333,12 +336,15 @@ async def _facts(
     if not vectors or not dated:
         return None
     names = named_in(question)[0]
+    own = {t: names_of_one(names, t, things) for t in things}
     # a name every row stands under (the college, the calendar) sets no row apart
     plan = Plan("fields")
     scopes = find_scopes(question, dated)
     seen: set[tuple] = set()
     found = {
-        (scope, thing): _rows_for(thing, [r for r in dated if r.semester == scope], vectors, names)
+        (scope, thing): _rows_for(
+            thing, [r for r in dated if r.semester == scope], vectors, own[thing]
+        )
         for scope in scopes
         for thing in things
     }
@@ -346,7 +352,9 @@ async def _facts(
         # what belongs to no semester (the convocation, a meeting), only when no semester has it
         for thing in things:
             if not any(found[(scope, thing)] for scope in scopes):
-                rest = _rows_for(thing, [r for r in dated if r.semester is None], vectors, names)
+                rest = _rows_for(
+                    thing, [r for r in dated if r.semester is None], vectors, own[thing]
+                )
                 rest = in_semester(question, rest, rows) or []  # D95: "during the odd semester"
                 if rest:
                     found[(None, thing)] = rest
@@ -596,10 +604,13 @@ async def _list(
     tables = [t for t in tables if any(r.days for r in t) and not any(map(total_row, t))]
     if not tables:
         return None
-    months = asked.months()
-    if (asked.start or asked.end) and not months:
+    # D96: days written in the question are read by code: the AI gives whole months only
+    window = window_in(question, academic_years_in(rows[0].hit.document.title or "") or None)
+    months = [(window.start, window.end)] if window else asked.months()
+    if ((asked.start or asked.end) and not months) or (not window and dates_left(question)):
         return None  # a period that was not understood is never left out in silence
-    months = _in_question(months, question, rows)
+    if not window:
+        months = _in_question(months, question, rows)
     lead = named_office = period = outside = ""
     periods: list[Period] | None = None
     if asked.office:
@@ -639,9 +650,11 @@ async def _list(
     undated = [r for r in chosen if not r.days]
     if months:
         ((first, last),) = months
-        chosen = [r for r in chosen if r.days and r.days[0] <= last and r.days[-1] >= first]
+        chosen = [r for r in chosen if r.days and r.days[0] <= last and max(r.days) >= first]
         one = (first.year, first.month) == (last.year, last.month)
         period = f" in {first:%B %Y}" if one else f" from {first:%B %Y} to {last:%B %Y}"
+        if window:
+            period = f" {window.text}"
     # "workshops of this department": the entries whose name says all of that. The others are
     # counted below, so nothing is left out in silence
     left_out = 0
@@ -743,6 +756,28 @@ def _absent(asked: Asked, question: str, pieces: Mapping[object, Sequence]) -> l
     return missing_names(names, " ".join(h.chunk.content for x in pieces.values() for h in x))
 
 
+# "which semester has the latest deadline", "is it right?" are about the rows already found
+_ASKS_ANEW = re.compile(r"\W*(?:also\s+)?(?:what|when|who|where|how\s+much)\b", re.I)
+_COMPARES = words_of(
+    "earliest latest longest shortest longer shorter earlier later first difference more most "
+    "total right correct match same"
+)
+
+
+def _parts_left(asked: Asked, question: str, plan: Plan) -> list[str]:
+    """D96: "When does teaching end, and what is the library fine?": the AI named only the
+    first thing, its row was found, and the answer called itself complete. A part that no
+    looked-up thing and no found row shares a word with has no answer yet."""
+    parts = parts_of(question)
+    if len(parts) < 2:
+        return []
+    said = words_of(" ".join(asked.things)).union(
+        *(words_of(r.about) for f in plan.facts for r in f.rows)
+    )
+    own = [(p, words_of(p) - COMMON_WORDS - _COMPARES) for p in parts if _ASKS_ANEW.match(p)]
+    return [asked_name(p) for p, words in own if words and not words & said]
+
+
 async def find(
     asked: Asked,
     question: str,
@@ -800,6 +835,7 @@ async def find(
     if best is not None and best.kind == "fields":
         best.conflicts = dated_elsewhere(best, pieces)
         no_time(best, question)
+        best.missing += _parts_left(asked, question, best)
         if not (today and _NEXT.search(question)):
             best.note = other_semester_note(question, best, pieces)
     out.plan = best

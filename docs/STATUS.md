@@ -7,6 +7,15 @@ One exception: the owner asked for new screens on 2026-12-23 (D84, below).
 ## Current
 Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fixed or decided (DECISIONS D63-D74, pending the owner), and the Groq checks from 8B are run. The building work is finished. Then the Principal Engineering Review Panel (2026-12-22): docs/review/PANEL-REVIEW.md, 9 small fixes, D75-D78. Next: the owner's hand check (docs/HUMAN-CHECKS.md), the decisions table, then hosting and the deploy (Prompt 10).
 
+## Exact days, whole lists (2026-12-26, D96)
+- [x] New fixed question set about the real calendar (58 rows in private/eval, answers worked out by a separate script): 31 of 58 right before, 56 of 58 after, local AI. The two others were fixed and asked again: right. The 58 were not all repeated after that last fix
+- [x] Without any AI, code answers 53 of the 58, all right; 5 go to the AI
+- [x] Search before the change: every needed page was found (recall 1.0), so the search was not changed
+- [x] Tests: API 3660 passed, 0 failed, 39 skipped (Docker, four parts one after the other; two at once used up the memory)
+- [ ] The rules were made with these 58 questions in view: new questions will score lower
+- [ ] Playwright, web tests and Groq were not run (no web file changed)
+- [ ] Owner: approve D96
+
 ## Conditions, parts, periods and clock times (2026-12-25, D95)
 - [x] The owner's list R01 to R15 on the real calendar, local AI: 8 of 16 questions right before, 16 of 16 now. 16 more in other words: 11 at first, 16 after fixes (so they are no longer unseen)
 - [x] Older questions on 27 PDFs: 22 of 22 (21 before), 15 of 16 (14), 48 of 53 (46). After that one regression was fixed (Convocation 2028) and asked again

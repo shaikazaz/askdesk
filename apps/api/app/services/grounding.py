@@ -450,6 +450,19 @@ def missing_parts(answer: str) -> list[str]:
     return parts
 
 
+_NAMED_MISSING = re.compile(r"not in the documents\**\s*:\s*([^\n\[]+)", re.I)
+
+
+def named_missing(answer: str) -> list[str]:
+    """D96: what the AI called missing, also in the middle of a line. The check deletes such a
+    line when it carries sources, and then nobody told the student about that part."""
+    return [
+        text[:MISSING_PART_CHARS]
+        for m in _NAMED_MISSING.finditer(answer)
+        if _WORD.search(text := m[1].strip(" -\u2022.:*<>"))
+    ]
+
+
 _PLACEHOLDER = re.compile(r"(not in the documents\**\s*:\s*)<([^<>\n]+)>", re.I)
 
 

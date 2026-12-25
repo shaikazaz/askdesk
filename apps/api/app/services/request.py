@@ -86,6 +86,11 @@ _SEMESTER_STARTS = re.compile(
 )
 
 
+def parts_of(question: str) -> list[str]:
+    """ "When is A, and what is B?" -> both questions."""
+    return [p for p in re.split(r"(?<=[?!])\s+", question) for p in _NEXT_QUESTION.split(p) if p]
+
+
 def asks_clock(question: str) -> bool:
     return bool(_CLOCK.search(question))
 

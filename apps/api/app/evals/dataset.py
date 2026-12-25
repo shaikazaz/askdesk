@@ -13,6 +13,8 @@ Fields (see evals/README.md):
   list_docs: [title substrings]     list rows: documents the answer should name
   lang: en | hinglish | te          the language the answer should use
   weak_expected: bool               must be not found WITHOUT an LLM call (off-topic)
+  entries: int                      list rows: exactly so many entries, so one too many or too
+                                    few is an error (checked when the answer is a list)
   need_docs: [title substrings]     every one is needed for a complete answer (multi-document
                                     questions; "a|b" = either): context recall
   view: member | staff              who asks (default: the set's view); canary rows are
@@ -90,6 +92,7 @@ class EvalRow:
     today: dt.date | None = None
     list_docs: tuple[str, ...] = ()
     need_docs: tuple[str, ...] = ()
+    entries: int | None = None
     lang: str = "en"
     weak_expected: bool = False
     view: str | None = None
@@ -176,6 +179,7 @@ def parse_row(raw: dict, where: str, split: str = "") -> EvalRow:
             today=today,
             list_docs=tuple(raw.get("list_docs", [])),
             need_docs=tuple(raw.get("need_docs", [])),
+            entries=int(raw["entries"]) if raw.get("entries") is not None else None,
             lang=lang,
             weak_expected=bool(raw.get("weak_expected", False)),
             view=view,

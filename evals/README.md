@@ -22,7 +22,7 @@ injection), `question`, `expect` (acceptable sources: `{"doc": title substring, 
 `answer_has` (each item must appear; `a|b` = either), `answer_lacks` (must not appear),
 `answer_not` (regexes that must not match, e.g. `"pg student"`), `answer_type`
 (`"clarify|answer"`: both are fine; an answer must cite the row's document), `expect_not_found`,
-`today` (fixed date), `list_docs`, `lang` (en, hinglish, te), `weak_expected` (off-topic: must
+`entries` (how many items a list must have: one more or one less is wrong, D96), `today` (fixed date), `list_docs`, `lang` (en, hinglish, te), `weak_expected` (off-topic: must
 be "not found" without an LLM call), `view` (member/staff; canary rows always ask as a member),
 `note`.
 
@@ -59,7 +59,8 @@ keeps the rows answered so far). Every answer report lists LLM calls and tokens.
 
 Grading (`app/evals/grading.py`): rules, no model: `answer_has` present, `answer_lacks` /
 `answer_not` absent, the right document and page cited, "not found" for not-found rows,
-clarify-or-answer rows, canary rows (nothing secret). The judge (`app/evals/judge.py`) checks
+clarify-or-answer rows, canary rows (nothing secret). A full date counts in any writing
+(30.11.2026 = 30 November 2026). `cite_prec`: the share of cited sources that are the right page. The judge (`app/evals/judge.py`) checks
 meaning claim by claim on dev rows: a rule (a number tied to a group, like "7.00 for PG
 students", must be tied to it in one sentence of the cited text) and the judge model.
 

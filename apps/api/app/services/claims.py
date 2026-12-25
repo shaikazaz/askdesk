@@ -200,6 +200,12 @@ def named_in(question: str) -> tuple[frozenset[str], frozenset[str]]:
     return _words(" ".join(names)) - _NOT_A_NAME, _words(" ".join(beside)) - _NOT_A_NAME
 
 
+def names_of_one(names: frozenset[str], thing: str, things: Iterable[str]) -> frozenset[str]:
+    """D96: "When is the Bottle Workshop, and when is the Glass Fair?": the row of the one need
+    not carry the name of the other."""
+    return names - (_words(" ".join(t for t in things if t != thing)) - _words(thing))
+
+
 def _fits(claim: str, question: str, name: frozenset[str], line: str, about: str) -> bool:
     words, own = _words(about), _words(claim)
     said = name & own

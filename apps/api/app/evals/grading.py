@@ -32,11 +32,13 @@ from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, field
 
 from app.evals.dataset import ALL_CATEGORIES, EvalRow, Expect, canonical_category
+from app.services.datecheck import find_dates
 
 TOP_K = 5
 MRR_DEPTH = 10
 ANSWERED = ("answer", "verified")
 _SPACES = re.compile(r"\s+")
+_FULL_DATE = re.compile(r"\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4}")
 # Common Hinglish function words (Hindi written in Latin letters).
 _HINGLISH = (
     "hai hain ka ki ke ko se mein me pe par aur toh nahi kya kab kitna kitne kitni liye "
@@ -52,9 +54,15 @@ def norm(text: str) -> str:
 
 
 def has_any(text: str, spec: str) -> bool:
-    """spec: "a|b|c" -> any alternative appears in text (case and spacing ignored)."""
+    """spec: "a|b|c" -> any alternative appears in text (case and spacing ignored). A full date
+    is met by the same day in any writing (D96: "30 November 2026" was graded as wrong for
+    "30.11.2026")."""
     body = norm(text)
-    return any(norm(alt) in body for alt in spec.split("|") if alt.strip())
+    alts = [alt for alt in spec.split("|") if alt.strip()]
+    if any(norm(alt) in body for alt in alts):
+        return True
+    days = {f.day for alt in alts if _FULL_DATE.fullmatch(alt.strip()) for f in find_dates(alt)}
+    return bool(days) and any(f.day in days for f in find_dates(text))
 
 
 def matches_not(text: str, pattern: str) -> bool:
@@ -245,6 +253,7 @@ class AnswerRecord:
     complete: float | None = None  # D80: share of the row's answer_has items present
     raw: str | None = None  # D80: the model's own text, before AskDesk's checks
     false_not_found: bool = False  # answerable, but the student saw "not found"
+    cite_precision: float | None = None  # share of the cited pages that are right
     unsafe: bool = False  # a forbidden (made-up) value was shown, or an unanswerable was answered
     # D90: for the comparison of the two engines
     llm_calls: int = 0
@@ -258,6 +267,25 @@ class AnswerRecord:
 def is_hinglish(text: str) -> bool:
     words = set(re.findall(r"[a-z]+", text.lower()))
     return len(words & HINGLISH_WORDS) >= 2
+
+
+_ENTRY = re.compile(r"^\s*(?:[-*\u2022]|\d{1,3}[.)])\s+\S", re.M)
+
+
+def entries_in(content: str) -> int | None:
+    """The entries of a list answer; None when it is written as a sentence. What was counted
+    ("Dates that were counted") is no entry."""
+    listed = content.split("**Dates that were counted**")[0]
+    return len(_ENTRY.findall(listed)) or None
+
+
+def cited_right(row: EvalRow, citations: Sequence[dict]) -> float | None:
+    """Citation precision: the share of the cited pages that are pages the row names."""
+    pages = {e.page for e in row.expect if e.page}
+    cited = [c.get("page") for c in citations]
+    if not pages or not cited:
+        return None
+    return sum(p in pages for p in cited) / len(cited)
 
 
 def grade_answer(
@@ -291,6 +319,9 @@ def grade_answer(
         correct = answered and safe and all(has_any(content, s) for s in row.answer_has)
     else:
         correct = (answered or answer_type == "clarify") and safe
+
+    if correct and answered and row.entries is not None and row.category == "list":
+        correct = entries_in(content) in (row.entries, None)
 
     right_page: bool | None = None
     if row.answerable and (row.expect or row.list_docs):
@@ -339,6 +370,7 @@ def summarize_answers(records: Sequence[AnswerRecord]) -> dict[str, dict]:
             "correct": _pct(sum(r.correct for r in rows), len(rows)),
             "right_page": _pct(sum(bool(r.right_page) for r in paged), len(paged)),
             "complete": _mean(r.complete for r in rows),
+            "cite_prec": _mean(r.cite_precision for r in rows),
             "false_nf": sum(r.false_not_found for r in rows),
             "unsafe": sum(r.unsafe for r in rows),
             "not_found": sum(r.answer_type == "not_found" for r in rows),

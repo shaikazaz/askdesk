@@ -483,6 +483,7 @@ def _fact(row: Row, scope: str | None, *, weekdays: bool = False) -> Fact:
 # for services/meaning.py, which finds the rows by meaning and shows them the same way
 find_scopes, title_of, fact_of = _scopes, _title, _fact
 named_scopes, with_length = _named_scopes, lambda fact: _with_length(fact)
+real_tables = _real_tables
 
 _SENTENCE = re.compile(r"(?<=[.?!])\s+|\n+")
 _ASKS_DATE = re.compile(
@@ -539,11 +540,14 @@ _SPLIT = re.compile(r"[,;:?.]\s+|\s+(?:and|&)\s+|\b(?:when|what)\b", re.I)
 
 
 _ASKS_LENGTH = re.compile(
-    r"\b(?:how many (?:calendar )?days(?: long)?|how long|(?:total )?number of (?:calendar )?days|"
+    r"\b(?:how many (?:(?:elapsed|full|whole|calendar|total|more) ){0,3}(?:days|weeks)(?: long)?|"
+    r"how long|(?:total )?number of (?:(?:elapsed|full|whole|calendar) ){0,3}(?:days|weeks)|"
     r"(?:the )?(?:total )?duration(?: of)?)\b",
     re.I,
 )
-_OTHER_DAYS = re.compile(r"\b(?:exam|examination|working|teaching|class|test)\s+days?\b", re.I)
+_OTHER_DAYS = re.compile(
+    r"\b(?:exam|examination|working|business|week|teaching|class|test)[\s-]*days?\b", re.I
+)
 
 
 def _both_ends(phrase: str, rows: Sequence[Row], scope: str | None) -> list[Row]:
@@ -703,6 +707,9 @@ _FROM_TO = re.compile(
 )
 
 
+without_months = _without_months
+
+
 def _by_range(question: str, rows: Sequence[Row]) -> Plan | None:
     found = _AFTER.search(question) or _FROM_TO.search(question)
     if not found or not _ASKS_LIST.search(question) or _ASKS_OTHER.search(question):
@@ -746,6 +753,9 @@ def _edge(phrase: str, row: Row, usual: int) -> dt.date:
     return _days(row)[at]
 
 
+edge_of = _edge
+
+
 # "how many days after A does B begin", "how many days before B is A" (D95)
 _VERB = r"(?:do|does|did|is|are|was|were|will|would|shall|should|can)"
 _AFTER_DAYS = re.compile(
@@ -765,6 +775,13 @@ _BOTH_COUNTED = re.compile(
     r"(?:\s+(?:days?|dates?))?)(?:\s+(?:are|is)\s+counted)?\)?|,?\s*\(?\binclusive(?:ly)?\b\)?",
     re.I,
 )
+_NONE_COUNTED = re.compile(
+    r",?\s*\(?\b(?:exclud(?:ing|e|ed)|without\s+counting|not\s+counting)\s+(?:both|the\s+(?:two|first\s+"
+    r"and\s+(?:the\s+)?last))(?:\s+(?:of\s+)?(?:the\s+)?(?:days?|dates?|ends?))?\)?"
+    r"|,?\s*\(?\bexclusive(?:ly)?\b\)?",
+    re.I,
+)
+_ASKS_WEEKS = re.compile(r"\bweeks\b", re.I)
 _ASKS_GAP = re.compile(r"\b(?:gap|how far apart|kitne din)\b", re.I)
 
 
@@ -785,13 +802,28 @@ def between_two(question: str) -> bool:
 
 
 def gap_fact(
-    question: str, first: Row, last: Row, start: dt.date, end: dt.date, group: str
+    question: str,
+    first: Row,
+    last: Row,
+    start: dt.date,
+    end: dt.date,
+    group: str,
+    *,
+    names: bool = True,
 ) -> Fact:
     """The days between two printed dates, counted by code. Both counts are named: "4 days
     after" is not "5 days with both dates"."""
     n = (end - start).days
-    dates = f"from {start:%d.%m.%Y} ({first.name}) to {end:%d.%m.%Y} ({last.name})"
-    if _BOTH_COUNTED.search(question):
+    dates = f"from {start:%d.%m.%Y} to {end:%d.%m.%Y}"
+    if names:
+        dates = f"from {start:%d.%m.%Y} ({first.name}) to {end:%d.%m.%Y} ({last.name})"
+    if _ASKS_WEEKS.search(question):
+        weeks, days = divmod(n, 7)
+        rest = f" and {days} day{'s' if days > 1 else ''}" if days else ""
+        text = f"{weeks} weeks{rest} {dates} ({n} days)"
+    elif _NONE_COUNTED.search(question):
+        text = f"{max(n - 1, 0)} days in between, {dates}, neither date counted; {n} days apart"
+    elif _BOTH_COUNTED.search(question):
         text = f"{n + 1} calendar days {dates}, both dates counted; {n} days apart"
     else:
         text = f"{n} days {dates}; {n + 1} when both dates are counted, {max(n - 1, 0)} in between"
@@ -802,7 +834,9 @@ def _by_gap(question: str, rows: Sequence[Row]) -> Plan | None:
     """ "How many days are there between the last day of teaching and the exams?" """
     if not asks_length(question):
         return None
-    plain_question = " ".join(_BOTH_COUNTED.sub(" ", question).split())
+    plain_question = " ".join(
+        _BOTH_COUNTED.sub(" ", _NONE_COUNTED.sub(" ", question)).split()
+    ).strip(" ,")
     found = next(
         (m for p in (_AFTER_DAYS, _BEFORE_DAYS, _SEPARATE) if (m := p.search(plain_question))), None
     )
@@ -811,7 +845,9 @@ def _by_gap(question: str, rows: Sequence[Row]) -> Plan | None:
     if not found:
         return None
     before = _ASKS_GAP.sub(" ", _ASKS_LENGTH.sub(" ", plain_question[: found.start()]))
-    before = re.sub(r"\bhow many\s*$", " ", before, flags=re.I)
+    before = re.sub(
+        r"\bhow many(?:\s+(?:elapsed|calendar|full|whole))*\s*$", " ", before, flags=re.I
+    )
     if words_of(before) or words_of(plain_question[found.end() :]):
         return None
     plan = Plan("gap")
@@ -899,7 +935,8 @@ def _by_name(question: str, rows: Sequence[Row]) -> Plan | None:
                 seen.add((row.under, row.name, row.days))
                 plan.facts.append(_fact(row, None))
     rest = re.sub(r"\b(?:19|20)\d{2}\b", " ", left)
-    if not plan.facts or words_of(rest) - EDGES or _COUNTER.search(rest):
+    own = frozenset().union(*(words_of(f.rows[0].name) for f in plan.facts))
+    if not plan.facts or words_of(rest) - EDGES - own or _COUNTER.search(rest):
         return None
     if _named_scopes(rest):
         fits = in_semester(rest, [f.rows[0] for f in plan.facts], rows)
@@ -913,6 +950,39 @@ def _by_name(question: str, rows: Sequence[Row]) -> Plan | None:
 TIME_OF_DAY = "the time of day"
 
 
+# what a question can ask about a thing besides its date: its name, how it is asked for and how
+# a text that has it looks (D96)
+_BESIDES: tuple[tuple[str, re.Pattern[str], re.Pattern[str]], ...] = (
+    (
+        "the venue",
+        re.compile(
+            r"\b(?:venues?|locations?|where|(?:what|which)\s+(?:place|room|hall|building|block))\b",
+            re.I,
+        ),
+        re.compile(r"\b(?:venues?|location|auditorium|halls?|rooms?|building|blocks?)\b", re.I),
+    ),
+    (
+        "the fee",
+        re.compile(
+            r"\bhow\s+much\b|\bwhat(?:\s+(?:is|are|will\s+be)|.?s)\s+(?:the\s+)?(?:\w+\s+){0,3}?"
+            r"(?:fees?|cost|price|charges?)\b(?!\s+(?:payment|deadline|date|last))",
+            re.I,
+        ),
+        re.compile(r"\b(?:fees?|costs?|price|charges?|INR|Rs)\b|\u20b9", re.I),
+    ),
+    (
+        "the speaker or guest",
+        re.compile(r"\b(?:speakers?|chief\s+guests?|keynote)\b", re.I),
+        re.compile(r"\b(?:speakers?|guests?|keynote)\b", re.I),
+    ),
+)
+
+
+def besides_the_date(question: str) -> list[tuple[str, re.Pattern[str]]]:
+    """[(what else is asked, what a text with it looks like)]"""
+    return [(name, looks) for name, asks, looks in _BESIDES if asks.search(question)]
+
+
 def no_time(plan: Plan, question: str) -> None:
     """D95: "What is the exact timing of the exams?" and the rows print only dates. Dates are no
     answer to that: the time is still missing."""
@@ -920,18 +990,24 @@ def no_time(plan: Plan, question: str) -> None:
     printed = any(has_clock(r.text) for f in plan.facts for r in f.rows)
     if dated and not printed and asks_clock(question):
         plan.missing.append(TIME_OF_DAY)
+    if dated:  # D96: "What is the venue of the workshop?" was answered with its date
+        for name, looks in besides_the_date(question):
+            if not any(looks.search(r.text) for f in plan.facts for r in f.rows):
+                plan.missing.append(name)
 
 
 def told_without_time(plan: Plan | None, pieces: Mapping[object, Sequence]) -> Plan | None:
     """Only the time is missing, and no text of the documents read has any clock time: then
     code can say so, with the dates. Where some text has one, it may be the one asked for, and
     the AI reads it."""
-    if plan is None or plan.missing != [TIME_OF_DAY] or plan.conflicts:
+    looks = {TIME_OF_DAY: has_clock} | {name: look.search for name, _, look in _BESIDES}
+    if plan is None or plan.conflicts or not plan.missing or set(plan.missing) - set(looks):
         return None
-    if any(has_clock(h.chunk.content) for hits in pieces.values() for h in hits):
+    texts = [h.chunk.content for hits in pieces.values() for h in hits]
+    if any(looks[name](text) for name in plan.missing for text in texts):
         return None
     title = plan.facts[0].rows[0].hit.document.title or "The document"
-    lead = f"{title} gives the date, but not the time of day. The dates it prints:"
+    lead = f"{title} gives the date, but not {' or '.join(plan.missing)}. The dates it prints:"
     return replace(plan, missing=[], lead=lead, partial=True)
 
 
@@ -942,6 +1018,13 @@ _ANYTHING = words_of(
     "celebrations occasions anything something everything planned organised organized "
     "university college campus going"
 )
+
+
+def _span_name(a: dt.date, b: dt.date) -> str:
+    """ "September 2026", "September 2026 to April 2027", "03.08.2026 to 30.11.2026"."""
+    if a.day != 1 or (b < dt.date.max and (b + dt.timedelta(days=1)).day != 1):
+        return f"{a:%d.%m.%Y} to {b:%d.%m.%Y}"
+    return f"{a:%B %Y}" if (a.year, a.month) == (b.year, b.month) else f"{a:%B %Y} to {b:%B %Y}"
 
 
 def _by_days(
@@ -960,10 +1043,7 @@ def _by_days(
         asked, when = [(dates[0].day, dates[0].day)], f"{dates[0].day:%d.%m.%Y}"
     elif months:
         rest, asked = _without_months(question), list(months)
-        when = ", ".join(
-            f"{a:%B %Y}" if (a.year, a.month) == (b.year, b.month) else f"{a:%B %Y} to {b:%B %Y}"
-            for a, b in asked
-        )
+        when = ", ".join(_span_name(a, b) for a, b in asked)
         if re.search(r"\b(?:before|after|until|till|since|by|start\w*|end\w*)\b", rest, re.I):
             return None
     else:
@@ -1179,6 +1259,10 @@ def totals_plan(
     plan = Plan("totals")
     scopes = [scope for scope, _ in tables]
     months = [m[0].lower() for m in _MONTH_NAME.finditer(question)]
+    if months and len(tables) > 1:  # D96: "March and April": only one semester has them
+        having = [x for x in tables if _asked_columns(question, months, [x[1]]) is not None]
+        tables = having if len(having) == 1 else tables
+        scopes = [scope for scope, _ in tables]
     picked = _asked_columns(question, months, [t for _, t in tables]) if months else None
     if months and picked is None:
         return None
@@ -1402,7 +1486,7 @@ def of_the_year(question: str, plan: Plan, *, titles: bool = False) -> bool:
 _DOCUMENT_NAME = re.compile(
     r"\b(?:according to|as per|based on|per|in|from|of)\s+(?:the\s+|this\s+|my\s+)?"
     r"(?P<name>(?:[\w.\-\u2010-\u2015]+\s+){0,6}?"
-    r"(?:calendar|circular|document|notice|schedule|handbook|pdf|file))\b"
+    r"(?:calendar(?!\s+(?:days?|weeks?|months?)\b)|circular|document|notice|schedule|handbook|pdf|file))\b"
     r"|^(?P<first>[^:?]{3,80}):",
     re.I,
 )

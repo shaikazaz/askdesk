@@ -28,6 +28,7 @@ from types import SimpleNamespace
 from app.services.context import Source
 from app.services.datecheck import _MONTHS, find_dates
 from app.services.dates import MONTHS
+from app.services.day_questions import read_day_question
 from app.services.durations import dates_in, ranges_in
 from app.services.focus import academic_years_in, is_other_year
 from app.services.grounding import missing_parts, without_missing
@@ -55,6 +56,7 @@ from app.services.rows import (
     semester_of,
 )
 from app.services.search import SearchHit
+from app.services.window import Window, dates_left, days_named, window_in, without_window
 
 # --- 1. what a complete answer needs ----------------------------------------------------------
 
@@ -251,10 +253,11 @@ _PLAIN_WORDS = """
     per as their month months january february march april may june july august september
     october november december jan feb mar apr jun jul aug sep sept oct nov dec will have has
     university college institute department exact exactly correct precise them
-    organise organize host conduct hold holds run runs
+    organise organize host conduct hold holds run runs across throughout over whole entire
 """
 _PLAIN = frozenset(_PLAIN_WORDS.split())
-MAX_ROWS = 40
+MAX_ROWS = 40  # for the AI to read; a list that code writes itself is never cut (D96)
+MAX_LISTED = 200
 ROW_DOCUMENTS = 5
 
 
@@ -262,6 +265,8 @@ def months_asked(question: str, years: set[int] | None) -> list[tuple[dt.date, d
     """The months the question names, as date ranges: "January and February 2027", "between
     September and December 2026", "from September 2026 to April 2027". Without a year: of the
     one academic year the question is about (July to June). [] when it names a single day."""
+    if window := window_in(question, years):  # D96: "from 3 August to 30 November 2026"
+        return [(window.start, window.end)]
     found = list(_MONTH_YEAR.finditer(question))
     # "may" is a month only with a year, or next to another month
     found = [m for m in found if m["month"] != "may" or m["year"] or len(found) > 1]
@@ -292,8 +297,8 @@ def months_asked(question: str, years: set[int] | None) -> list[tuple[dt.date, d
     return whole
 
 
-def _in_months(text: str, months: Sequence[tuple[dt.date, dt.date]]) -> bool:
-    days = [d.day for d in find_dates(text)]
+def _in_months(row: Row, months: Sequence[tuple[dt.date, dt.date]]) -> bool:
+    days = row.days
     if not days:
         return False
     start, end = days[0], max(days[-1], days[0])
@@ -308,6 +313,20 @@ class RowChoice:
     title: str
     periods: tuple[Period, ...] = ()  # D95: "during the odd semester": the dates that count
     outside: int = 0  # rows of the same name before or after them
+    window: Window | None = None  # D96: the days the question itself names
+
+    @property
+    def when(self) -> str:
+        """ " from 03.08.2026 to 30.11.2026", and that an event partly inside counts too."""
+        if not self.window:
+            return ""
+        partly = any(self.window.cuts(r.days) for r in self.rows)
+        return f" {self.window.text}" + (" (at least one day inside)" if partly else "")
+
+    @property
+    def of_an_office(self) -> bool:
+        """The question names whose rows it wants, not the thing itself ("Room Booking")."""
+        return bool(self.named) and any(plain(r.name) != plain(self.named) for r in self.rows)
 
     def proof(self) -> list[Row]:
         return [r for p in self.periods for r in (p.first, p.last)]
@@ -343,7 +362,28 @@ def _short_name(value: str, asked: str) -> str:
 _EVENTS = re.compile(r"\b(?:events?|activit\w+|program\w*|celebrations?|functions?)\b", re.I)
 
 
-def _named_value(asked: str, rows: Sequence[Row]) -> str:
+def _by_initials(question: str, values: Sequence[str]) -> str:
+    """D96: "ECE events", and no glossary entry: the one office whose own words begin so."""
+    said = set(re.findall(r"\b[A-Z]{3,6}\b", question))
+    fits = []
+    for value in values:
+        words = plain(value)
+        if (head := _OFFICE.match(words)) and find_dates(value) == []:
+            own = [w for w in words[head.end() :].split() if w not in ("of", "and", "the", "for")]
+            if "".join(w[0] for w in own).upper() in said:
+                fits.append(value)
+    return fits[0] if len({plain(v) for v in fits}) == 1 else ""
+
+
+def _is_code(value: str, question: str) -> bool:
+    """D96: "Which events are organised by AITI?": an office with a name of one word, written
+    in capitals in the document and in the question."""
+    return bool(re.fullmatch(r"[A-Z]{3,8}", value.strip())) and bool(
+        re.search(rf"\b{value.strip()}\b", question)
+    )
+
+
+def _named_value(asked: str, rows: Sequence[Row], question: str = "") -> str:
     """The longest cell value (two words or more) the question says word for word."""
     best = ""
     for row in rows:
@@ -351,7 +391,7 @@ def _named_value(asked: str, rows: Sequence[Row]) -> str:
             words = plain(value)
             if (
                 len(words) > len(plain(best))
-                and " " in words
+                and (" " in words or _is_code(value, question))
                 # D89: "February 2027", the date of an event to be fixed, names no office
                 and not all(w in _PLAIN or w.isdigit() for w in words.split())
                 and not find_dates(value)
@@ -371,8 +411,13 @@ def choose_rows(
     """pieces: the text pieces of the best documents, best document first. also: the question
     with its abbreviations written out (glossary, SPEC D8)."""
     months = months_asked(question, years)
+    window = window_in(question, years)
+    days = [] if window or months else days_named(question, years)  # "on 3 September 2026"
+    if days:
+        months = [(d.start, d.end) for d in days]
     if not _LISTS.search(question) and not (months and _EVENTS.search(question)):
         return None
+    windows = [window] if window else days
     asked = " " + " | ".join(plain(t) for t in [question, *also]) + " "
     found: list[RowChoice] = []
     for hits in list(pieces.values())[:ROW_DOCUMENTS]:
@@ -380,16 +425,17 @@ def choose_rows(
         if not hits or is_other_year(title, years):
             continue
         rows = [r for r in rows_of(hits) if r.cells]
-        named = _named_value(asked, rows)
+        named = _named_value(asked, rows, question)
         if not named and _EVENTS.search(question):
             values = dict.fromkeys(v for r in rows for v in r.cells.values())
             named = max((v for v in values if _short_name(v, asked)), key=len, default="")
+            named = named or _by_initials(question, list(values))
         if not named and not months:
             continue
         fits = [
             r
             for r in rows
-            if (not months or _in_months(r.text, months))
+            if (not months or _in_months(r, months))
             and (not named or any(plain(named) in plain(v) for v in r.cells.values()))
         ]
         if not named:  # only months: the rows must also be about the question's topic
@@ -403,14 +449,15 @@ def choose_rows(
             fits = inside(periods, fits)
         elif periods == [] and not months:
             fits = _of_semester(question, fits)
-        if not fits or len(fits) > MAX_ROWS:
+        if not fits or len(fits) > MAX_LISTED:
             continue
         columns = {w for r in fits for name in r.cells for w in plain(name).split()}
         # abbreviations in the question ("CSE") belong to the name found through `also`
         # the sentences that ask for the rows: "I'm planning activities. Show me all events of
         # the Directorate ..." has its request in the second one (D86)
         asking = [q for q in re.split(r"(?<=[.?!])\s+", question) if _asks_rows(q, named)]
-        left = set(plain(without_period(" ".join(asking) or question)).split())
+        limits = without_window(" ".join(asking) or question, windows)
+        left = set(plain(without_period(limits)).split())
         left -= _PLAIN | columns | set(plain(named).split())
         left -= {w for w in left if w.isdigit() or (named and _is_short_for(w, named))}
         if all(plain(r.name) != plain(named) for r in fits):
@@ -418,11 +465,15 @@ def choose_rows(
             # show them (D88). A question that names a record itself is the planner's
             layout, _ = form_words(words_of, [r.name for r in fits])
             left -= {w for w in left if words_of(w) <= layout}
-        understood = bool(named) and not left and periods is not None
+        # D96: a day that is still named is a limit nobody applied: this is no complete list
+        understood = bool(named) and not left and periods is not None and not dates_left(limits)
+        if not understood and len(fits) > MAX_ROWS:
+            continue
+        outside = max(all_of_it - len(fits), 0)
+        limits_to = windows or [Window(a, b, "") for a, b in months]
+        shown = limits_to[0] if len(limits_to) == 1 else None
         found.append(
-            RowChoice(
-                fits, named, understood, title, tuple(periods or ()), max(all_of_it - len(fits), 0)
-            )
+            RowChoice(fits, named, understood, title, tuple(periods or ()), outside, shown)
         )
     if not found:
         return None
@@ -803,6 +854,7 @@ class Evidence:
             "rows": {
                 "named": self.rows.named,
                 "document": self.rows.title,
+                "window": self.rows.window.text if self.rows.window else None,
                 "complete": self.rows.complete,
                 "rows": [r.text for r in self.rows.rows],
             }
@@ -926,6 +978,78 @@ def without_mixed_rows(
     return "\n".join(kept) if wrong else answer, wrong
 
 
+def without_foreign_rows(
+    answer: str, question: str, evidence: Evidence, years: set[int] | None
+) -> tuple[str, list[str]]:
+    """D96: asked for the events of one department in a period, a small AI listed those of five
+    departments. Name, date and source of every line were right, so the grounding check let
+    them pass; the row itself says whose event it is and when. (the answer without such lines,
+    the lines)"""
+    choice = evidence.rows
+    if not choice or not choice.of_an_office:
+        return answer, []
+    ids = {r.hit.document.id for r in choice.rows}
+    rows = [r for k, hits in evidence.pieces.items() if k in ids for r in rows_of(hits)]
+    columns = {
+        k for r in choice.rows for k, v in r.cells.items() if plain(choice.named) in plain(v)
+    }
+    window = window_in(question, years)
+
+    def fits(row: Row) -> bool:
+        own = any(plain(choice.named) in plain(row.cells.get(k, "")) for k in columns)
+        return own and (not window or not row.days or window.has(row.days))
+
+    known = [r for r in rows if columns & set(r.cells) and len(plain(r.name).split()) > 1]
+    good = {plain(r.name) for r in known if fits(r)}
+    foreign = {plain(r.name) for r in known} - good
+    kept, out = [], []
+    for line in answer.splitlines():
+        said = f" {plain(line)} "
+        wrong = any(f" {n} " in said for n in foreign) and not any(f" {n} " in said for n in good)
+        (out if wrong else kept).append(line)
+    return ("\n".join(kept), out) if out else (answer, [])
+
+
+def names_another_office(
+    answer: str, question: str, pieces: Mapping[object, Sequence[SearchHit]]
+) -> bool:
+    """D96: "Who is the head of the Department of A?" was answered with "Directorate of B", a
+    cell of another row. An answer of one line that names only another office of the same table
+    says nothing about the one asked for."""
+    lines = [x for x in answer.splitlines() if x.strip()]
+    if len(lines) != 1:
+        return False
+    rows = [r for hits in pieces.values() for r in rows_of(hits) if r.cells]
+    asked, said = f" {plain(question)} ", f" {plain(_MARKER.sub(' ', answer))} "
+    offices = {plain(v) for r in rows for v in r.cells.values() if _OFFICE.match(plain(v))}
+    own = {o for o in offices if f" {o} " in asked}
+    return (
+        bool(own)
+        and any(f" {o} " in said for o in offices - own)
+        and not any(f" {o} " in said for o in own)
+    )
+
+
+_ASKS_ALL = re.compile(r"\b(?:all|every|each|list|which|what)\b", re.I)
+NOT_SURE_ALL = (
+    "This list may not be complete: AskDesk could not check that it has every entry. Please look "
+    "at the source too."
+)
+
+
+def unsure_list(answer: str, question: str, evidence: Evidence) -> bool:
+    """A list from table rows that the AI wrote: nobody counted if every row is there (D96)."""
+    choice = evidence.rows
+    entries = sum(bool(_BULLET.match(x)) for x in answer.splitlines())
+    return bool(
+        choice
+        and choice.of_an_office
+        and not choice.complete
+        and entries > 1
+        and _ASKS_ALL.search(question)
+    )
+
+
 def completed(
     answer: str, evidence: Evidence, sources: Mapping[int, Source]
 ) -> tuple[str, list[str]]:
@@ -951,7 +1075,11 @@ def completed(
         rows = [r for r in choice.missing_in(answer) if r.hit.chunk.id in number]
         rows.sort(key=lambda r: r.day)
         if rows:
-            lead = "Also in the same table:" if answer else f"{choice.title} lists {len(rows)}:"
+            lead = (
+                "Also in the same table:"
+                if answer
+                else f"{choice.title} lists {len(rows)}{choice.when}:"
+            )
             if (
                 choice.periods
                 and not answer
@@ -1020,11 +1148,14 @@ def gather(
     current = current_pieces(pieces, years)
     rows = choose_rows(question, pieces, years=years, also=also)
     # the rows of a named office or department are a whole answer of their own
-    plan = (
-        None
-        if rows and rows.complete
-        else make_plan(question, current, months_asked(question, years))
-    )
+    own_name = rows and rows.named and not rows.of_an_office
+    plan = None
+    if own_name or not (rows and rows.complete):  # D96: one name can be written in two ways
+        plan = read_day_question(question, current, years)
+        if plan is not None and own_name and len(plan.facts) < len(rows.rows):
+            plan = None
+    if plan is None and not (rows and rows.complete):
+        plan = make_plan(question, current, months_asked(question, years))
     if plan is not None and (plan.complete or plan.disputed or plan.kind == "check"):
         rows = None
     known = rows or (plan and plan.facts)

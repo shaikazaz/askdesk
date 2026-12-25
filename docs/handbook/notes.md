@@ -1462,3 +1462,16 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Tests:** test_conditions_and_parts.py (invented calendar), test_calendar_regression.py (R01 to R15, real PDF, skips without it).
 **Interview Q1:** *Why was a correct answer rejected?* Three small causes together: the word "Tentative" hid the row, the name was split at its commas, and the marker "[S4,S5]" was not read. The check itself was right, so I did not weaken it.
 **Interview Q2:** *Why does code count days and choose the period?* A language model guesses numbers. Code reads the two printed dates, subtracts them and shows both, so a student can check it.
+
+## Exact days and whole lists (D96, 2026-12-26)
+**Feature/why:** "How many elapsed calendar days ..." got two dates and no number. "All events of the department from 3 August to 30 November" missed one of four. The right page was found both times; code or AI then lost a part of the question.
+**How it works:**
+- `services/window.py`: `window_in` reads a range of days, `dates_left` finds days that nobody used.
+- `services/day_questions.py`: `read_day_question` tries one small reader after the other; no reader fits, nothing is said.
+- `services/evidence.py`: `choose_rows` filters by office and days, `without_foreign_rows` and `names_another_office` remove lines about another office, `unsure_list` warns.
+- `services/plan.py`: `besides_the_date` (venue, fee, speaker). `services/meaning.py`: `_parts_left`. `services/claims.py`: `names_of_one`. `services/grounding.py`: `named_missing`.
+- `app/evals/grading.py`: `entries_in`, `cited_right`, dates in any writing.
+**Limits:** English wordings. Lists come from tables with dates; other text goes to the AI.
+**Tests:** test_day_questions.py (invented calendar, with negative ones), test_plan.py. One old test changed: "events from 1 to 10 October 2031" used to go to the AI, now code answers it.
+**Interview Q1:** *Why not search for more pages when a list is incomplete?* I measured the search first. It had found every page. The filter after it was wrong, so more pages would only have added noise.
+**Interview Q2:** *How do you know that a list is complete?* Every word of the question must be used: the office, the days, the semester. If one is left over, the answer says it may not be complete.
