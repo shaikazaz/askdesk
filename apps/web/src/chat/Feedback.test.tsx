@@ -61,7 +61,7 @@ describe('feedback buttons', () => {
     expect(await put.json()).toEqual({ rating: 'up' })
   })
 
-  it('a thumbs-down needs a reason, sends the note and offers "Ask a coordinator"', async () => {
+  it('a thumbs-down needs a reason and sends the note', async () => {
     const { calls } = mockApi({
       'GET /me': json(makeMe()),
       'POST /ask': answerStream(),
@@ -80,24 +80,6 @@ describe('feedback buttons', () => {
     const put = calls.find((c) => c.method === 'PUT')!
     expect(await put.json()).toEqual({ rating: 'down', reason: 'outdated', comment: 'The date changed' })
     expect(within(answer).getByRole('button', { name: 'Not helpful' })).toHaveAttribute('aria-pressed', 'true')
-    await user.click(within(answer).getByRole('button', { name: 'Ask a coordinator' }))
-    expect(await screen.findByRole('dialog', { name: 'Ask a coordinator' })).toBeInTheDocument()
-  })
-
-  it('no escalation offer for guests or when the server says no', async () => {
-    mockApi({
-      'GET /me': json(makeMe({ is_guest: true, guest_expires_at: '2026-12-17T05:00:00Z' })),
-      'POST /ask': answerStream(),
-      'PUT /messages/m1/feedback': json(saved({ rating: 'down', reason: 'wrong', offer_escalation: false })),
-    })
-    renderAt('/chat')
-    const { user, answer } = await askOne()
-    await user.click(await within(answer).findByRole('button', { name: 'Not helpful' }))
-    const dialog = await screen.findByRole('dialog')
-    await user.click(within(dialog).getByRole('radio', { name: 'Wrong' }))
-    await user.click(within(dialog).getByRole('button', { name: 'Send' }))
-    expect(await within(answer).findByText('Thanks for your feedback.')).toBeInTheDocument()
-    expect(within(answer).queryByRole('button', { name: 'Ask a coordinator' })).toBeNull()
   })
 
   it('an error answer has no feedback buttons; a server error is shown', async () => {

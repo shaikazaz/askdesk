@@ -11,6 +11,7 @@
 import re
 from dataclasses import dataclass
 
+from app.services.calculate import fill_in
 from app.services.prompts import NOT_FOUND
 
 # 9G: gpt-oss (the Groq model) sometimes writes 【S7】 (full-width brackets); it is the same marker
@@ -30,6 +31,8 @@ _SPACED_DATE = re.compile(
     r"[ \u00a0\u2009\u202f]((?:19|20)\d{2})(?!\d)"
 )
 _DOUBLE_SPACE = re.compile(r"[ \t]{2,}")
+# D100: gpt-oss writes "2026\u201127" and "5\u202f%" with special hyphens and spaces
+_PLAIN = str.maketrans({"\u2010": "-", "\u2011": "-", "\u00a0": " ", "\u2009": " ", "\u202f": " "})
 
 
 @dataclass(frozen=True)
@@ -64,7 +67,7 @@ def check_citations(text: str, allowed: set[int]) -> CitationCheck:
 
     cleaned = _GROUP.sub(replace, text)
     cleaned = cleaned.replace(NOT_FOUND, "")
-    cleaned = _SPACED_DATE.sub(r"\1.\2.\3", cleaned)
+    cleaned = _SPACED_DATE.sub(r"\1.\2.\3", cleaned).translate(_PLAIN)
     cleaned = _SPACE_BEFORE_PUNCT.sub(r"\1", cleaned)
     cleaned = _DOUBLE_SPACE.sub(" ", cleaned).strip()
     return CitationCheck(text=cleaned, valid=valid, invalid=invalid)
@@ -158,3 +161,34 @@ class NotFoundGate:
             return ""
         released, self._held = self._held, ""
         return released
+
+
+class LiveText:
+    """What the reader may see while the answer is written: nothing of a NOT_FOUND reply, and
+    results instead of calculation tags ("{{days: ...}}" is held back until it is complete)."""
+
+    def __init__(self) -> None:
+        self._gate = NotFoundGate()
+        self._held = ""
+
+    @property
+    def not_found(self) -> bool:
+        return self._gate.not_found
+
+    @property
+    def nothing_shown(self) -> bool:
+        return not self._gate.decided or self._gate.not_found
+
+    def feed(self, piece: str) -> str:
+        self._held += self._gate.feed(piece)
+        opened = self._held.rfind("{")
+        opened -= 1 if opened > 0 and self._held[opened - 1] == "{" else 0
+        if opened >= 0 and "}}" not in self._held[opened:]:
+            ready, self._held = self._held[:opened], self._held[opened:]
+        else:
+            ready, self._held = self._held, ""
+        return fill_in(ready)
+
+    def finish(self) -> str:
+        text, self._held = self._held + self._gate.finish(), ""
+        return fill_in(text)

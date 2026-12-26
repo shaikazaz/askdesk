@@ -18,16 +18,6 @@ const RESULT = {
   parts: [],
   named_documents: ['Circular 34'],
   academic_years: [2026],
-  evidence: {
-    plan: {
-      complete: false,
-      missing: ['CLA-3, even semester'],
-      facts: [{ group: 'Even semester', text: 'CLA-1: 16.03.2027', from: ['p. 2: Details: CLA-1'] }],
-    },
-    needs: ['odd semester', 'even semester'],
-    rows: null,
-    differences: [{ label: 'results', dates: [{ title: 'Calendar', date: '10.01.2027' }, { title: 'Circular 34', date: '12.01.2027' }] }],
-  },
   weak: false,
   best_similarity: 0.7123,
   rerank: false,
@@ -69,11 +59,6 @@ describe('check an answer', () => {
     const found = screen.getByRole('region', { name: 'Parts found (1)' })
     expect(within(found).getByText('Given to the AI as S1')).toBeInTheDocument()
     expect(within(found).getByText(/Similarity 0\.712, meaning rank 1, word rank –/)).toBeInTheDocument()
-    const evidence = screen.getByRole('region', { name: 'What the code found itself' })
-    expect(within(evidence).getByText('even semester')).toBeInTheDocument()
-    expect(within(evidence).getByText('12.01.2027: Circular 34')).toBeInTheDocument()
-    expect(within(evidence).getByText(/CLA-1: 16\.03\.2027 \(p\. 2/)).toBeInTheDocument()
-    expect(within(evidence).getByText('CLA-3, even semester')).toBeInTheDocument()
     expect(screen.getByText(/^Found, but not verified, gpt-oss/)).toBeInTheDocument()
     expect(screen.getByText(/abc123/)).toBeInTheDocument()
     expect(screen.getByText('Not in the named source')).toBeInTheDocument()
@@ -82,32 +67,28 @@ describe('check an answer', () => {
     expect(await sent.json()).toEqual({ question: 'How long are the exams?', as_student: true })
   })
 
-  it('shows every reply of the AI and why code did not answer alone', async () => {
+  it('shows every reply of the AI', async () => {
     const attempt = { provider: 'groq', model: 'gpt-oss', sources: [], context: '[S1] Plant Calendar' }
     const attempts = [
-      { ...attempt, raw_answer: 'Lockers: 27 October to 5 November', removed: [{ text: 'Lockers: 27 October to 5 November', reason: 'dates_of_another_row' }] },
+      { ...attempt, raw_answer: 'Lockers: 27 October to 5 November', removed: [{ text: 'Lockers: 27 October to 5 November', reason: 'no_citation' }] },
       { ...attempt, raw_answer: 'NOT_FOUND', removed: [] },
     ]
-    const evidence = { ...RESULT.evidence, route: 'AI: code found no row for: Which one is longer' }
-    mockApi({ 'GET /me': json(makeMe({ role: 'staff' })), 'POST /debug/ask': json({ ...RESULT, evidence, attempts }) })
+    mockApi({ 'GET /me': json(makeMe({ role: 'staff' })), 'POST /debug/ask': json({ ...RESULT, attempts }) })
     renderAt('/answer-check')
     await askIt()
-    expect(await screen.findByText('Who answered: AI: code found no row for: Which one is longer')).toBeInTheDocument()
-    const wrote = screen.getByRole('region', { name: 'What the AI wrote' })
+    const wrote = await screen.findByRole('region', { name: 'What the AI wrote' })
     expect(within(wrote).getByText('Reply 1 of 2, gpt-oss')).toBeInTheDocument()
-    expect(within(wrote).getByText('Dates of another table row')).toBeInTheDocument()
+    expect(within(wrote).getByText('No source named')).toBeInTheDocument()
     expect(within(wrote).getByText('NOT_FOUND')).toBeInTheDocument()
   })
 
-  it('shows the final route, the skipped models and the wishes about the form', async () => {
-    const evidence = { ...RESULT.evidence, plan: { ...RESULT.evidence.plan, form: ['weekdays for all four periods'] } }
+  it('shows how the question ended and the skipped models', async () => {
     const providers_skipped = [{ provider: 'groq', model: 'big', reason: 'daily_limit' }]
-    mockApi({ 'GET /me': json(makeMe({ role: 'staff' })), 'POST /debug/ask': json({ ...RESULT, evidence, providers_skipped, final_route: 'code_after_ai' }) })
+    mockApi({ 'GET /me': json(makeMe({ role: 'staff' })), 'POST /debug/ask': json({ ...RESULT, providers_skipped, final_route: 'outage' }) })
     renderAt('/answer-check')
     await askIt()
-    expect(await screen.findByText(/the AI gave no usable answer/)).toBeInTheDocument()
+    expect(await screen.findByText(/the AI could not be reached/)).toBeInTheDocument()
     expect(screen.getByText('Did not answer: groq big (daily_limit)')).toBeInTheDocument()
-    expect(screen.getByText('weekdays for all four periods')).toBeInTheDocument()
   })
 
   it('says when the check is switched off', async () => {

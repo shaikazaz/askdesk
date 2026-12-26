@@ -1,5 +1,4 @@
-// SPEC I1: text written by people (document titles, glossary terms, escalations, staff
-// answers) is shown as text: no element from it reaches the page, no handler runs.
+// SPEC I1: text written by people (document titles) is shown as text: no element from it reaches the page, no handler runs.
 import { screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resetHttpStateForTests } from '../api/http'
@@ -19,37 +18,6 @@ function expectInert(container: HTMLElement) {
 }
 
 describe('people-written text is rendered as text (XSS)', () => {
-  it('glossary term and meaning', async () => {
-    mockApi({
-      'GET /me': json(makeMe({ role: 'staff', two_factor_enabled: true })),
-      'GET /glossary': json([{ id: 't1', term: '<b>OD</b>', expansion: EVIL, updated_at: '2026-12-16T10:00:00Z' }]),
-    })
-    const { container } = renderAt('/glossary')
-    expect(await screen.findByText(EVIL)).toBeInTheDocument() // the literal characters
-    expect(screen.getByText('<b>OD</b>')).toBeInTheDocument()
-    expectInert(container)
-  })
-
-  it('escalation question and staff answer', async () => {
-    mockApi({
-      'GET /me': json(makeMe()),
-      'GET /me/escalations': json([
-        {
-          id: 'e1',
-          question: EVIL,
-          note: EVIL,
-          status: 'answered',
-          answer: `Staff: ${EVIL}`,
-          created_at: '2026-12-15T09:00:00Z',
-          answered_at: '2026-12-15T11:00:00Z',
-        },
-      ]),
-    })
-    const { container } = renderAt('/my-escalations')
-    expect(await screen.findByText(`Staff: ${EVIL}`)).toBeInTheDocument()
-    expectInert(container)
-  })
-
   it('document title in the staff list', async () => {
     mockApi({
       'GET /me': json(makeMe({ role: 'staff', two_factor_enabled: true })),

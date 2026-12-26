@@ -89,7 +89,7 @@ export function uniqueWord(): string {
 
 export async function logIn(page: Page, email: string, password = PASSWORD) {
   await page.goto('/w/e2e/login')
-  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('College email').fill(email)
   await page.getByLabel('Password').fill(password)
   await page.getByRole('button', { name: 'Log in' }).click()
   if (TWO_FACTOR.has(email)) {
@@ -164,10 +164,7 @@ async function shellMenuButton(page: Page) {
 export async function openMenu(page: Page, name: string) {
   const menuButton = await shellMenuButton(page)
   if (await menuButton.isVisible()) await menuButton.click()
-  // 9C C9: "My escalations" may carry an unread badge ("1 new answer") in its name
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const exactOrBadge = new RegExp(`^${escaped}(?:\\s*\\d+ new answers?)?$`)
-  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: exactOrBadge }).first().click()
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name, exact: true }).first().click()
 }
 
 // Log in as someone else in the same browser (cookies cleared: a fresh session).

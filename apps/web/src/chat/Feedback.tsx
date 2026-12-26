@@ -1,13 +1,11 @@
-// Feedback on an answer (SPEC G1): thumbs up / down. A thumbs-down asks why (wrong,
-// outdated, not my question, incomplete, other + optional words) and then offers "Ask a
-// coordinator" (SPEC F1) when the server says it can follow. One vote per answer: pressing
-// the other thumb changes it.
+// Feedback on an answer (SPEC G1): thumbs up / down. A thumbs-down asks why (wrong, outdated,
+// not my question, incomplete, other + optional words). One vote per answer: pressing the
+// other thumb changes it.
 import { ThumbsDown, ThumbsUp } from 'lucide-react'
 import { type FormEvent, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { type Schemas, api, errorMessage, unwrap } from '../api/client'
-import { Alert, Button, Dialog } from '../components/ui'
-import { TextArea } from '../trust/components'
+import { Alert, Button, Dialog, TextArea } from '../components/ui'
 
 export type Rating = Schemas['FeedbackIn']['rating']
 export type Reason = NonNullable<Schemas['FeedbackIn']['reason']>
@@ -28,83 +26,57 @@ export function useSendFeedback(messageId: string) {
 }
 
 const THUMB =
-  'flex min-h-11 min-w-11 items-center justify-center gap-1 rounded-lg border px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-seal-700 disabled:opacity-50'
+  'flex min-h-11 min-w-11 items-center justify-center rounded-lg transition-colors focus-visible:outline-2 focus-visible:outline-seal-700 disabled:opacity-50'
 
-export function FeedbackBar({
-  messageId,
-  canEscalate,
-  onEscalate,
-}: {
-  messageId: string
-  canEscalate: boolean // accounts only: guests have no email to answer to
-  onEscalate: () => void
-}) {
+export function FeedbackBar({ messageId }: { messageId: string }) {
   const send = useSendFeedback(messageId)
   const [rating, setRating] = useState<Rating | null>(null)
   const [asking, setAsking] = useState(false) // the reason dialog is open
-  const [offer, setOffer] = useState(false)
-
-  const up = () =>
-    send.mutate(
-      { rating: 'up' },
-      {
-        onSuccess: () => {
-          setRating('up')
-          setOffer(false)
-        },
-      },
-    )
-
   return (
-    <div className="flex flex-col gap-2 border-t border-ink-200 pt-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <button
-          type="button"
-          aria-pressed={rating === 'up'}
-          disabled={send.isPending}
-          onClick={up}
-          className={`${THUMB} ${rating === 'up' ? 'border-ok-700 bg-ok-50 text-ok-800' : 'border-ink-500 bg-white text-ink-800 hover:bg-ink-100'}`}
-        >
-          <ThumbsUp aria-hidden="true" size={16} strokeWidth={1.75} /> Helpful
-        </button>
-        <button
-          type="button"
-          aria-pressed={rating === 'down'}
-          disabled={send.isPending}
-          onClick={() => setAsking(true)}
-          className={`${THUMB} ${rating === 'down' ? 'border-danger-700 bg-danger-50 text-danger-800' : 'border-ink-500 bg-white text-ink-800 hover:bg-ink-100'}`}
-        >
-          <ThumbsDown aria-hidden="true" size={16} strokeWidth={1.75} /> Not helpful
-        </button>
-      </div>
+    <>
+      <button
+        type="button"
+        aria-label="Helpful"
+        title="Helpful"
+        aria-pressed={rating === 'up'}
+        disabled={send.isPending}
+        onClick={() => send.mutate({ rating: 'up' }, { onSuccess: () => setRating('up') })}
+        className={`${THUMB} ${rating === 'up' ? 'bg-ok-100 text-ok-800' : 'text-ink-700 hover:bg-ink-100'}`}
+      >
+        <ThumbsUp aria-hidden="true" size={16} strokeWidth={1.75} />
+      </button>
+      <button
+        type="button"
+        aria-label="Not helpful"
+        title="Not helpful"
+        aria-pressed={rating === 'down'}
+        disabled={send.isPending}
+        onClick={() => setAsking(true)}
+        className={`${THUMB} ${rating === 'down' ? 'bg-danger-50 text-danger-800' : 'text-ink-700 hover:bg-ink-100'}`}
+      >
+        <ThumbsDown aria-hidden="true" size={16} strokeWidth={1.75} />
+      </button>
       {rating && !asking && (
-        <p role="status" className="text-sm text-ink-600">
+        <p role="status" className="w-full text-sm text-ink-600">
           Thanks for your feedback.
         </p>
       )}
-      {send.isError && !asking && <Alert>{errorMessage(send.error)}</Alert>}
-      {offer && canEscalate && !asking && (
-        <div className="flex flex-col gap-1">
-          <p className="text-sm text-ink-600">A coordinator can answer this for you.</p>
-          <div>
-            <Button variant="secondary" onClick={onEscalate}>
-              Ask a coordinator
-            </Button>
-          </div>
+      {send.isError && !asking && (
+        <div className="w-full">
+          <Alert>{errorMessage(send.error)}</Alert>
         </div>
       )}
       {asking && (
         <ReasonDialog
           messageId={messageId}
           onClose={() => setAsking(false)}
-          onSent={(offered) => {
+          onSent={() => {
             setRating('down')
-            setOffer(offered)
             setAsking(false)
           }}
         />
       )}
-    </div>
+    </>
   )
 }
 
@@ -115,7 +87,7 @@ function ReasonDialog({
 }: {
   messageId: string
   onClose: () => void
-  onSent: (offerEscalation: boolean) => void
+  onSent: () => void
 }) {
   const send = useSendFeedback(messageId)
   const [reason, setReason] = useState<Reason | null>(null)
@@ -127,7 +99,7 @@ function ReasonDialog({
     if (!reason || tooLong) return
     send.mutate(
       { rating: 'down', reason, comment: comment.trim() || null },
-      { onSuccess: (saved) => onSent(saved.offer_escalation) },
+      { onSuccess: onSent },
     )
   }
 

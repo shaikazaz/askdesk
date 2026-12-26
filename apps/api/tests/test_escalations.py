@@ -291,7 +291,7 @@ async def test_staff_answer_emails_the_student_and_tracks_response_time(
     assert mail.to == "ravi@college.edu"
     assert "Can I change my elective?" in mail.text
     assert "Yes, until 20 July" in mail.text
-    assert "/my-escalations" in mail.text
+    assert "/my-escalations" not in mail.text  # that page is gone (D101)
 
 
 async def test_answering_twice_is_409_and_sends_one_email(as_user, db_session, ws, people, outbox):

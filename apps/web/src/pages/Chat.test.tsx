@@ -170,7 +170,7 @@ describe('chat page', () => {
     expect(await screen.findByText('Please say a bit more')).toBeInTheDocument()
     const closest = screen.getByRole('region', { name: 'Closest documents' })
     expect(within(closest).getAllByRole('button').map((b) => b.textContent)).toEqual([
-      'Exam rules· 15 Jun 2026',
+      'Exam rules15 Jun 2026',
       'Library rules',
     ])
     const answer = screen.getByRole('article', { name: 'Answer' })
@@ -331,6 +331,7 @@ describe('chat page', () => {
     const [first, second] = await Promise.all(api.calls.filter((r) => r.url.endsWith('/ask')).map((r) => r.json()))
     expect(first).toEqual({
       question: 'What are the library hours?',
+      question_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
       conversation_id: null,
       preview_drafts: false,
       skip_verified: false,
@@ -349,7 +350,7 @@ describe('chat page', () => {
     const api = mockApi({ 'GET /me': json(makeMe({ role: 'staff' })), 'POST /ask': streamResponse(['done', done('x [S1].')]) })
     renderAt('/chat')
     const user = userEvent.setup()
-    await user.click(await screen.findByLabelText('Include drafts (staff preview)'))
+    await user.click(await screen.findByLabelText('Include drafts'))
     await typeAndAsk('draft question?')
     await screen.findByText(/^x/)
     const body = await api.calls.find((r) => r.url.endsWith('/ask'))!.json()
@@ -376,8 +377,7 @@ describe('personal information warning (SPEC I4)', () => {
       'POST /ask': streamResponse(['meta', META], ['done', done('Hall 3 [S1].')]),
     })
     renderAt('/chat')
-    const hint = (await screen.findByText(/Don.t type personal information/)).closest('span')!
-    expect(within(hint).getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy')
+    expect(await screen.findByText(/Don.t type personal details/)).toBeInTheDocument()
     const user = await typeAndAsk('my number is 9876543210, which hall?')
     expect(await screen.findByRole('alert')).toHaveTextContent('phone number')
     expect(api.calls.filter((r) => r.url.endsWith('/ask'))).toHaveLength(0) // not sent yet
@@ -410,6 +410,112 @@ describe('personal information warning (SPEC I4)', () => {
   })
 })
 
+
+describe('stop, limits and unfinished answers (D101)', () => {
+  it('Stop ends the request, hides the unchecked text, and asking again keeps one question', async () => {
+    const live = liveStream()
+    const api = mockApi({
+      'GET /me': json(makeMe()),
+      'POST /ask': () => (api.calls.filter((r) => r.url.endsWith('/ask')).length === 1 ? live.response() : streamResponse(['done', done('On Monday [S1].')])()),
+    })
+    renderAt('/chat')
+    const user = await typeAndAsk('When is the exam?')
+    live.send('meta', META)
+    live.send('token', { text: 'Half an answer' })
+    await screen.findByText(/Half an answer/)
+    await user.click(screen.getByRole('button', { name: 'Stop' }))
+    expect(screen.getByText('You stopped this answer.')).toBeInTheDocument()
+    expect(screen.queryByText(/Half an answer/)).toBeNull()
+    expect(screen.queryByRole('alert')).toBeNull() // no error message for the student's own choice
+    const sent = api.fetchMock.mock.calls.map(([r]) => r as Request).find((r) => r.url.endsWith('/ask'))!
+    expect(sent.signal.aborted).toBe(true) // the server sees the closed request
+    await user.click(screen.getByRole('button', { name: 'Ask again' }))
+    expect(await screen.findByText(/On Monday/)).toBeInTheDocument()
+    expect(screen.getAllByText('When is the exam?')).toHaveLength(1)
+  })
+
+  it('a daily limit names the time only when the server knows it', async () => {
+    const limit = { code: 'llm_daily_limit', message: "Today's free AI limit is used up. Your question is saved." }
+    let known = true
+    mockApi({
+      'GET /me': json(makeMe()),
+      'POST /ask': () => streamResponse(['meta', META], ['error', known ? { ...limit, retry_after: 734 } : limit])(),
+    })
+    renderAt('/chat')
+    const user = await typeAndAsk('When is the exam?')
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent(/limit is used up.*has room again from about \d{1,2} \w{3} \d{4}, \d{1,2}:\d{2}/)
+    known = false
+    await user.click(screen.getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.getByRole('alert')).not.toHaveTextContent(/has room again/))
+    expect(screen.queryByText(/few minutes/)).toBeNull()
+  })
+
+  it('leaving in the middle of an answer keeps the question', async () => {
+    const live = liveStream()
+    mockApi({ 'GET /me': json(makeMe()), 'POST /ask': () => live.response() })
+    const page = renderAt('/chat')
+    await typeAndAsk('When is the exam?')
+    live.send('meta', META)
+    await waitFor(() => expect(sessionStorage.getItem('askdesk.chat.user-1')).toContain('conv-1'))
+    page.unmount()
+    renderAt('/chat')
+    expect(await screen.findByText('When is the exam?')).toBeInTheDocument()
+    expect(screen.getByText(/This answer was not finished/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeEnabled()
+  })
+
+  it('the page moves for a new question, not while its answer is written', async () => {
+    const live = liveStream()
+    const scroll = vi.fn()
+    Element.prototype.scrollIntoView = scroll
+    try {
+      mockApi({ 'GET /me': json(makeMe()), 'POST /ask': () => live.response() })
+      renderAt('/chat')
+      await screen.findByLabelText('Your question')
+      expect(scroll).not.toHaveBeenCalled() // an empty chat opens at its top
+      await typeAndAsk('When is the exam?')
+      const moved = scroll.mock.calls.length
+      expect(moved).toBeGreaterThan(0)
+      live.send('meta', META)
+      live.send('token', { text: 'Exams start ' })
+      live.send('token', { text: 'on Monday [S1].' })
+      await screen.findByText(/on Monday/)
+      live.send('done', done('Exams start on Monday [S1].'))
+      live.close()
+      await screen.findByRole('button', { name: 'Copy answer' })
+      expect(scroll.mock.calls).toHaveLength(moved)
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    }
+  })
+
+  it('a verified answer names its sources; the documents can be searched instead', async () => {
+    let n = 0
+    const api = mockApi({
+      'GET /me': json(makeMe()),
+      'POST /ask': () =>
+        n++
+          ? streamResponse(['done', done('From the documents [S1].', { message_id: 'm2' })])()
+          : streamResponse([
+              'done',
+              done('On Monday.', {
+                answer_type: 'verified',
+                citations: [],
+                verified: { id: 'v1', question: 'When is it?', sources: [{ document_id: 'd1', title: 'Exam rules', doc_date: '2026-07-16' }] },
+              }),
+            ])(),
+    })
+    renderAt('/chat')
+    const user = await typeAndAsk('exam date')
+    expect(await screen.findByText('Exam rules, 16 Jul 2026')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Search the documents instead' }))
+    expect(await screen.findByText(/From the documents/)).toBeInTheDocument()
+    expect(screen.getByText('On Monday.')).toBeInTheDocument() // the first answer stays
+    const [first, second] = await Promise.all(api.calls.filter((r) => r.url.endsWith('/ask')).map((r) => r.json()))
+    expect(second).toMatchObject({ skip_verified: true, question_id: first.question_id })
+  })
+})
 
 describe('the chat survives a reload (9C2 ST5)', () => {
   it('every answer stays under its own question, and a second one waits its turn (D91)', async () => {

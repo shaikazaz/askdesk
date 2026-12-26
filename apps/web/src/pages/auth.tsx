@@ -1,27 +1,22 @@
-// Start page and account pages (SPEC A2, A3, A5, A8, K1).
+// Log in, sign up and password pages (SPEC A2, A3, A5, A8, K1). "/" is the login page.
 // The email links are /verify-email#token=... and /reset-password#token=...: the token is
 // in the fragment, which browsers never send to a server or put in a Referer header. The
 // page reads it once, removes it from the address bar, and never logs it.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { type FormEvent, type ReactNode, useRef, useState, useEffect } from 'react'
+import { type ReactNode, useRef, useState, useEffect } from 'react'
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router'
 import { ApiError, type Me, api, errorMessage, unwrap } from '../api/client'
 import {
   ME_KEY,
   announceSessionChange,
-  isValidSlug,
-  lastWorkspace,
+  homeWorkspace,
   rememberWorkspace,
   takeAfterLogin,
   takeFragmentToken,
   useMe,
   useStartDemo,
 } from '../auth/session'
-import { Alert, BUTTON_BASE, Button, Dialog, Spinner, TextField, VARIANTS } from '../components/ui'
-import { AnswerMarkdown } from '../chat/AnswerMarkdown'
-import type { Citation } from '../chat/ask'
-import { Highlighted, supportingSentence } from '../chat/SourceViewer'
-import { SourcesList } from './Chat'
+import { Alert, Button, Spinner, TextField } from '../components/ui'
 
 const PASSWORD_MIN = 10
 // SPEC A15: the server checks the rest and says exactly why a password is refused.
@@ -38,205 +33,39 @@ function AuthCard({ title, children }: { title: string; children: ReactNode }) {
         {children}
       </div>
       <Link to="/privacy" className="inline-flex min-h-11 items-center self-center text-sm text-ink-600 underline">
-        Privacy: how AskDesk uses your data
+        Privacy
       </Link>
     </main>
   )
 }
 
-function DemoButton() {
+// The public demo: made-up documents, no account. It is not promoted on the login page; share
+// the link /demo with someone who has no college email.
+export function DemoPage() {
   const demo = useStartDemo()
   const navigate = useNavigate()
   return (
-    <div className="flex flex-col gap-2">
-      <Button
-        variant="secondary"
-        className="w-full"
-        busy={demo.isPending}
-        onClick={() => demo.mutate(undefined, { onSuccess: () => navigate('/chat') })}
-      >
-        Try the demo
-      </Button>
-      {demo.isError && <Alert>{errorMessage(demo.error)}</Alert>}
-    </div>
-  )
-}
-
-// 9D: the start page. One sentence on what AskDesk is, the two ways in (your department's
-// link, or the public demo), a real answer as it looks in the chat, then how it works and
-// why an answer can be trusted. The example is drawn by the chat's own components
-// (AnswerMarkdown, SourcesList) with the demo's real answer and the sentence it came from.
-const EXAMPLE_SOURCE =
-  'Students must reach the examination hall 45 minutes before the exam starts. Students who arrive more than 10 minutes after the start are not allowed to write the exam.'
-const EXAMPLE_ANSWER =
-  'Reach the examination hall 45 minutes before the exam starts [S1]. If you arrive more than 10 minutes after the start, you are not allowed to write the exam [S1].'
-const EXAMPLE_CITATION: Citation = {
-  n: 1,
-  marker: 'S1',
-  chunk_id: null,
-  document_id: null,
-  title: 'Examination Rules 2026 (Revised)',
-  doc_date: '2026-06-15',
-  page: 1,
-  section: '1. Reporting time',
-  is_ocr: false,
-}
-
-function ExampleAnswer() {
-  const [open, setOpen] = useState(false)
-  return (
-    <figure aria-label="An example answer" className="flex flex-col gap-3 rounded-lg border border-ink-300 bg-white p-4 sm:p-5">
-      <p className="ml-auto max-w-[85%] rounded-lg bg-ink-900 px-3 py-2 text-base text-ink-50">
-        When should I reach the exam hall?
-      </p>
-      <div className="flex flex-col gap-2 rounded-lg border border-ink-200 p-3">
-        <AnswerMarkdown text={EXAMPLE_ANSWER} citations={[EXAMPLE_CITATION]} onOpen={() => setOpen(true)} />
-        <SourcesList citations={[EXAMPLE_CITATION]} onOpen={() => setOpen(true)} />
+    <AuthCard title="Try AskDesk without an account">
+      <div className="flex flex-col gap-3">
+        <p className="text-ink-700">The demo uses a made-up college and its sample documents. It ends by itself after a while.</p>
+        {demo.isError && <Alert>{errorMessage(demo.error)}</Alert>}
+        <Button
+          className="w-full"
+          busy={demo.isPending}
+          onClick={() => demo.mutate(undefined, { onSuccess: () => navigate('/chat') })}
+        >
+          Start the demo
+        </Button>
       </div>
-      <figcaption className="text-sm text-ink-600">From the demo: fictional sample documents.</figcaption>
-      {open && (
-        <Dialog title="Source 1" onClose={() => setOpen(false)}>
-          <div className="flex flex-col gap-3">
-            <div>
-              <p className="font-serif text-xl text-ink-900">{EXAMPLE_CITATION.title}</p>
-              <p className="text-sm text-ink-600">15 Jun 2026, Page 1, 1. Reporting time</p>
-            </div>
-            <blockquote className="rounded-lg border-l-4 border-seal-700 bg-ink-50 p-3 text-base leading-relaxed text-ink-800">
-              <Highlighted
-                text={EXAMPLE_SOURCE}
-                mark={supportingSentence(EXAMPLE_ANSWER, 1, EXAMPLE_SOURCE)}
-              />
-            </blockquote>
-            <p className="text-sm text-ink-600">The highlighted sentence supports the answer.</p>
-            <Button variant="secondary" onClick={() => setOpen(false)} className="self-end">
-              Close
-            </Button>
-          </div>
-        </Dialog>
-      )}
-    </figure>
-  )
-}
-
-const STEPS = [
-  ['Staff publish', 'Circulars, rules and calendars go in as they are issued.'],
-  ['Students ask', 'In their own words, in English or Hinglish, on any phone.'],
-  ['AskDesk answers', 'Only from those documents, naming the page it used.'],
-] as const
-
-const TRUST = [
-  ['The source is one tap away', 'Every sentence points to the circular and page it came from.'],
-  ['The newest version wins', 'When a circular is replaced, the answer says what changed.'],
-  ['Staff check the hard ones', 'Questions it can’t answer go to a coordinator, whose reply can become a verified answer.'],
-] as const
-
-export function StartPage() {
-  const { data: me, isPending } = useMe()
-  const navigate = useNavigate()
-  const remembered = lastWorkspace()
-  const [slug, setSlug] = useState('')
-  const [problem, setProblem] = useState('')
-
-  if (isPending) {
-    return (
-      <div className="flex min-h-dvh items-center justify-center">
-        <Spinner label="Loading" />
-      </div>
-    )
-  }
-  if (me) return <Navigate to="/chat" replace />
-
-  const go = (event: FormEvent) => {
-    event.preventDefault()
-    const clean = slug.trim().toLowerCase()
-    if (!isValidSlug(clean)) {
-      setProblem('Enter your department code, for example “cse”.')
-      return
-    }
-    rememberWorkspace(clean)
-    navigate(`/w/${clean}/login`)
-  }
-
-  return (
-    <main className="mx-auto flex w-full max-w-6xl flex-col gap-16 px-5 py-8 sm:px-8 sm:py-12">
-      <section className="grid grid-cols-1 items-center gap-10 pt-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:pt-16">
-        <div className="flex flex-col gap-6">
-          <h1 className="text-5xl text-ink-900">AskDesk</h1>
-          <p className="max-w-md text-xl leading-relaxed text-ink-700">
-            Answers from your college’s official documents, with sources.
-          </p>
-          {/* 9D ST11: a returning student opens their department in one tap, no code to type */}
-          {remembered && (
-            <Link
-              to={`/w/${remembered}/login`}
-              className={`${BUTTON_BASE} ${VARIANTS.primary} max-w-md`}
-            >
-              Log in to {remembered.toUpperCase()}
-            </Link>
-          )}
-          <form onSubmit={go} className="flex max-w-md flex-col gap-3">
-            <TextField
-              label={remembered ? 'Another department code' : 'Department code'}
-              hint="The short name in your department’s AskDesk link: for askdesk…/w/cse it is cse."
-              value={slug}
-              autoCapitalize="none"
-              autoCorrect="off"
-              onChange={(e) => setSlug(e.target.value)}
-            />
-            {problem && <Alert>{problem}</Alert>}
-            <Button type="submit" variant={remembered ? 'secondary' : 'primary'} className="w-full">
-              Continue to log in
-            </Button>
-          </form>
-          <div className="flex max-w-md flex-col gap-2">
-            <p className="text-sm text-ink-600">No account? See how it works with public sample documents.</p>
-            <DemoButton />
-            <Link to="/demo/staff-tour" className="inline-flex min-h-11 items-center self-start text-sm text-seal-800 underline">
-              Tour of the staff screens
-            </Link>
-          </div>
-        </div>
-        <ExampleAnswer />
-      </section>
-
-      <section aria-labelledby="how" className="flex flex-col gap-6 border-t border-ink-300 pt-10">
-        <h2 id="how" className="text-3xl text-ink-900">How it works</h2>
-        <ol className="grid grid-cols-1 gap-6 md:grid-cols-3">
-          {STEPS.map(([title, text], i) => (
-            <li key={title} className="flex flex-col gap-1">
-              <span className="font-serif text-xl text-seal-800">{i + 1}</span>
-              <span className="text-xl font-medium text-ink-900">{title}</span>
-              <span className="text-base text-ink-700">{text}</span>
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      <section aria-labelledby="trust" className="flex flex-col gap-6 border-t border-ink-300 pt-10">
-        <h2 id="trust" className="text-3xl text-ink-900">Why you can trust an answer</h2>
-        {/* 9D (Unslop): a ruled list, not a second row of three equal columns */}
-        <dl className="flex flex-col border-t border-ink-200">
-          {TRUST.map(([title, text]) => (
-            <div key={title} className="grid grid-cols-1 gap-1 border-b border-ink-200 py-4 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] md:gap-8">
-              <dt className="font-serif text-xl text-ink-900">{title}</dt>
-              <dd className="text-base text-ink-700">{text}</dd>
-            </div>
-          ))}
-        </dl>
-      </section>
-
-      <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-ink-300 pt-6 text-sm text-ink-600">
-        <span>AskDesk</span>
-        <Link to="/privacy" className="inline-flex min-h-11 items-center underline">
-          Privacy: how AskDesk uses your data
-        </Link>
-      </footer>
-    </main>
+    </AuthCard>
   )
 }
 
 export function LoginPage() {
-  const { slug = '' } = useParams()
+  const { slug: linked } = useParams() // from /w/<code>/login; "/" has none
+  const slug = linked ?? homeWorkspace()
+  const { data: me, isPending } = useMe()
+  const leaving = useRef(false) // logged in just now: finish() chooses the next page
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
@@ -248,6 +77,7 @@ export function LoginPage() {
   const location = useLocation()
   const [notice, setNotice] = useState(() => (location.state as { notice?: string } | null)?.notice ?? '')
   const finish = (me: Me) => {
+    leaving.current = true
     rememberWorkspace(slug)
     queryClient.clear()
     queryClient.setQueryData(ME_KEY, me)
@@ -279,6 +109,15 @@ export function LoginPage() {
       }
     },
   })
+
+  if (!linked && isPending) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center">
+        <Spinner label="Loading" />
+      </div>
+    )
+  }
+  if (!linked && me && !leaving.current) return <Navigate to="/chat" replace />
 
   if (step === 'code') {
     return (
@@ -321,41 +160,51 @@ export function LoginPage() {
     )
   }
   return (
-    <AuthCard title={`Log in to ${workspace.data?.name ?? slug}`}>
-      <form
-        className="flex flex-col gap-3"
-        onSubmit={(e) => {
-          e.preventDefault()
-          login.mutate()
-        }}
-      >
-        {notice && <Alert kind="info">{notice}</Alert>}
-        <TextField label="Email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
-        <TextField
-          label="Password"
-          type="password"
-          autoComplete="current-password"
-          required
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-        />
-        {login.isError && <Alert>{errorMessage(login.error)}</Alert>}
-        {login.error instanceof ApiError && login.error.code === 'email_not_verified' && (
-          <ResendLink slug={slug} email={email} />
-        )}
-        <Button type="submit" className="w-full" busy={login.isPending}>
-          Log in
-        </Button>
-      </form>
-      <div className="mt-4 flex flex-col gap-1 text-sm">
-        <Link className="inline-flex min-h-11 items-center text-seal-800 underline" to={`/w/${slug}/forgot-password`}>
-          Forgot your password?
-        </Link>
-        <Link className="inline-flex min-h-11 items-center text-seal-800 underline" to={`/w/${slug}/signup`}>
-          New here? Create an account
-        </Link>
+    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-6 px-5 py-10">
+      <div className="flex flex-col gap-2">
+        <h1 className="text-5xl text-ink-900">AskDesk</h1>
+        <p className="text-xl leading-relaxed text-ink-700">Answers from your college’s official documents, with sources.</p>
       </div>
-    </AuthCard>
+      <div className="rounded-lg border border-ink-300 bg-white p-5 sm:p-6">
+        {linked && <p className="break-anywhere mb-3 text-sm text-ink-600">{workspace.data?.name ?? slug}</p>}
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            login.mutate()
+          }}
+        >
+          {notice && <Alert kind="info">{notice}</Alert>}
+          <TextField label="College email" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          <TextField
+            label="Password"
+            type="password"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+          />
+          {login.isError && <Alert>{errorMessage(login.error)}</Alert>}
+          {login.error instanceof ApiError && login.error.code === 'email_not_verified' && (
+            <ResendLink slug={slug} email={email} />
+          )}
+          <Button type="submit" className="w-full" busy={login.isPending}>
+            Log in
+          </Button>
+        </form>
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4">
+          <Link className="inline-flex min-h-11 items-center text-seal-800 underline" to={`/w/${slug}/forgot-password`}>
+            Forgot password?
+          </Link>
+          <Link className="inline-flex min-h-11 items-center text-seal-800 underline" to={`/w/${slug}/signup`}>
+            Create account
+          </Link>
+        </div>
+      </div>
+      <Link to="/privacy" className="inline-flex min-h-11 items-center self-center text-sm text-ink-600 underline">
+        Privacy
+      </Link>
+    </main>
   )
 }
 
@@ -456,7 +305,7 @@ export function ForgotPasswordPage() {
             reset.mutate()
           }}
         >
-          <TextField label="Email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+          <TextField label="College email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
           {reset.isError && <Alert>{errorMessage(reset.error)}</Alert>}
           <Button type="submit" className="w-full" busy={reset.isPending}>
             Send reset link
@@ -470,10 +319,7 @@ export function ForgotPasswordPage() {
   )
 }
 
-function loginLink(): string {
-  const slug = lastWorkspace()
-  return slug ? `/w/${slug}/login` : '/'
-}
+const loginLink = (): string => `/w/${homeWorkspace()}/login`
 
 // The token is read in the first render (before the effect removes it from the URL).
 function useFragmentToken(): string | null {
@@ -633,7 +479,7 @@ export function NotFoundPage() {
     <AuthCard title="Page not found">
       <p className="text-ink-600">This page does not exist.</p>
       <Link className="mt-3 inline-flex min-h-11 items-center text-seal-800 underline" to="/">
-        Go to the start page
+        Go to AskDesk
       </Link>
     </AuthCard>
   )

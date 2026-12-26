@@ -5,17 +5,24 @@ import re
 import uuid
 
 import pytest
+from pydantic import SecretStr
 from sqlalchemy import select
 
 from app.models import Conversation, Message
-from app.providers.base import EmbeddingError
+from app.providers.base import (
+    EmbeddingError,
+    LLMBusy,
+    LLMError,
+    LLMNoRetry,
+    LLMTimeout,
+)
 from app.providers.fakes import FakeLLM
 from app.services.answer import (
     CHECK_REMOVED_MESSAGE,
-    LLM_DOWN_MESSAGE,
     NOT_FOUND_MESSAGE,
     STREAM_BROKEN_MESSAGE,
 )
+from app.services.answer_record import LLM_DOWN_MESSAGE
 from tests.ask_helpers import (
     all_prompt_text,
     ask,
@@ -77,7 +84,7 @@ async def test_answer_streams_meta_tokens_citations_done(app, db_client, member)
     assert (done["provider"], done["model"], done["prompt_version"]) == (
         "ollama",
         "qwen-fake",
-        "answer-v8",
+        "answer-v9",
     )
 
 
@@ -98,7 +105,7 @@ async def test_the_answer_and_question_are_saved(app, db_client, db_session, mem
     assert (answer.provider, answer.model, answer.prompt_version) == (
         "ollama",
         "qwen-fake",
-        "answer-v8",
+        "answer-v9",
     )
     conversation = await db_session.get(Conversation, uuid.UUID(done["conversation_id"]))
     assert conversation.user_id == member.id
@@ -112,7 +119,7 @@ async def test_prompt_has_labelled_sources_date_and_question(app, db_client, mem
     assert "CSE Department" in system["content"]
     assert "[S1] Exam rules · 2025-07-16 · page 1\n" + EXAM in user["content"]
     assert "Today's date: " in user["content"] and "(Asia/Kolkata)" in user["content"]
-    assert user["content"].rstrip().endswith("Question: When is the DBMS exam?")
+    assert "</sources>\n\nQuestion: When is the DBMS exam?\n" in user["content"]
 
 
 async def test_ocr_sources_carry_the_scanned_text_note(app, db_client, db_session, ws, member):
@@ -179,7 +186,7 @@ async def test_follow_up_is_rewritten_and_searched(app, db_client, db_session, m
     rewrite_prompt = llm.calls[0][1]["content"]
     assert "User: When is the DBMS exam?" in rewrite_prompt
     assert "Assistant: " + ANSWER in rewrite_prompt
-    assert llm.calls[1][1]["content"].rstrip().endswith("Question: When is the DBMS lab exam?")
+    assert "\nQuestion: When is the DBMS lab exam?\n" in llm.calls[1][1]["content"]
     assert last(events)["conversation_id"] == conversation_id
     saved = await messages_of(db_session, conversation_id)
     assert [m.role for m in saved] == ["user", "assistant", "user", "assistant"]
@@ -421,7 +428,10 @@ async def test_a_closing_citation_covers_its_paragraph(app, db_client, member):
     """Owner's Q8 decision: the citation at the end of a paragraph covers it."""
     use_llm(app, "The DBMS exam is not moved. It is on 12 November 2025. [S1]")
     _, events = await ask(db_client, "When is the DBMS exam?")
-    assert last(events)["content"] == "The DBMS exam is not moved. It is on 12 November 2025 [S1]."
+    assert (
+        last(events)["content"]
+        == "The DBMS exam is not moved [S1]. It is on 12 November 2025 [S1]."
+    )
     assert last(events)["checks"] == {
         "dropped_uncited": 0,
         "dropped_ungrounded": 0,
@@ -596,7 +606,8 @@ async def test_a_client_that_disconnects_mid_answer_still_gets_its_question_save
 
     from app.models import Conversation, Message
     from app.providers.chain import LLMChain
-    from app.services.answer import DISCONNECTED_MESSAGE, AskContext, answer_events
+    from app.services.answer import AskContext, answer_events
+    from app.services.answer_record import DISCONNECTED_MESSAGE
     from app.services.permissions import Viewer
     from tests.search_helpers import EMBEDDER
 
@@ -759,7 +770,7 @@ async def test_closing_the_page_mid_answer_saves_an_error_row_through_the_real_r
     from starlette.requests import ClientDisconnect
 
     from app.providers.fakes import FakeLLM
-    from app.services.answer import DISCONNECTED_MESSAGE
+    from app.services.answer_record import DISCONNECTED_MESSAGE
     from tests.auth_helpers import CSRF_COOKIE, CSRF_HEADER
 
     class SlowLLM(FakeLLM):
@@ -850,7 +861,7 @@ async def test_a_provider_that_fails_before_showing_anything_falls_back_cleanly(
 async def test_the_students_own_count_is_trusted_in_a_worked_answer(
     app, db_client, db_session, member
 ):
-    # 9G ST1 at the /ask level: "40" is only in the question; 30 and 10 are worked out
+    # D100: "40" is only in the question; the AI writes the calculation, Python its result
     from app.models import Workspace
 
     ws = await db_session.get(Workspace, member.workspace_id)
@@ -860,135 +871,47 @@ async def test_the_students_own_count_is_trusted_in_a_worked_answer(
         ["A student must attend at least 75% of the classes held in each course."],
         title="Attendance policy",
     )
-    worked = "You must attend 75% of 40 = 30 classes [S1]."
+    worked = "You can miss {{calc: 40 - ceil(75% * 40)}} classes, with 75% attendance [S1]."
     use_llm(app, worked)
     # like the e2e stack: fake embeddings have low similarities (this tests the number guard)
     app.state.settings = app.state.settings.model_copy(update={"SEARCH_MIN_SIMILARITY": 0.05})
     _, events = await ask(db_client, "40 classes held, how many can I miss?")
     done = last(events)
     assert done["answer_type"] == "answer", done["content"]
-    assert "30 classes" in done["content"]
+    assert done["content"].startswith("You can miss 10 classes")
+    assert "{{" not in shown_text(events) and "10 classes" in shown_text(events)
 
 
-async def test_row_117_an_answer_worked_out_in_the_head_reaches_the_student(
-    app, db_client, db_session, member
-):
-    # 9G Groq row 117: gpt-oss-20b answered right without showing the arithmetic, and the
-    # number guard turned it into "not found"; "miss 30" (the known mistake) stays blocked
+async def test_a_number_worked_out_in_the_head_is_not_shown(app, db_client, db_session, member):
+    # "miss 30" is the known mistake: nothing in the sources says 30
     from app.models import Workspace
 
     ws = await db_session.get(Workspace, member.workspace_id)
-    await make_doc_with_chunks(
-        db_session,
-        ws,
-        ["A student must attend at least 75% of the classes held in each course."],
-        title="Attendance policy",
-    )
+    rule = "A student must attend at least 75% of the classes held in each course."
+    await make_doc_with_chunks(db_session, ws, [rule], title="Attendance policy")
     app.state.settings = app.state.settings.model_copy(update={"SEARCH_MIN_SIMILARITY": 0.05})
-    use_llm(app, "40 classes mein 30 attend karne honge, to 10 miss kar sakta hai. [S1]")
-    _, events = await ask(db_client, "40 classes hui, kitni miss kar sakta?")
-    done = last(events)
-    assert done["answer_type"] == "answer", done["content"]
-    assert "10 miss" in done["content"]
     use_llm(app, "Aap 30 classes miss kar sakte ho [S1].")
     _, events = await ask(db_client, "40 classes hui, kitni miss kar sakta?")
     assert last(events)["answer_type"] == "not_found"
 
 
-# --- reading further before "not found" (D81) ------------------------------------------------
+async def test_one_question_is_one_ai_call(app, db_client, member):
+    """D100: understanding, answering and "not found" are one call, never a second look."""
+    for reply in (ANSWER, "NOT_FOUND", "It is in hall B.", "Not in the documents: the hall."):
+        llm = use_llm(app, reply)
+        await ask(db_client, "When is the DBMS exam?")
+        assert len(llm.calls) == 1
 
 
-async def long_document(db_session, ws) -> None:
-    filler = " ".join(f"General remark {i} about the hostel handbook." for i in range(70))
-    parts = [f"Hostel handbook part {n}. {filler}" for n in range(14)]
-    parts[12] += " A lost hostel key costs 640 rupees."
-    await make_doc_with_chunks(db_session, ws, parts, title="Hostel handbook")
+async def test_groq_only_never_falls_back_to_the_local_model(app, db_client, member):
+    """D100: the local AI is an offline mode, not a silent replacement."""
+    from app.providers.factory import get_llm_clients
 
-
-async def test_not_found_reads_on_in_the_document_first(app, db_client, db_session, member, ws):
-    await long_document(db_session, ws)
-    llm = use_llm(app, "NOT_FOUND", "NOT_FOUND")
-    _, events = await ask(db_client, "What does the hostel handbook say about the hostel?")
-    assert last(events)["answer_type"] == "not_found"
-    # D99: then the best few pieces may be asked once more, alone and with the short prompt
-    first, second, *short = (c[-1]["content"] for c in llm.calls)
-    assert len(short) <= 1
-    pages = [set(re.findall(r"Hostel handbook part (\d+)\.", text)) for text in (first, second)]
-    assert pages[0] and pages[1] and not pages[0] & pages[1]  # only unread parts, never twice
-
-
-async def test_the_second_look_can_answer(app, db_client, db_session, member, ws):
-    await long_document(db_session, ws)
-    reply = "The hostel handbook has general remarks [S1]."
-    use_llm(app, "NOT_FOUND", reply)
-    _, events = await ask(db_client, "What does the hostel handbook say about the hostel?")
-    done = last(events)
-    assert done["answer_type"] == "answer" and done["content"] == reply
-    assert "NOT_FOUND" not in shown_text(events)
-    assert len(done["citations"]) == 1
-
-
-async def test_a_document_read_completely_gets_no_second_call(app, db_client, member):
-    llm = use_llm(app, "NOT_FOUND")
-    await ask(db_client, "When is the DBMS exam?")
-    assert len(llm.calls) == 1
-
-
-async def test_when_the_second_look_fails_it_is_still_not_found(
-    app, db_client, db_session, member, ws
-):
-    await long_document(db_session, ws)
-    # the first call answers, every later one fails
-    llm = FakeLLM(["NOT_FOUND"], provider="ollama")
-    use_llms(app, llm)
-    original = llm._next_reply
-
-    def only_once(messages):
-        llm._fail_times = 99 if llm.calls else 0
-        return original(messages)
-
-    llm._next_reply = only_once
-    _, events = await ask(db_client, "What does the hostel handbook say about the hostel?")
-    assert last(events)["answer_type"] == "not_found"  # not "the AI helper is not available"
-
-
-PARTIAL = "The handbook has general remarks [S1].\n\nNot in the documents: the price of a lost key."
-KEY_QUESTION = "What does the hostel handbook say about the hostel, and what about a lost key?"
-
-
-@pytest.mark.parametrize("marker", ["[S1]", "【S1】"])
-async def test_a_missing_part_is_looked_for_in_the_unread_pages(
-    app, db_client, db_session, member, ws, marker
-):
-    await long_document(db_session, ws)
-    llm = use_llm(app, PARTIAL, f"A lost hostel key costs 640 rupees {marker}.")
-    _, events = await ask(db_client, KEY_QUESTION)
-    done = last(events)
-    assert len(llm.calls) == 2
-    assert "Answer only this part: the price of a lost key" in llm.calls[1][-1]["content"]
-    # both answers, and the second one's source under its own number
-    general, key = done["content"].split("\n\n")
-    assert general == "The handbook has general remarks [S1]."
-    assert re.fullmatch(r"A lost hostel key costs 640 rupees \[S\d+\]\.", key)
-    assert len(done["citations"]) == 2
-    assert done["citations"][0]["chunk_id"] != done["citations"][1]["chunk_id"]
-    assert shown_text(events) == PARTIAL  # the second reading is quiet; "done" replaces the text
-    first, second = (c[-1]["content"] for c in llm.calls)
-    parts = [set(re.findall(r"Hostel handbook part (\d+)\.", text)) for text in (first, second)]
-    assert parts[1] and not parts[0] & parts[1]
-
-
-@pytest.mark.parametrize("second", ["NOT_FOUND", PARTIAL, "No source mark here."])
-async def test_the_first_answer_stays_when_reading_on_finds_nothing(
-    app, db_client, db_session, member, ws, second
-):
-    await long_document(db_session, ws)
-    llm = use_llm(app, PARTIAL, second)
-    _, events = await ask(db_client, KEY_QUESTION)
-    done = last(events)
-    assert len(llm.calls) == 2 and done["answer_type"] == "answer"
-    assert done["content"] == PARTIAL
-    assert len(done["citations"]) == 1
+    s = app.state.settings.model_copy(update={"LLM_PROVIDERS": ["groq", "ollama"]})
+    s = s.model_copy(update={"GROQ_API_KEY": SecretStr("gsk_test_only"), "GROQ_MODEL": "a/b"})
+    assert [(c.provider, c.model) for c in get_llm_clients(s)] == [("groq", "a/b")]
+    with_backup = s.model_copy(update={"LLM_FALLBACK": True})
+    assert [c.provider for c in get_llm_clients(with_backup)] == ["groq", "ollama"]
 
 
 @pytest.mark.parametrize("part", ["the date of the DBMS exam.", "<the DBMS exam date> [S1]"])
@@ -1003,19 +926,67 @@ async def test_only_missing_parts_is_an_honest_not_found(app, db_client, member,
     assert "<" not in done["content"]
 
 
-@pytest.mark.parametrize(
-    ("second", "shown"),
-    [("The exam is on 12 November 2025 [S1].", "second"), ("No source mark.", "first")],
-)
-async def test_an_answer_cut_by_long_thinking_is_asked_again(app, db_client, member, second, shown):
+async def test_an_answer_that_was_cut_says_so(app, db_client, member):
     half = "The DBMS exam is on 12 November 2025 [S1]. It is in hall"
-    llm = FakeLLM([half, second], provider="groq", cut_first=True)
-    use_llms(app, llm)
-    app.state.settings = app.state.settings.model_copy(update={"LLM_REASONING_EFFORT": "medium"})
+    use_llms(app, FakeLLM([half], provider="groq", cut_first=True))
     _, events = await ask(db_client, "When is the DBMS exam?")
     done = last(events)
-    assert [o.get("reasoning_effort") for o in llm.stream_options] == ["medium", "none"]
-    assert (done["content"] == second) is (shown == "second")
     assert "12 November 2025" in done["content"]
     assert "in hall" not in done["content"]  # an unfinished sentence is never shown
-    assert ("cut short" in done["content"]) is (shown == "first")
+    assert "cut short" in done["content"]
+
+
+# --- try again, and why the AI gave no answer (D101) --------------------------------------------
+
+
+async def test_try_again_stores_the_question_once(app, db_client, db_session, member):
+    question_id = str(uuid.uuid4())
+    use_llms(app, FakeLLM(provider="groq", error=LLMError("groq: down")))
+    _, first = await ask(db_client, "When is the DBMS exam?", question_id=question_id)
+    assert last(first)["code"] == "llm_unavailable"
+    llm = use_llm(app, "The DBMS exam is on 12 November 2025 [S1].")
+    _, second = await ask(db_client, "When is the DBMS exam?", question_id=question_id)
+    assert last(second)["answer_type"] == "answer"
+    assert len(llm.calls) == 1  # no history, so no follow-up rewrite
+    chat = last(second)["conversation_id"]
+    assert chat == last(first)["conversation_id"]  # found by the question, not by the client
+    asked = (await db_session.scalars(select(Message).where(Message.role == "user"))).all()
+    assert [str(m.id) for m in asked] == [question_id]
+    shown = (await db_client.get(f"/conversations/{chat}")).json()["messages"]
+    assert [m["answer_type"] for m in shown] == [None, "answer"]  # the failure is replaced
+
+
+async def test_a_question_id_never_reaches_another_students_chat(
+    app, db_client, db_session, settings, ws, member
+):
+    question_id = str(uuid.uuid4())
+    use_llm(app, "The DBMS exam is on 12 November 2025 [S1].")
+    _, mine = await ask(db_client, "When is the DBMS exam?", question_id=question_id)
+    other = await make_active_user(db_session, ws, email="other@college.edu")
+    await log_in(db_client, db_session, settings, other)
+    use_llm(app, "The DBMS exam is on 12 November 2025 [S1].")
+    _, theirs = await ask(db_client, "When is the DBMS exam?", question_id=question_id)
+    assert last(theirs)["conversation_id"] != last(mine)["conversation_id"]
+    chat = last(mine)["conversation_id"]
+    assert (await db_client.get(f"/conversations/{chat}")).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("error", "code", "retry_after"),
+    [
+        (LLMNoRetry("x", kind="daily_limit", wait=734.2), "llm_daily_limit", 735),
+        (LLMNoRetry("x", kind="daily_limit"), "llm_daily_limit", None),
+        (LLMBusy("x", wait=12), "llm_rate_limited", 12),
+        (LLMTimeout("x"), "llm_timeout", None),
+        (LLMError("x"), "llm_unavailable", None),
+        (LLMNoRetry("x", kind="refused"), "llm_error", None),
+    ],
+)
+async def test_the_error_says_why_there_is_no_answer(
+    app, db_client, member, error, code, retry_after
+):
+    use_llms(app, FakeLLM(provider="groq", error=error))
+    _, events = await ask(db_client, "When is the DBMS exam?")
+    data = last(events)
+    assert (data["code"], data.get("retry_after")) == (code, retry_after)
+    assert data["message"] != "x" and "minutes" not in data["message"]

@@ -2,13 +2,11 @@
 // and desktop size in Chromium and WebKit. Each follows one person from start to end; a failure
 // keeps a screenshot and a trace (playwright.config.ts). Checks that only need the server (other
 // workspaces, CSRF, devices, 2FA lockout) run once, in the chromium-desktop project.
-import { readFile } from 'node:fs/promises'
 import { type APIRequestContext, type Page, expect, request as playwrightRequest, test } from '@playwright/test'
 import * as OTPAuth from 'otpauth'
 import {
   ADMIN_EMAIL,
   PASSWORD,
-  STAFF_B_EMAIL,
   STAFF_EMAIL,
   STUDENT_EMAIL,
   emailText,
@@ -18,7 +16,6 @@ import {
   nextCode,
   openMenu,
   signUpStudent,
-  switchUser,
   uniqueWord,
 } from './helpers'
 import { makePdf } from './pdf'
@@ -73,7 +70,7 @@ const NOT_FOUND = ['tiger koala?', 'tennis yoga?', 'dragon wizard?', 'kitten zom
 
 async function studentLogIn(page: Page, email: string) {
   await page.goto('/w/e2e/login')
-  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('College email').fill(email)
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Log in' }).click()
   await expect(page).toHaveURL(/\/chat$/)
@@ -135,12 +132,11 @@ async function askForReauthOnce(page: Page, pattern: string, method: string) {
   })
 }
 
-test('1. a recruiter tries the demo: every Try-these button, a citation, the staff tour, privacy', async ({ page }) => {
+test('1. a recruiter tries the demo: example questions, a citation, privacy', async ({ page }) => {
   const errors = watchErrors(page)
   const started = Date.now()
-  await page.goto('/')
-  await expect(page.getByRole('heading', { level: 1, name: 'AskDesk' })).toBeVisible()
-  await page.getByRole('button', { name: 'Try the demo' }).click()
+  await page.goto('/demo')
+  await page.getByRole('button', { name: 'Start the demo' }).click()
   await expect(page).toHaveURL(/\/chat$/)
   await expect(page.getByText(/Demo date: 17 Dec 2026/)).toBeVisible()
   for (const [question, expected] of TRY_THESE) {
@@ -154,9 +150,6 @@ test('1. a recruiter tries the demo: every Try-these button, a citation, the sta
   await answer.getByRole('button', { name: /^Source 1 from / }).first().click()
   await expect(page.getByRole('dialog', { name: 'Source 1' }).locator('blockquote')).toBeVisible()
   await page.keyboard.press('Escape')
-  await page.goto('/demo/staff-tour')
-  await expect(page.getByRole('heading', { level: 1, name: 'What coordinators see' })).toBeVisible()
-  await expectNoSideScroll(page)
   await page.goto('/privacy')
   await expect(page.getByRole('heading', { level: 1, name: 'Privacy: how AskDesk uses your data' })).toBeVisible()
   await page.goto('/chat')
@@ -167,30 +160,23 @@ test('1. a recruiter tries the demo: every Try-these button, a citation, the sta
   expect(Date.now() - started).toBeLessThan(90_000) // Try-these answer at once: no AI call
 })
 
-test('2. an ECE 2nd-year student, from sign-up to deleting their data', async ({ page, context, browserName }) => {
+test('2. a student, from sign-up to deleting their data', async ({ page, context, browserName }) => {
   test.setTimeout(240_000)
   const errors = watchErrors(page)
   const email = await signUpStudent(page)
   await studentLogIn(page, email)
   let lost = NOT_FOUND[0]
 
-  await test.step('two taps: ECE, then 2nd year', async () => {
-    const card = page.getByRole('region', { name: 'Which branch are you in?' })
-    await card.getByRole('button', { name: 'ECE', exact: true }).click()
-    await page.getByRole('button', { name: '2nd year' }).click()
-    await expect(page.getByText('Your branch: ECE, 2nd year')).toBeVisible()
-  })
-
   await test.step('a general, a branch, a Hinglish, a maths and a personal question', async () => {
     await expect(await ask(page, 'What time should I reach the examination hall?')).toContainText('This is a fake answer')
-    // the ECE circular comes first for an ECE student, and the answer says who it is for
-    await expect(await ask(page, 'When are the laboratory end examinations?')).toContainText('Source 1 is for ECE students.')
+    // two branches have different rules and the question names none: asked back
+    await expect(await ask(page, 'When are the laboratory end examinations?')).toContainText('Which branch are you in?')
     await expect(await ask(page, 'kal college hai?')).not.toContainText('Something went wrong')
     await expect(await ask(page, '40 classes held, how many can I miss?')).toContainText(/at most 10 classes/)
     await expect(await ask(page, 'meri attendance?')).toContainText("can't see personal records")
   })
 
-  await test.step('not found: thumbs-down, then ask a coordinator', async () => {
+  await test.step('not found: thumbs-down', async () => {
     let notFound = await ask(page, NOT_FOUND[0])
     for (const next of NOT_FOUND.slice(1)) {
       if (await notFound.getByText('Not found', { exact: true }).isVisible()) break
@@ -203,11 +189,6 @@ test('2. an ECE 2nd-year student, from sign-up to deleting their data', async ({
     await why.getByText('Wrong', { exact: true }).click()
     await why.getByRole('button', { name: 'Send' }).click()
     await expect(notFound.getByText('Thanks for your feedback.')).toBeVisible()
-    await notFound.getByRole('button', { name: 'Ask a coordinator' }).click()
-    const escalate = page.getByRole('dialog', { name: 'Ask a coordinator' })
-    await escalate.getByLabel(/Anything else the coordinator should know/).fill('I could not find it in the circulars.')
-    await escalate.getByRole('button', { name: 'Send to a coordinator' }).click()
-    await page.getByRole('dialog', { name: 'A coordinator has your question' }).getByRole('button', { name: 'Close' }).click()
   })
 
   await test.step('a reload mid-chat keeps the chat; copy an answer', async () => {
@@ -222,40 +203,18 @@ test('2. an ECE 2nd-year student, from sign-up to deleting their data', async ({
     if (clipboard) await expect(first.getByRole('button', { name: 'Copied' })).toBeVisible()
   })
 
-  await test.step('a coordinator answers: an unread badge, the reply and the email', async () => {
-    const { api, csrf } = await apiAs(STAFF_EMAIL)
-    const queue = (await (await api.get('/api/escalations?status=open')).json()) as { id: string; question: string }[]
-    const mine = queue.find((e) => e.question === lost)
-    expect(mine, 'the escalation is in the staff queue').toBeTruthy()
-    expect((await api.post(`/api/escalations/${mine!.id}/take`, { headers: await csrf() })).status()).toBe(200)
-    const reply = 'It is not in the circulars; the exam cell can tell you.'
-    const sent = await api.post(`/api/escalations/${mine!.id}/answer`, { headers: await csrf(), data: { answer: reply } })
-    expect(sent.status(), await sent.text()).toBe(200)
-    await api.dispose()
-    await page.reload()
-    await openPhoneMenu(page)
-    const link = page
-      .getByRole('navigation', { name: 'Main' })
-      .getByRole('link', { name: /^My questions to coordinators\s*1 new answer$/ })
-    await expect(link).toBeVisible()
-    await link.click()
-    await expect(page.getByRole('article', { name: lost })).toContainText(reply)
-    expect(await emailText(email, 'exam cell')).toContain('exam cell')
-  })
-
-  await test.step('Devices, then delete my data; the login is refused afterwards', async () => {
-    await openMenu(page, 'Devices')
-    await expect(page.getByRole('heading', { name: 'Devices' })).toBeVisible()
+  await test.step('this device, then delete my data; the login is refused afterwards', async () => {
+    await openMenu(page, 'Account')
+    await expect(page.getByRole('heading', { name: 'Account', exact: true })).toBeVisible()
     await expect(page.getByText('This device', { exact: true })).toBeVisible()
     await expectNoSideScroll(page)
-    await page.goto('/security')
     const section = page.getByRole('region', { name: 'Delete my data' })
     await section.getByLabel('Type DELETE to confirm').fill('DELETE')
     await askForReauthOnce(page, '**/api/me', 'DELETE')
     await section.getByRole('button', { name: 'Delete my data' }).click()
     await confirmItsYou(page)
     await expect(page.getByText('Your data was deleted. You were logged out everywhere.')).toBeVisible()
-    await page.getByLabel('Email').fill(email)
+    await page.getByLabel('College email').fill(email)
     await page.getByLabel('Password').fill(PASSWORD)
     await page.getByRole('button', { name: 'Log in' }).click()
     await expect(page.getByRole('alert')).toHaveText('Email or password is incorrect.')
@@ -263,35 +222,12 @@ test('2. an ECE 2nd-year student, from sign-up to deleting their data', async ({
   expect(errors).toEqual([])
 })
 
-test('3. a Civil student who skips the branch question is asked which branch', async ({ page }) => {
-  const email = await signUpStudent(page)
-  await studentLogIn(page, email)
-  await page.getByRole('region', { name: 'Which branch are you in?' }).getByRole('button', { name: 'Skip' }).click()
-  await expect(page.getByText('No branch set')).toBeVisible()
-  const answer = await ask(page, 'When are the laboratory end examinations?')
-  await expect(answer).toContainText('Which branch are you in? The documents give different rules for')
-  await expect(answer).toContainText(/ECE and ME|ME and ECE/)
-  await expectTouchTargets(page)
-  await expectNoSideScroll(page)
-})
-
-test('4 + 5. staff: upload, personal data, applies to, escalation, verified answer, second approver, new version, glossary, CSV', async ({
+test('4. staff: upload, personal data, applies to, new version', async ({
   page,
 }) => {
   test.setTimeout(360_000) // two uploads processed by the worker
   const word = uniqueWord()
   const title = `Hostel notice ${word}`
-  const question = `When does the ${word} hostel gate close?`
-
-  await test.step('setup: a student asks a coordinator (API)', async () => {
-    const { api, csrf } = await apiAs(STUDENT_EMAIL)
-    const made = await api.post('/api/escalations', {
-      headers: await csrf(),
-      data: { question: `Is the ${word} hostel open in the holidays?` },
-    })
-    expect(made.status(), await made.text()).toBe(201)
-    await api.dispose()
-  })
 
   await test.step('staff A (2FA): upload a notice with a phone number, for ECE only', async () => {
     await logIn(page, STAFF_EMAIL)
@@ -325,38 +261,7 @@ test('4 + 5. staff: upload, personal data, applies to, escalation, verified answ
     await expect(page.getByText(/ECE students/).first()).toBeVisible()
   })
 
-  await test.step('staff A answers the escalation', async () => {
-    await openMenu(page, 'Escalations')
-    await page.getByRole('link', { name: new RegExp(word) }).click()
-    await page.getByRole('button', { name: 'Take it (mark in progress)' }).click()
-    await page.getByLabel('Your answer to the student').fill(`Yes, the ${word} hostel stays open.`)
-    await page.getByRole('button', { name: 'Send answer' }).click()
-    await expect(page.getByText('The student was emailed.')).toBeVisible()
-  })
-
-  await test.step('staff A proposes a verified answer and cannot approve it', async () => {
-    await openMenu(page, 'Approvals')
-    await page.getByRole('button', { name: 'Propose an answer' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Propose a verified answer' })
-    await dialog.getByRole('textbox', { name: 'Question', exact: true }).fill(question)
-    await dialog.getByRole('textbox', { name: 'Answer', exact: true }).fill(`The ${word} hostel gate closes at ten in the night.`)
-    await dialog.getByLabel('Filter documents').fill(word)
-    await dialog.getByRole('checkbox', { name: new RegExp(title) }).check()
-    await dialog.getByRole('button', { name: 'Propose' }).click()
-    const card = page.getByRole('article', { name: question })
-    await expect(card).toContainText('a different staff member must approve it')
-    await expect(card.getByRole('button', { name: 'Approve' })).toHaveCount(0)
-  })
-
-  await test.step('staff B approves it', async () => {
-    await switchUser(page, STAFF_B_EMAIL)
-    await openMenu(page, 'Approvals')
-    await page.getByRole('article', { name: question }).getByRole('button', { name: 'Approve' }).click()
-    await expect(page.getByRole('article', { name: question })).toBeHidden()
-  })
-
-  await test.step('staff A: a new version replaces the old one; the answer needs review again', async () => {
-    await switchUser(page, STAFF_EMAIL)
+  await test.step('staff A: a new version replaces the old one', async () => {
     await openMenu(page, 'Documents')
     await page.getByRole('link', { name: new RegExp(title) }).first().click()
     await page.getByRole('button', { name: 'Upload new version' }).click()
@@ -373,59 +278,9 @@ test('4 + 5. staff: upload, personal data, applies to, escalation, verified answ
     await page.getByRole('button', { name: 'Publish', exact: true }).click()
     await page.getByRole('dialog', { name: 'Publish this document?' }).getByRole('button', { name: 'Publish' }).click()
     await expect(page.getByRole('button', { name: 'Unpublish' })).toBeVisible()
-    await openMenu(page, 'Approvals')
-    await expect(page.getByRole('article', { name: question })).toBeVisible() // back in the queue
   })
 
-  await test.step('glossary, insights and the review CSV (BOM, no model names, masked)', async () => {
-    const term = uniqueWord().slice(0, 7).toUpperCase()
-    await openMenu(page, 'Glossary')
-    const form = page.getByRole('region', { name: 'Add a term' })
-    await form.getByLabel('Term').fill(term)
-    await form.getByLabel('Meaning').fill('a journey test term')
-    await form.getByRole('button', { name: 'Add' }).click()
-    await expect(page.getByRole('listitem').filter({ hasText: term })).toBeVisible()
-    await openMenu(page, 'Insights')
-    await expect(page.getByRole('region', { name: 'Numbers' })).toBeVisible()
-    const download = page.waitForEvent('download')
-    await page.getByRole('button', { name: 'Make a review CSV' }).click()
-    const csv = await readFile((await (await download).path())!)
-    expect([...csv.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]) // UTF-8 BOM: Excel shows Telugu/Hindi right
-    const text = csv.toString('utf8')
-    expect(text).toContain('id,question,answer,sources,grade,note')
-    expect(text).not.toContain('fake-chat') // blind review: no model names
-    expect(text).not.toMatch(/9876543210/) // phone numbers are masked
-  })
   await expectNoSideScroll(page)
-})
-
-test('6. an admin changes a role with re-auth, resets 2FA, deletes a user, checks the audit log', async ({ page }) => {
-  test.setTimeout(240_000)
-  const email = await signUpStudent(page)
-  await enableTwoFactor(email)
-  await logIn(page, ADMIN_EMAIL)
-  await openMenu(page, 'Users')
-
-  await askForReauthOnce(page, '**/api/admin/users/*', 'PATCH')
-  await page.getByLabel(`Role of ${email}`).selectOption('staff')
-  await page.getByRole('dialog', { name: `Make ${email} staff?` }).getByRole('button', { name: 'Change role' }).click()
-  await confirmItsYou(page, ADMIN_EMAIL)
-  await expect(page.getByLabel(`Role of ${email}`)).toHaveValue('staff')
-
-  await page.getByRole('button', { name: `Reset 2FA of ${email}` }).click()
-  await page.getByRole('dialog', { name: `Reset 2FA of ${email}?` }).getByRole('button', { name: 'Reset 2FA' }).click()
-  await expect(page.getByRole('button', { name: `Reset 2FA of ${email}` })).toHaveCount(0)
-
-  await page.getByRole('button', { name: `Delete user data of ${email}` }).click()
-  await page.getByRole('dialog', { name: `Delete the data of ${email}?` }).getByRole('button', { name: 'Delete user data' }).click()
-  await expect(page.getByLabel(`Role of ${email}`)).toHaveCount(0)
-  await expectNoSideScroll(page)
-
-  // The audit log has no screen yet (API only, SPEC I3): all three actions are in it.
-  const { api } = await apiAs(ADMIN_EMAIL)
-  const log = (await (await api.get('/api/admin/audit-logs?limit=100')).json()) as { action: string }[]
-  expect(log.map((r) => r.action)).toEqual(expect.arrayContaining(['role_change', '2fa_reset', 'data_deletion']))
-  await api.dispose()
 })
 
 test('7. an attacker-ish visitor: other ids, no CSRF, a 4th device, XSS text, two tabs, offline, 2FA lockout', async ({
@@ -470,23 +325,10 @@ test('7. an attacker-ish visitor: other ids, no CSRF, a 4th device, XSS text, tw
     })
   }
 
-  await test.step('XSS strings in the question and the coordinator note stay text', async () => {
+  await test.step('XSS strings in the question stay text', async () => {
     await studentLogIn(page, email)
     await expect(page.getByLabel('Your question')).toBeVisible()
-    const card = page.getByRole('region', { name: 'Which branch are you in?' })
-    await expect(card).toBeVisible() // a new account is asked once
-    await card.getByRole('button', { name: 'Skip' }).click()
     await ask(page, evil)
-    await expect(page.getByText(evil).first()).toBeVisible()
-    await page.getByRole('button', { name: 'Ask a coordinator' }).first().click()
-    const escalate = page.getByRole('dialog', { name: 'Ask a coordinator' })
-    await expect(escalate).toBeVisible()
-    const own = escalate.getByLabel('Your question')
-    if (await own.count()) await own.fill(evil) // opened from the header: type the question
-    await escalate.getByLabel(/Anything else the coordinator should know/).fill(evil)
-    await escalate.getByRole('button', { name: 'Send to a coordinator' }).click()
-    await page.getByRole('dialog', { name: 'A coordinator has your question' }).getByRole('button', { name: 'Close' }).click()
-    await openMenu(page, 'My questions to coordinators')
     await expect(page.getByText(evil).first()).toBeVisible()
     expect(await page.evaluate(() => (window as unknown as { __xss?: number }).__xss)).toBeUndefined()
   })

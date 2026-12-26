@@ -23,7 +23,7 @@ import { makePdf } from './pdf'
 
 async function passwordStep(page: Page, email: string) {
   await page.goto('/w/e2e/login')
-  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('College email').fill(email)
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Log in' }).click()
 }
@@ -52,15 +52,17 @@ async function setUpTwoFactor(page: Page, email: string): Promise<string[]> {
 test('a new staff member must set up 2FA (QR on screen), then logs in with a code', async ({ page, browser }) => {
   const email = await signUpStudent(page)
 
-  // The admin (2FA on) makes the new account staff.
+  // The admin (2FA on) makes the new account staff (API only: the Users page is gone, D101).
   const adminContext = await browser.newContext()
   const admin = await adminContext.newPage()
   await logIn(admin, ADMIN_EMAIL)
-  await openMenu(admin, 'Users')
-  await admin.getByRole('combobox', { name: `Role of ${email}` }).selectOption('staff')
-  await admin.getByRole('button', { name: 'Change role' }).click()
-  await expect(admin.getByRole('dialog')).toBeHidden()
-  await expect(admin.getByRole('combobox', { name: `Role of ${email}` })).toHaveValue('staff')
+  const users = (await (await admin.request.get('/api/admin/users')).json()) as { id: string; email: string }[]
+  const csrf = (await adminContext.cookies()).find((c) => c.name === 'csrf_token')?.value ?? ''
+  const changed = await admin.request.patch(`/api/admin/users/${users.find((u) => u.email === email)!.id}`, {
+    headers: { 'X-CSRF-Token': csrf },
+    data: { role: 'staff' },
+  })
+  expect(changed.status(), await changed.text()).toBe(200)
   await adminContext.close()
 
   // First login as staff: straight to the setup page; staff pages are locked until done.
@@ -86,10 +88,10 @@ test('a student turns 2FA on; a backup code works once', async ({ page }) => {
   const email = await signUpStudent(page)
   await passwordStep(page, email)
   await expect(page).toHaveURL(/\/chat$/) // optional for students: no code yet
-  await openMenu(page, 'Security')
+  await openMenu(page, 'Account')
   await page.getByRole('link', { name: 'Set up two-factor authentication' }).click()
   const codes = await setUpTwoFactor(page, email)
-  await expect(page).toHaveURL(/\/security$/)
+  await expect(page).toHaveURL(/\/account$/)
   await expect(page.getByText('Backup codes left: 10 of 10.')).toBeVisible()
 
   for (const expectWorks of [true, false]) {
@@ -117,7 +119,7 @@ test('Devices: a second browser, the new-login email, log out all other devices'
   expect(email).not.toMatch(/\b\d{1,3}(\.\d{1,3}){3}\b/) // no IP address
   expect(email).toMatch(/Device: \w+/)
 
-  await openMenu(page, 'Devices')
+  await openMenu(page, 'Account')
   const list = page.getByRole('list', { name: 'Signed-in devices' })
   await expect(list.getByText('This device')).toHaveCount(1)
   expect(await list.getByRole('listitem').count()).toBeGreaterThanOrEqual(2)
@@ -128,14 +130,14 @@ test('Devices: a second browser, the new-login email, log out all other devices'
   await expect(page.getByText(/other devices? (was|were) logged out/)).toBeVisible()
   await expect(list.getByRole('listitem')).toHaveCount(1)
 
-  await other.goto('/devices') // the other browser is logged out at once
+  await other.goto('/account') // the other browser is logged out at once
   await expect(other).toHaveURL(/\/$/)
   await otherContext.close()
 })
 
 test('a common password is refused with the reason', async ({ page }) => {
   await logIn(page, STUDENT_EMAIL)
-  await openMenu(page, 'Security')
+  await openMenu(page, 'Account')
   await page.getByLabel('Current password').fill(PASSWORD)
   await page.getByLabel('New password', { exact: true }).fill('password123')
   await page.getByLabel('New password again').fill('password123')

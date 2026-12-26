@@ -35,7 +35,7 @@ Text on paper meets WCAG AA (body 4.5:1, large text and field edges 3:1). Theme 
 
 - Interface: **IBM Plex Sans** 400 / 500 / 600 (`--font-sans`), self-hosted (`@fontsource`).
 - Headings h1/h2, document titles and answers: **Source Serif 4** variable (`--font-serif`, class `font-serif`); answers are at most 68 characters a line.
-- Five sizes only: 14 px `text-sm` (meta), 16 px `text-base` (body, inputs: no iOS zoom), 20 px `text-xl` (section heads, dialog titles), 30 px `text-3xl` (page headings), 48 px `text-5xl` (the start page name).
+- Five sizes only: 14 px `text-sm` (meta), 16 px `text-base` (body, inputs: no iOS zoom), 20 px `text-xl` (section heads, dialog titles), 30 px `text-3xl` (page headings), 48 px `text-5xl` (the name on the login page).
 - Figures are tabular everywhere (`font-variant-numeric: tabular-nums` on body).
 - Sentence case everywhere. No uppercase tracked labels, no italic for emphasis, no exclamation marks.
 - Dates read "16 Jul 2025" (`formatDate`), numbers use one format.
@@ -54,7 +54,7 @@ Text on paper meets WCAG AA (body 4.5:1, large text and field edges 3:1). Theme 
 - **Meta lines** use commas, never middle dots: "15 Jun 2026, page 1". Dates are written "17 Dec 2026" everywhere.
 - **Citation chip**: "Source 1 16 Jul 2025" slip (name: "Source 1 from <title>, <date>, page N") in the answer; the Sources list repeats it with the serif title, page, and "From AY 2024-25" when the document is from an earlier academic year.
 - **Dialog**: bottom sheet on phones, centred on PC; portalled to `<body>`, `#root` inert, Tab trapped, Escape closes only the top dialog, focus returns on close.
-- **Lists, not tables**: staff screens (documents, queue, approvals, gaps, users) are card lists that stack on phones. The only table is the two-column retention table on /privacy, which fits at 375px.
+- **Lists, not tables**: documents and past chats are card lists that stack on phones. The only table is the two-column retention table on /privacy, which fits at 375px.
 - **Icons**: `lucide-react` only, 16px, stroke 1.75, colour of their text. No emoji in the interface.
 
 ## Motion
@@ -62,7 +62,7 @@ Text on paper meets WCAG AA (body 4.5:1, large text and field edges 3:1). Theme 
 Small and purposeful, 150-250 ms, one easing (`--ease-quiet`), CSS only (no inline styles: CSP):
 - hover: colour change; press: buttons scale to 0.98;
 - dialogs fade in and rise 8 px (`animate-fade-in`, `animate-rise-in`); the supporting sentence in a source flashes once (`animate-mark-in`);
-- the streamed draft: only the newest chunk fades in; the status line reads "Searching the documents…" then "Checking sources…";
+- the streamed draft: only the newest chunk fades in; the status line reads "Searching the documents…" then "Writing the answer and checking the sources…";
 - loading lists show static skeleton rows; "Copied" and "Saved" show a check mark.
 No looping animation except the busy spinner; everything stops under
 `prefers-reduced-motion: reduce` (checked by Playwright). Never animate width, height, top or left.
@@ -70,7 +70,9 @@ No looping animation except the busy spinner; everything stops under
 ## Layout
 
 - Phone first: one column, 375px wide without sideways scroll (`html, body { overflow-x: clip }`, long names wrap with `.break-anywhere`).
-- PC: sidebar 256px (`w-64`) + content capped: `max-w-3xl` for chat and reading screens, `max-w-4xl` for staff lists, `max-w-5xl` for Insights, `max-w-6xl` for the start page.
+- PC: sidebar 256px (`w-64`) + content capped: `max-w-3xl` for chat and reading screens, `max-w-4xl` for document lists.
+- One menu for everybody: Ask, Past chats, Documents, Account, and Log out below it (D101).
+- The chat: a new question moves to the top of the screen and its answer grows below it. Nothing else moves the page. The question box stays at the bottom, with Stop in place of Ask while an answer is written.
 - Touch targets at least 44×44px; Playwright checks both sizes (375×812 and 1280×800).
 
 ## Direction B (not built)

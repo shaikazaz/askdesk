@@ -18,6 +18,7 @@ from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.api.deps import CurrentUser, RedisDep, SessionDep, SettingsDep, require_roles
 from app.core import ratelimit
@@ -42,6 +43,7 @@ AskerDep = Annotated[
 SearcherDep = Annotated[CurrentUser, Depends(require_roles("member", "staff", "admin"))]
 
 CONVERSATION_NOT_FOUND = "Conversation not found."
+ALREADY_ASKED = "This question is already being answered."
 EMPTY_QUESTION = "Please type a question."
 SSE_HEADERS = {"Cache-Control": "no-cache, no-store", "X-Accel-Buffering": "no"}
 SEARCH_PER_MINUTE = 30
@@ -63,6 +65,11 @@ class AskIn(BaseModel):
     question: str = Field(max_length=10_000, description="At most 500 characters after trimming.")
     conversation_id: uuid.UUID | None = Field(
         default=None, description="Continue a conversation (follow-up questions)."
+    )
+    question_id: uuid.UUID | None = Field(
+        default=None,
+        description="An id the client makes for this question. Send the same one to try again: "
+        "the question is then stored once, and the new answer replaces the failed one.",
     )
     preview_drafts: bool = Field(
         default=False, description="Staff only: also search draft documents (SPEC B6)."
@@ -102,9 +109,48 @@ def clean_question(raw: str, max_chars: int) -> str:
     return question
 
 
+async def _asked_before(
+    session, current: CurrentUser, question_id: uuid.UUID | None, question: str
+) -> Message | None:
+    """The stored question that this request tries again: the asker's own, with the same text,
+    and still the newest one of its chat. Anything else is a new question."""
+    if question_id is None:
+        return None
+    asked = await session.scalar(
+        select(Message)
+        .join(Conversation, Conversation.id == Message.conversation_id)
+        .where(
+            Message.id == question_id,
+            Message.role == "user",
+            Conversation.workspace_id == current.workspace_id,
+            Conversation.user_id == current.user.id,  # only your own (SPEC A1, I1)
+        )
+    )
+    if asked is None or asked.content != question:
+        return None
+    newest = await session.scalar(
+        select(Message.id)
+        .where(Message.conversation_id == asked.conversation_id, Message.role == "user")
+        .order_by(Message.created_at.desc())
+        .limit(1)
+    )
+    return asked if newest == asked.id else None
+
+
 async def _conversation(
-    session, current: CurrentUser, conversation_id, question: str, roll=None, *, skip_verified=False
+    session,
+    current: CurrentUser,
+    conversation_id,
+    question: str,
+    roll=None,
+    *,
+    skip_verified=False,
+    before: Message | None = None,
 ):
+    """The chat and its earlier turns. before: the question that is tried again; it and its
+    failed answer are not history."""
+    if before is not None:
+        conversation_id = before.conversation_id
     if conversation_id is None:
         conversation = Conversation(
             workspace_id=current.workspace_id, user_id=current.user.id, title=question[:200]
@@ -125,18 +171,29 @@ async def _conversation(
         raise AppError(404, "not_found", CONVERSATION_NOT_FOUND)
     rows = await session.execute(
         select(Message)
-        .where(Message.conversation_id == conversation.id)
+        .where(
+            Message.conversation_id == conversation.id,
+            Message.answer_type.is_distinct_from("error"),  # "the AI is down" is no answer
+            *([Message.created_at < before.created_at] if before is not None else []),
+        )
         .order_by(Message.created_at.desc(), Message.id)
         .limit(20)
     )
     messages = list(reversed(list(rows.scalars())))
-    if skip_verified and messages and messages[-1].answer_type == "verified":
+    if skip_verified and before is None and messages and messages[-1].answer_type == "verified":
         # 9C C8: "Not my question": the rejected verified answer (and the question it was
         # given for, asked again now) must not steer the follow-up rewrite.
         messages = messages[:-2] if len(messages) >= 2 else []
     # Rows saved before 9C may hold unmasked text: mask again before it reaches the LLM.
     history = [Turn(m.role, mask_personal_data(m.content, roll)) for m in messages]
     return conversation, history
+
+
+async def _free_id(session, wanted: uuid.UUID | None) -> uuid.UUID:
+    """The client's id for a new question, or a fresh one if it is taken already."""
+    if wanted is None or await session.get(Message, wanted) is not None:
+        return uuid.uuid4()
+    return wanted
 
 
 @router.post(
@@ -172,14 +229,22 @@ async def ask(
     )
     quota = WorkspaceQuota.for_workspace(redis, settings, current.workspace)
     verified_only = await quota.reached()
+    asked_before = await _asked_before(session, current, body.question_id, question)
     conversation, history = await _conversation(
-        session, current, body.conversation_id, question, roll, skip_verified=body.skip_verified
+        session,
+        current,
+        body.conversation_id,
+        question,
+        roll,
+        skip_verified=body.skip_verified,
+        before=asked_before,
     )
     conversation.updated_at = utcnow()
     # Review P-BE1: previewing drafts is a staff option. The permission filter already ignores
     # it for members and guests; the "preview" label (left out of Insights) must ignore it too.
     preview = body.preview_drafts and Viewer.of(current).is_staff
-    user_message = Message(
+    user_message = asked_before or Message(
+        id=await _free_id(session, body.question_id),
         workspace_id=current.workspace_id,
         conversation_id=conversation.id,
         role="user",
@@ -188,7 +253,11 @@ async def ask(
         origin=message_origin(preview, body.skip_verified),  # 9G TR7
     )
     session.add(user_message)
-    await session.commit()
+    try:
+        await session.commit()  # the question is safe before anything else happens
+    except IntegrityError as exc:  # the same id twice at the same moment
+        await session.rollback()
+        raise AppError(409, "already_asked", ALREADY_ASKED) from exc
 
     ctx = AskContext(
         session=session,

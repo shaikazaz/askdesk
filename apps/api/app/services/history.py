@@ -20,6 +20,15 @@ def _ids(messages: list[Message], key: str) -> set[uuid.UUID]:
     return out
 
 
+def _without_replaced_failures(messages: list[Message]) -> list[Message]:
+    """After "Try again" a question has a failed answer and a newer one: show the newer one."""
+    return [
+        m
+        for m, following in zip(messages, [*messages[1:], None], strict=True)
+        if not (m.answer_type == "error" and following and following.role == "assistant")
+    ]
+
+
 async def readable_messages(
     session: AsyncSession, viewer: Viewer, conversation_id: uuid.UUID
 ) -> list[dict]:
@@ -33,7 +42,7 @@ async def readable_messages(
         .order_by(Message.created_at.desc(), Message.role)
         .limit(MAX_MESSAGES)
     )
-    messages = list(reversed(rows.all()))
+    messages = _without_replaced_failures(list(reversed(rows.all())))
     # A staff member's draft preview shows drafts, so an old preview may show them again.
     preview = viewer.is_staff and any(m.origin == "preview" for m in messages)
     readable = set(

@@ -133,8 +133,8 @@ export function SourceViewer({
     )
   }
   const data = source.data
-  // D84: the whole document, opened at this page (a staff draft is not in the library)
-  const libraryLink = citation.document_id && !previewDrafts && data?.status !== 'draft'
+  // D84: the whole document, opened at this page (a staff draft has no reader page)
+  const readerLink = citation.document_id && !previewDrafts && data?.status !== 'draft'
   const place = placeLabel(data ?? citation)
   const text = wholePage && page.data ? page.data.content : data?.content ?? ''
   const mark = data ? supportingSentence(answer, citation.n, data.content) : null
@@ -174,9 +174,9 @@ export function SourceViewer({
           </Button>
         )}
         <div className="flex flex-wrap items-center justify-between gap-2">
-          {libraryLink ? (
+          {readerLink ? (
             <Link
-              to={`/library/${citation.document_id}${(data?.page ?? citation.page) ? `?part=${data?.page ?? citation.page}` : ''}`}
+              to={`/documents/${citation.document_id}${(data?.page ?? citation.page) ? `?part=${data?.page ?? citation.page}` : ''}`}
               state={{ mark }}
               className="inline-flex min-h-11 items-center text-seal-800 underline"
             >

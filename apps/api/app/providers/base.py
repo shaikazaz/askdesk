@@ -31,16 +31,31 @@ class ProviderNotAvailableError(RuntimeError):
 
 
 class LLMError(Exception):
-    """A provider call failed (timeout, HTTP error, bad reply). Callers may fall back."""
+    """A provider call failed (timeout, HTTP error, bad reply). Callers may fall back.
+
+    reason: what to tell the reader: unavailable, timeout, rate_limited (a limit per minute),
+    daily_limit, or error (the provider answered, but not with an answer)."""
+
+    reason = "unavailable"
+
+
+class LLMTimeout(LLMError):
+    """The provider did not answer in time."""
+
+    reason = "timeout"
 
 
 class LLMCut(LLMError):
     """D81: hidden thinking used the whole answer budget, no text came: think less next time."""
 
+    reason = "error"
+
 
 class LLMBusy(LLMError):
     """D86: the free tier's limit per MINUTE is used up. `wait`: the seconds the provider asks
     for (its Retry-After), None when it does not say."""
+
+    reason = "rate_limited"
 
     def __init__(self, message: str, *, wait: float | None = None) -> None:
         super().__init__(message)
@@ -59,6 +74,7 @@ class LLMNoRetry(LLMError):
     def __init__(self, message: str, *, kind: str = "refused", wait: float | None = None) -> None:
         super().__init__(message)
         self.kind = kind
+        self.reason = "daily_limit" if kind == "daily_limit" else "error"
         self.wait = wait
 
 

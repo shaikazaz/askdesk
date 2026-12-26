@@ -21,7 +21,7 @@ from app.models import Document
 from app.providers.base import Embedder, EmbeddingError
 from app.services.catalog import CatalogEntry, build_catalog, catalog_text, is_list_question
 from app.services.dates import days_pattern, resolve_dates
-from app.services.evidence import asks_for_old, current_editions, older_editions
+from app.services.editions import asks_for_old, current_editions, older_editions
 from app.services.focus import focus_ranking, named_documents, question_parts, years_asked
 from app.services.glossary import expand, load_terms, unused_terms
 from app.services.permissions import Viewer, document_filter
@@ -245,7 +245,7 @@ async def retrieve(
         ).all()
         titles = {row.id: row.title for row in documents}
         named = named_documents(text, titles.items(), years)
-        if not settings.EVIDENCE_BY_CODE or asks_for_old(question):
+        if asks_for_old(question):
             old = set()
         else:  # D83: an amended edition is published beside the first one
             old = older_editions([d for d in documents if d.id in named])
@@ -266,8 +266,7 @@ async def retrieve(
             key_of=lambda h: h.chunk.id,
             years=years,
         )
-        if settings.EVIDENCE_BY_CODE:
-            ranked = current_editions(question, ranked)
+        ranked = current_editions(question, ranked)
         merged = replace(merged, candidates=ranked, hits=ranked[: settings.SEARCH_TOP_N])
     if settings.SEARCH_DIVERSIFY:
         merged = diversify(

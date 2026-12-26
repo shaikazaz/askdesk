@@ -101,14 +101,14 @@ export function lastWorkspace(): string | null {
   return slug && SLUG.test(slug) ? slug : null
 }
 
-export function isValidSlug(slug: string): boolean {
-  return SLUG.test(slug)
-}
+// "/" logs in to one college: the one used last on this device, else the default. Another
+// college on the same server has its own link, /w/<code>/login.
+const DEFAULT_WORKSPACE: string = import.meta.env.VITE_DEFAULT_WORKSPACE || 'cse'
+export const homeWorkspace = (): string => lastWorkspace() ?? DEFAULT_WORKSPACE
 
 export const isStaff = (me: Me | null | undefined) =>
   !!me && !me.is_guest && (me.role === 'staff' || me.role === 'admin')
-export const isAdmin = (me: Me | null | undefined) => !!me && !me.is_guest && me.role === 'admin'
-// A real account (not a demo guest): may ask a coordinator (SPEC F1, A8).
+// A real account, not a demo guest.
 export const hasAccount = (me: Me | null | undefined) => !!me && !me.is_guest
 
 // Read `#token=...` from the URL once, then remove it from the address bar and history,
@@ -122,7 +122,7 @@ export function takeFragmentToken(): string | null {
   return token && token.length <= 200 ? token : null
 }
 
-// 9C2 WE7: a link from an email (/my-escalations, /escalations/...) opened while logged out
+// 9C2 WE7: a link from an email (/account, /documents/...) opened while logged out
 // comes back after login. Only this tab's same-site paths are kept (sessionStorage).
 const AFTER_LOGIN = 'askdesk.after-login'
 

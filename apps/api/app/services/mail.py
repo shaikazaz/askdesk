@@ -97,14 +97,10 @@ def escalation_answered_message(
     settings: Settings, to: str, question: str, answer: str
 ) -> EmailMessage:
     """A coordinator answered the student's question (SPEC F1)."""
-    link = f"{settings.APP_BASE_URL.rstrip('/')}/my-escalations"
     return EmailMessage(
         to=to,
         subject="A coordinator answered your question",
-        text=(
-            f"Hello,\n\nYou asked:\n{question}\n\nThe coordinator's answer:\n{answer}\n\n"
-            f"You can also read it in AskDesk: {link}\n"
-        ),
+        text=(f"Hello,\n\nYou asked:\n{question}\n\nThe coordinator's answer:\n{answer}\n"),
     )
 
 
@@ -149,7 +145,7 @@ def new_login_message(
         "Not you? Reset your password now (it logs you out on every device):",
         f"{base}/w/{workspace_slug}/forgot-password",
         "",
-        f"You can see and log out your devices in AskDesk: {base}/devices",
+        f"You can see and log out your devices in AskDesk: {base}/account",
     ]
     subject = (
         "New sign-in to your AskDesk account"
@@ -174,6 +170,6 @@ def data_deleted_message(
             "Documents and answers you wrote as staff stay, shown as written by "
             '"Deleted user".\n\n'
             "This is the last email AskDesk sends to this address. If you didn't expect this, "
-            "contact your department's AskDesk coordinator.\n"
+            "contact your department office.\n"
         ),
     )

@@ -50,10 +50,6 @@ os.environ["REDIS_URL"] = urlunsplit(
 )
 # The test client calls the API without the "/api" prefix that Vite and Caddy strip.
 os.environ["API_PATH_PREFIX"] = ""
-# D91: one more AI call for some questions; the scripted replies of older tests do not expect it.
-# tests/test_meaning.py turns it on.
-os.environ["UNDERSTAND_BY_AI"] = "false"
-os.environ["SHORT_ANSWER_FIRST"] = "false"  # D93, the same; tests/test_short_answer.py turns it on
 
 import pytest
 from alembic import command

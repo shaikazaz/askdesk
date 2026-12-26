@@ -75,7 +75,7 @@ def test_rule_questions_still_go_to_the_documents(question):
 
 def test_the_fixed_replies_say_what_to_do_instead():
     assert "can't see personal records" in OWN_RECORD_MESSAGE
-    assert "ERP portal" in OWN_RECORD_MESSAGE and "coordinator" in OWN_RECORD_MESSAGE
+    assert "ERP portal" in OWN_RECORD_MESSAGE and "department office" in OWN_RECORD_MESSAGE
     assert "other people" in OTHER_PERSON_MESSAGE
 
 

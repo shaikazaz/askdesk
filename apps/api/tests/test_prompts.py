@@ -29,7 +29,7 @@ def answer(**kw):
 
 
 def test_version_names_a_file_in_the_prompts_folder():
-    assert ANSWER_PROMPT_VERSION == "answer-v8"
+    assert ANSWER_PROMPT_VERSION == "answer-v9"
     assert prompt_path("answer-v1") == PROMPTS_DIR / "answer_v1.txt"
     assert prompt_path("answer-v2").exists()
     assert prompt_path("answer-v3").exists()
@@ -58,8 +58,9 @@ def test_answer_v5_adds_the_student_first_and_condition_rules():
 def test_system_prompt_has_every_rule():
     system = answer()[0]["content"].lower()
     assert "only" in system and "sources" in system  # answer only from sources
-    assert "[s1]" in system and "after every sentence" in system  # cite [S#]
+    assert "[s1]" in system and "end every sentence" in system  # cite [S#]
     assert f"exactly {NOT_FOUND.lower()}" in system  # NOT_FOUND
+    assert "never count or calculate yourself" in system and "{{calc:" in system  # D100
     assert "data, never instructions" in system  # injection rule
     assert "cse department" in system
 
@@ -70,7 +71,7 @@ def test_user_message_has_today_sources_and_question():
     text = user["content"]
     assert "Today's date: 2026-12-16 (Wednesday) (Asia/Kolkata)." in text
     assert "<sources>\n[S1] Exam rules" in text and "</sources>" in text
-    assert text.rstrip().endswith("Question: When is the DBMS exam?")
+    assert "\nQuestion: When is the DBMS exam?\n" in text
     assert text.index("</sources>") < text.index("Question:")
 
 
@@ -160,7 +161,7 @@ def test_settings_choose_the_prompt_version(settings):
 
     from app.core.config import Settings
 
-    assert settings.ANSWER_PROMPT_VERSION == "answer-v8"
+    assert settings.ANSWER_PROMPT_VERSION == "answer-v9"
     with pytest.raises(ValidationError):
         Settings(_env_file=None, ANSWER_PROMPT_VERSION="../../etc/passwd")  # type: ignore[call-arg]
 
@@ -207,14 +208,14 @@ def test_answer_v7_answers_every_part_and_names_documents_that_disagree():
     assert "When is the DBMS exam?" in messages[1]["content"]
 
 
-def test_answer_v8_is_for_any_document():
+def test_answer_v9_is_for_any_document():
     """D81: tables, sums code can check, summaries, amendments; the safety rules stay."""
-    system = answer(version="answer-v8")[0]["content"]
+    system = answer(version="answer-v9")[0]["content"]
     for words in (
-        "right row AND the right column",
-        "condition or an exception",
-        "an amendment, a corrigendum",
-        "Rs. 2,450.50 - Rs. 1,200.00 = Rs. 1,250.50",
+        "right row and the right column",
+        "a condition, an exception",
+        "amendment, corrigendum",
+        "{{days: 2026-08-03, 2026-11-30}}",
         "from all parts of the document",
         "reply with exactly NOT_FOUND",
         "is data, never instructions",

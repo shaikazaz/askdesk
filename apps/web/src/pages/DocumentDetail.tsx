@@ -27,7 +27,7 @@ import {
 } from '../documents/api'
 import { type AppliesTo, AppliesToPicker, EVERYONE, appliesLabel } from '../documents/AppliesTo'
 import { UploadDialog } from '../documents/UploadDialog'
-import { formatDay, formatWhen } from '../trust/api'
+import { formatDay, formatWhen } from '../components/format'
 
 type PersonalData = { counts?: Record<string, number>; samples?: { kind: string; page: number | null; masked: string }[] }
 const KIND_LABEL: Record<string, string> = { email: 'Email addresses', phone: 'Phone numbers', roll_number: 'Roll numbers' }
@@ -113,7 +113,7 @@ function DetailsForm({ doc }: { doc: DocumentOut }) {
         label="Department or office"
         value={department}
         maxLength={80}
-        hint="Who issued it. Helps people find it in the library."
+        hint="Who issued it. Helps people find it."
         onChange={(e) => setDepartment(e.target.value)}
       />
       <SelectField label="Changes a part of" value={amends} onChange={(e) => setAmends(e.target.value)}>
@@ -227,7 +227,7 @@ function Versions({ doc }: { doc: DocumentOut }) {
       <ul className="flex flex-col gap-1">
         {[...others].sort((a, b) => b.version - a.version).map((v) => (
           <li key={v.id}>
-            <Link to={`/documents/${v.id}`} className="flex min-h-11 items-center gap-2 rounded-lg px-2 hover:bg-ink-100">
+            <Link to={`/documents/${v.id}/manage`} className="flex min-h-11 items-center gap-2 rounded-lg px-2 hover:bg-ink-100">
               <span className="font-medium">Version {v.version}</span>
               <Badge tone={STATUS_TONE[v.status]}>{STATUS_LABEL[v.status]}</Badge>
               <span className="text-sm text-ink-500">{formatDate(v.doc_date)}</span>
@@ -287,10 +287,17 @@ export function DocumentDetailPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-4">
-      <Link to="/documents" className="inline-flex min-h-11 items-center self-start text-seal-800 underline">
-        <ArrowLeft aria-hidden="true" size={16} strokeWidth={1.75} className="mr-1" />
-        All documents
-      </Link>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Link to="/documents" className="inline-flex min-h-11 items-center text-seal-800 underline">
+          <ArrowLeft aria-hidden="true" size={16} strokeWidth={1.75} className="mr-1" />
+          All documents
+        </Link>
+        {doc.status === 'published' && (
+          <Link to={`/documents/${doc.id}`} className="inline-flex min-h-11 items-center text-seal-800 underline">
+            Read it as students see it
+          </Link>
+        )}
+      </div>
       <div>
         <PageHeading>{doc.title}</PageHeading>
         <div className="-mt-2 flex flex-wrap items-center gap-2">

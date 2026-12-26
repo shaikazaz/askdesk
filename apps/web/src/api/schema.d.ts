@@ -1034,7 +1034,7 @@ export interface paths {
         /**
          * Delete Conversation
          * @description Delete one of your chats: its questions, answers and feedback. A question you sent to
-         *     a coordinator stays (you see it under "My questions to coordinators").
+         *     a coordinator stays.
          */
         delete: operations["delete_conversation_conversations__conversation_id__delete"];
         options?: never;
@@ -1513,6 +1513,11 @@ export interface components {
              * @description Continue a conversation (follow-up questions).
              */
             conversation_id?: string | null;
+            /**
+             * Question Id
+             * @description An id the client makes for this question. Send the same one to try again: the question is then stored once, and the new answer replaces the failed one.
+             */
+            question_id?: string | null;
             /**
              * Preview Drafts
              * @description Staff only: also search draft documents (SPEC B6).

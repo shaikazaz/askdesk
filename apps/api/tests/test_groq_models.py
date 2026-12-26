@@ -10,7 +10,7 @@ from pydantic import SecretStr
 
 from app.core.config import Settings
 from app.providers.base import LLMNoRetry
-from app.providers.chain import DataScope, LLMChain
+from app.providers.chain import AllProvidersFailed, DataScope, LLMChain
 from app.providers.factory import get_llm_clients
 from app.providers.fakes import FakeLLM
 from app.providers.openai_compat import _raise_for_status
@@ -37,7 +37,7 @@ def groq_settings(**kw) -> Settings:
 def test_groq_models_default_to_the_three_in_order(monkeypatch):
     monkeypatch.delenv("GROQ_MODEL", raising=False)  # a .env that sets it means "one model"
     monkeypatch.delenv("GROQ_MODELS", raising=False)
-    s = groq_settings()
+    s = groq_settings(LLM_FALLBACK=True)
     assert s.groq_models == ["openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b"]
     clients = get_llm_clients(s)
     assert [(c.provider, c.model) for c in clients] == [
@@ -207,3 +207,18 @@ async def test_without_redis_the_budget_lets_calls_through(caplog):
 
     budget = ModelBudget(Down(), groq_settings(), today=lambda: DAY)
     assert await budget.allow(FakeLLM(provider="groq", model="m1")) is True
+
+
+async def test_a_model_that_is_off_says_why_and_until_when(redis):
+    """Only a time that Groq named itself is passed on, never our own guess."""
+    groq = FakeLLM(["never"], provider="groq", model="m1")
+    chain, budget = chain_with(redis, groq)
+    await budget.switch_off(groq, "daily_limit", wait=600)
+    with pytest.raises(AllProvidersFailed) as named:
+        await chain.complete(MESSAGES, scope=PRIVATE)
+    assert named.value.reason == "daily_limit" and 590 < named.value.wait <= 600
+    await budget.switch_off(groq, "daily_limit")
+    with pytest.raises(AllProvidersFailed) as guessed:
+        await chain.complete(MESSAGES, scope=PRIVATE)
+    assert (guessed.value.reason, guessed.value.wait) == ("daily_limit", None)
+    assert groq.calls == []

@@ -45,12 +45,33 @@ class PrivacyRuleViolation(RuntimeError):
 
 
 class AllProvidersFailed(LLMError):
-    """Every allowed provider failed (or none is allowed for this workspace). wait (D90): the
-    last one was only busy (a limit per minute) and asked for this many seconds."""
+    """Every allowed provider failed (or none is allowed for this workspace). reason and wait
+    are those of the last one: why it failed, and the seconds it asked for (None: it did not
+    say)."""
 
-    def __init__(self, message: str, *, wait: float | None = None) -> None:
+    def __init__(
+        self, message: str, *, reason: str = "unavailable", wait: float | None = None
+    ) -> None:
         super().__init__(message)
+        self.reason = reason
         self.wait = wait
+
+
+@dataclass
+class _Failures:
+    """What went wrong so far in one request; becomes AllProvidersFailed."""
+
+    messages: list[str]
+    reason: str = "unavailable"
+    wait: float | None = None
+
+    def add(self, exc: LLMError) -> None:
+        self.messages.append(str(exc))
+        self.reason, self.wait = exc.reason, getattr(exc, "wait", None)
+
+    def error(self) -> AllProvidersFailed:
+        text = "; ".join(self.messages) or "no provider is allowed for this workspace"
+        return AllProvidersFailed(text, reason=self.reason, wait=self.wait)
 
 
 class StreamBroken(LLMError):
@@ -124,6 +145,13 @@ class LLMChain:
     async def _usable(self, client: LLMClient) -> bool:
         return self.budget is None or await self.budget.allow(client)
 
+    async def _add_why_off(self, client: LLMClient, failures: _Failures) -> None:
+        """A model that is off today is not called, so say why it is off."""
+        reason, wait = await self.budget.why_off(client)
+        failures.messages.append(f"{client.provider}: not asked ({reason})")
+        failures.reason = "daily_limit" if reason in ("daily_limit", "budget_used") else "error"
+        failures.wait = wait
+
     async def _no_retry(self, client: LLMClient, exc: LLMNoRetry) -> None:
         if self.budget is not None and exc.kind in ("daily_limit", "model_gone"):
             await self.budget.switch_off(client, exc.kind, exc.wait)
@@ -168,9 +196,8 @@ class LLMChain:
     async def complete(
         self, messages: Sequence[ChatMessage], *, scope: DataScope, **options
     ) -> LLMResult:
-        errors: list[str] = []
+        failures = _Failures([])
         busy: float = 0
-        asked_to_wait: float | None = None
         skip: set[int] = set()  # clients that said "don't try me again" (9C2 AN4)
         for client, attempt in self._attempts(scope):
             if id(client) in skip:
@@ -180,12 +207,12 @@ class LLMChain:
             _guard(client, scope)
             if not await self._usable(client):  # 9E E3: its budget is used, or it is off today
                 skip.add(id(client))
+                await self._add_why_off(client, failures)
                 continue
             try:
                 return await client.complete(messages, **options)
             except LLMError as exc:
-                errors.append(str(exc))
-                asked_to_wait = exc.wait if isinstance(exc, LLMBusy) else asked_to_wait
+                failures.add(exc)
                 log.warning("llm_call_failed", provider=client.provider, attempt=attempt + 1)
                 if isinstance(exc, LLMNoRetry):
                     skip.add(id(client))
@@ -194,9 +221,7 @@ class LLMChain:
                 busy = wait or 0
                 if wait is None:
                     skip.add(id(client))
-        raise AllProvidersFailed(
-            "; ".join(errors) or "no provider is allowed for this workspace", wait=asked_to_wait
-        )
+        raise failures.error()
 
     async def stream(
         self,
@@ -215,7 +240,7 @@ class LLMChain:
         broken answer: the next provider is tried, as if no text had arrived.
 
         skipped (D88): filled with every model that did not answer and why, for the trace."""
-        errors: list[str] = []
+        failures = _Failures([])
         busy: float = 0
         skip: set[int] = set()
         for client, attempt in self._attempts(scope):
@@ -227,6 +252,7 @@ class LLMChain:
             if not await self._usable(client):  # 9E E3
                 skip.add(id(client))
                 self._note(skipped, client, "off_or_used_up_today")
+                await self._add_why_off(client, failures)
                 continue
             sent_text = False
             try:
@@ -244,7 +270,7 @@ class LLMChain:
                 )
                 if sent_text and not (still_hidden is not None and still_hidden()):
                     raise StreamBroken(str(exc)) from exc
-                errors.append(str(exc))
+                failures.add(exc)
                 self._note(skipped, client, getattr(exc, "kind", None) or type(exc).__name__)
                 if isinstance(exc, LLMCut):
                     options["reasoning_effort"] = "none"  # gpt-oss: its smallest, "low"
@@ -259,4 +285,4 @@ class LLMChain:
             if not sent_text:  # an empty reply still counts as an answer from this provider
                 yield StreamStarted(client.provider, client.model)
             return
-        raise AllProvidersFailed("; ".join(errors) or "no provider is allowed for this workspace")
+        raise failures.error()

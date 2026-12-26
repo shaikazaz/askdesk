@@ -6,7 +6,7 @@ import { PASSWORD, emailText, expectNoSideScroll, expectTouchTargets, signUpStud
 test('a student deletes their data and can no longer log in', async ({ page }) => {
   const email = await signUpStudent(page)
   await page.goto('/w/e2e/login')
-  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('College email').fill(email)
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Log in' }).click()
   await expect(page).toHaveURL(/\/chat$/)
@@ -14,7 +14,7 @@ test('a student deletes their data and can no longer log in', async ({ page }) =
   await page.getByRole('button', { name: 'Ask', exact: true }).click()
   await expect(page.getByRole('article', { name: 'Answer' })).toBeVisible()
 
-  await page.goto('/security')
+  await page.goto('/account')
   const section = page.getByRole('region', { name: 'Delete my data' })
   await expect(section.getByRole('button', { name: 'Delete my data' })).toBeDisabled()
   await section.getByLabel('Type DELETE to confirm').fill('DELETE')
@@ -48,7 +48,7 @@ test('a student deletes their data and can no longer log in', async ({ page }) =
   expect(await emailText(email, 'deleted')).toContain('logged out everywhere')
 
   // The account is gone: the same email and password are refused.
-  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('College email').fill(email)
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Log in' }).click()
   await expect(page.getByRole('alert')).toHaveText('Email or password is incorrect.')

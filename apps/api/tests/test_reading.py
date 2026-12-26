@@ -1,5 +1,5 @@
-"""D81: what the AI reads: whole short documents, more of long ones, and a second look before
-"not found" (services/reading.py). Every piece goes through the one permission filter."""
+"""D81, D100: what the AI reads: whole short documents, the closest parts and rows of long ones
+(services/reading.py). Every piece goes through the one permission filter."""
 
 import datetime as dt
 import uuid
@@ -9,7 +9,7 @@ import pytest
 from app.core.config import get_settings
 from app.models import Chunk, Document, Workspace
 from app.services.permissions import Viewer
-from app.services.reading import is_summary_question, read_documents, read_further
+from app.services.reading import is_summary_question, read_documents, row_values
 from app.services.search import SearchHit
 
 SETTINGS = get_settings().model_copy(update={"READ_WHOLE_DOCUMENTS": True})
@@ -65,11 +65,11 @@ async def read(db, ws, question, ranked, budget=1000, viewer=None, **kw):
 
 
 async def test_a_short_document_is_read_completely_in_page_order(db_session, ws):
-    doc, hits = await make_doc(db_session, ws, "Handbook", [text(n) for n in range(5)])
+    _, hits = await make_doc(db_session, ws, "Handbook", [text(n) for n in range(5)])
     reading = await read(db_session, ws, "what is rule3", [hits[3]])
     assert [s.page for s in reading.context.sources] == [1, 2, 3, 4, 5]
     assert [s.n for s in reading.context.sources] == [1, 2, 3, 4, 5]
-    assert reading.whole == [doc.id] and len(reading.best.sources) == 1
+    assert len(reading.best.sources) == 1
 
 
 async def test_a_long_document_stays_in_the_budget_and_keeps_the_best_piece(db_session, ws):
@@ -77,7 +77,7 @@ async def test_a_long_document_stays_in_the_budget_and_keeps_the_best_piece(db_s
     reading = await read(db_session, ws, "what is rule20", [hits[20]], budget=700)
     pages = [s.page for s in reading.context.sources]
     assert 21 in pages and 22 in pages and 20 in pages  # with its neighbours
-    assert reading.context.tokens <= 700 and reading.whole == []
+    assert reading.context.tokens <= 700 and len(pages) < 40
 
 
 async def test_other_documents_keep_their_best_piece(db_session, ws):
@@ -85,6 +85,17 @@ async def test_other_documents_keep_their_best_piece(db_session, ws):
     b, (other,) = await make_doc(db_session, ws, "Notice", ["The notice says fifteen days."])
     reading = await read(db_session, ws, "what is rule20", [a[20], a[21], other], budget=700)
     assert b.id in {s.document_id for s in reading.context.sources}
+
+
+async def test_a_long_document_leaves_places_for_the_others(db_session, ws):
+    _, long = await make_doc(db_session, ws, "Long report", [text(n, 5) for n in range(60)])
+    others = [
+        (await make_doc(db_session, ws, f"Notice {i}", [f"Notice {i} says rule{i} too."]))
+        for i in range(4)
+    ]
+    ranked = [long[1], *(hits[0] for _, hits in others)]
+    reading = await read(db_session, ws, "what is rule1 rule2 rule3", ranked, budget=6000)
+    assert {doc.id for doc, _ in others} <= {s.document_id for s in reading.context.sources}
 
 
 async def test_a_summary_of_a_long_document_sees_every_part(db_session, ws):
@@ -95,34 +106,64 @@ async def test_a_summary_of_a_long_document_sees_every_part(db_session, ws):
     assert hits[0].chunk.content == text(0)  # the stored text itself is never cut
 
 
-async def test_reading_further_gives_the_unread_parts_and_then_nothing(db_session, ws):
-    _, hits = await make_doc(db_session, ws, "Report", [text(n) for n in range(12)])
-    seen: set = set()
-    for _ in range(12):
-        more = await read_further(
-            db_session, ask(ws), [hits[0]], seen, asked=[("rule5", None)], settings=SETTINGS,
-            budget=400,
-        )  # fmt: skip
-        if more is None:
-            break
-        assert not more.read & seen
-        seen |= more.read
-    assert seen == {h.chunk.id for h in hits}
+async def with_rows(db, ws, months) -> list[SearchHit]:
+    """A long document with one table; every row is also a chunk of its own, as ingest makes it."""
+    rows = [
+        f"Event: Meeting {m:02}-{d:02}, Office: Office {d % 3}, Date: {d:02}.{m:02}.2026"
+        for m in months
+        for d in range(1, 29)
+    ]
+    doc, _ = await make_doc(db, ws, "Year plan", ["Intro.", "\n".join(rows)])
+    chunks = [
+        Chunk(
+            workspace_id=ws.id,
+            document_id=doc.id,
+            chunk_index=10 + i,
+            content=row,
+            page=2,
+            embed_text=f"Year plan \u00b7 Events\nTable columns: Event, Office, Date\n{row}",
+            token_count=30,
+        )
+        for i, row in enumerate(rows)
+    ]
+    db.add_all(chunks)
+    await db.flush()
+    return [SearchHit(c, doc, 0.0, None, None, 0.6) for c in chunks]
+
+
+async def test_rows_are_written_short_with_the_columns_once(db_session, ws):
+    hits = await with_rows(db_session, ws, [8])
+    reading = await read(db_session, ws, "When is Meeting 08-07?", [hits[6]], budget=3000)
+    text = reading.context.text
+    assert text.count("Table columns: Event | Office | Date") == 1
+    assert "Meeting 08-07 | Office 1 | 07.08.2026" in text
+    assert "Event: Meeting 08-07" not in text
+
+
+def test_two_dates_in_one_cell_are_the_first_and_the_last_day():
+    line = "Event: Mid Exams, Date: 05.10.2026 08.10.2026, Day: Monday Thursday"
+    assert row_values(line, ["Event", "Date", "Day"]) == (
+        "Mid Exams | 05.10.2026 to 08.10.2026 | Monday to Thursday"
+    )
+    assert row_values("The exams are on Monday.", ["Event", "Date", "Day"]) is None
+
+
+async def test_a_month_in_the_question_brings_every_row_of_that_month(db_session, ws):
+    hits = await with_rows(db_session, ws, range(1, 13))
+    asked = "Which meetings are in September 2026?"
+    reading = await read(db_session, ws, asked, [hits[0]], budget=3000)
+    assert all(f"Meeting 09-{d:02} |" in reading.context.text for d in range(1, 29))
+    assert reading.context.tokens <= 3000
 
 
 @pytest.mark.parametrize(
     "change", [{"status": "draft"}, {"status": "replaced"}, {"visibility": "staff"}]
 )
 async def test_a_member_never_reads_more_of_a_hidden_document(db_session, ws, change):
-    """Even if a hidden document reached the ranking, nothing more of it is loaded."""
+    """Even if a hidden document reached the ranking, nothing of it is read."""
     _, hits = await make_doc(db_session, ws, "Hidden", [text(n) for n in range(4)], **change)
-    more = await read_further(
-        db_session, ask(ws), [hits[0]], set(), asked=[("rule1", None)], settings=SETTINGS,
-        budget=1000,
-    )  # fmt: skip
-    assert more is None
     reading = await read(db_session, ws, "what is rule1", [hits[0]])
-    assert {s.page for s in reading.context.sources} == {1}  # only what the caller passed
+    assert reading.context.sources == []  # and the piece in the ranking is not shown either
 
 
 async def test_another_workspace_is_never_read(db_session, ws):
@@ -130,11 +171,8 @@ async def test_another_workspace_is_never_read(db_session, ws):
     db_session.add(other)
     await db_session.flush()
     _, hits = await make_doc(db_session, other, "Theirs", [text(n) for n in range(4)])
-    more = await read_further(
-        db_session, ask(ws, "admin"), [hits[0]], set(), asked=[("rule1", None)],
-        settings=SETTINGS, budget=1000,
-    )  # fmt: skip
-    assert more is None
+    reading = await read(db_session, ws, "what is rule1", [hits[0]], viewer=ask(ws, "admin"))
+    assert reading.context.sources == []  # and the piece in the ranking is not shown either
 
 
 def test_summary_questions():

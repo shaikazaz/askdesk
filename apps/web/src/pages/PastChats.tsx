@@ -6,7 +6,7 @@ import { type Schemas, errorMessage } from '../api/client'
 import { useMe } from '../auth/session'
 import { useDeletePastChat, useOpenPastChat, usePastChats } from '../chat/pastChats'
 import { Alert, Button, ConfirmDialog, PageHeading, SearchField, SkeletonRows } from '../components/ui'
-import { formatWhen } from '../trust/api'
+import { formatWhen } from '../components/format'
 
 export function PastChatsPage() {
   const { data: me } = useMe()
@@ -62,7 +62,7 @@ export function PastChatsPage() {
       {pending && (
         <ConfirmDialog
           title="Delete this chat?"
-          message={<p>Its questions and answers are deleted for good. Questions you sent to a coordinator stay.</p>}
+          message={<p>Its questions and answers are deleted for good.</p>}
           confirmLabel="Delete"
           danger
           busy={remove.isPending}

@@ -18,7 +18,7 @@ from typing import Literal
 
 OWN_RECORD_MESSAGE = (
     "AskDesk answers from published rules and circulars; it can't see personal records like "
-    "your attendance, marks or fees. Check the ERP portal or ask a coordinator."
+    "your attendance, marks or fees. Check the ERP portal or ask your department office."
 )
 OTHER_PERSON_MESSAGE = (
     "AskDesk can't share marks, attendance or contact details of other people. It answers "

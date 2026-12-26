@@ -1,5 +1,5 @@
 // 9D: the student-facing additions to chat (ST2 note, ST6 highlight + whole page, ST7 year chip,
-// ST8/ST9 answered date + copy, "What's new") and the dialog fixes (WE4).
+// ST8/ST9 answered date + copy) and the dialog fixes (WE4).
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
@@ -157,68 +157,24 @@ describe('chat answer extras (9D)', () => {
     expect(copied).toMatch(/Answered \d{1,2} \w{3} \d{4} by AskDesk/)
   })
 
-  it("lists what's new before the first question, and hides the list when there is nothing", async () => {
-    mockApi({
-      'GET /me': json(makeMe()),
-      'GET /whats-new': json([
-        { title: 'Circular 16: Exam timetable', doc_date: '2026-12-10', kind: 'Circular', document_id: 'd1' },
-        { title: 'Notification 64: Holidays', doc_date: '2026-12-01', kind: 'Notification', document_id: 'd2' },
-      ]),
-    })
-    renderAt('/chat')
-    const section = await screen.findByRole('region', { name: "What's new" })
-    expect(within(section).getByText('Circular 16: Exam timetable')).toBeInTheDocument()
-    expect(within(section).getByText('10 Dec 2026')).toBeInTheDocument()
-  })
-
-  it("no What's new heading when the list is empty", async () => {
-    mockApi({ 'GET /me': json(makeMe()), 'GET /whats-new': json([]) })
-    renderAt('/chat')
-    await screen.findByLabelText('Your question')
-    await new Promise((r) => setTimeout(r, 50))
-    expect(screen.queryByRole('heading', { name: "What's new" })).toBeNull()
-  })
 })
 
 describe('personal records (9E E2)', () => {
-  const OWN = "AskDesk answers from published rules and circulars; it can't see personal records like your attendance, marks or fees. Check the ERP portal or ask a coordinator."
-  it('an own-record question gets the fixed reply and the coordinator offer', async () => {
+  const OWN = "AskDesk answers from published rules and circulars; it can't see personal records like your attendance, marks or fees. Check the ERP portal or ask your department office."
+  it('an own-record question gets the fixed reply', async () => {
     mockApi({ 'GET /me': json(makeMe()), 'POST /ask': answer(OWN, { answer_type: 'personal' }, []) })
     renderAt('/chat')
     await ask('meri attendance kitni hai')
     const article = await screen.findByRole('article', { name: 'Answer' })
     expect(within(article).getByText(/can't see personal records/)).toBeInTheDocument()
-    expect(within(article).getByRole('button', { name: 'Ask a coordinator' })).toBeInTheDocument()
   })
 
-  it('a close-call refusal offers the coordinator (9G)', async () => {
-    mockApi({
-      'GET /me': json(makeMe()),
-      'POST /ask': answer("AskDesk can't share marks, attendance or contact details of other people.", { answer_type: 'refused', offer_coordinator: true }, []),
-    })
-    renderAt('/chat')
-    await ask('ravi ke marks kitne hai')
-    const article = await screen.findByRole('article', { name: 'Answer' })
-    expect(within(article).getByRole('button', { name: 'Ask a coordinator' })).toBeInTheDocument()
-  })
-
-  it('a partial answer offers the coordinator once (D88)', async () => {
-    const text = 'Locker registration: 28.10.2031 [S1].\n\nI found nothing I could check about: canteen menu.'
-    mockApi({ 'GET /me': json(makeMe()), 'POST /ask': answer(text, { answer_type: 'answer', partial: true, offer_coordinator: true }) })
-    renderAt('/chat')
-    await ask('locker registration and canteen menu')
-    const article = await screen.findByRole('article', { name: 'Answer' })
-    expect(within(article).getByText('Partial answer')).toBeInTheDocument()
-    expect(within(article).getAllByRole('button', { name: 'Ask a coordinator' })).toHaveLength(1)
-  })
-
-  it("someone else's records: refused, and no coordinator offer", async () => {
+  it("someone else's records: refused", async () => {
     mockApi({ 'GET /me': json(makeMe()), 'POST /ask': answer("AskDesk can't share marks, attendance or contact details of other people.", { answer_type: 'refused' }, []) })
     renderAt('/chat')
     await ask("Ravi's marks")
     const article = await screen.findByRole('article', { name: 'Answer' })
     expect(within(article).getByText(/other people/)).toBeInTheDocument()
-    expect(within(article).queryByRole('button', { name: 'Ask a coordinator' })).toBeNull()
   })
 })
 
@@ -238,7 +194,7 @@ describe('motion (9D 9C.4a)', () => {
     expect(fresh.tagName).toBe('SPAN')
     expect(fresh).toHaveClass('animate-fade-in')
     expect(fresh.parentElement).toHaveTextContent('Exams start on 5 January [Source 1]. Bring a pen.')
-    expect(screen.getByText(/Checking sources/)).toBeInTheDocument()
+    expect(screen.getByText(/checking the sources/)).toBeInTheDocument()
     ctl.close()
   })
 

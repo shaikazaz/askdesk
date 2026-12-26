@@ -7,7 +7,7 @@ import pytest
 
 from app.models import VerifiedAnswerSource
 from app.providers.fakes import FakeLLM
-from app.services.answer import LLM_DOWN_MESSAGE
+from app.services.answer_record import LLM_DOWN_MESSAGE
 from app.services.permissions import Viewer
 from app.services.verified import find_verified_answer
 from tests.ask_helpers import ask, last, use_llms

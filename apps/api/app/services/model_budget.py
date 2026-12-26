@@ -22,6 +22,7 @@ from app.services.prompts import today_in_kolkata
 
 log = get_logger(__name__)
 LIMIT_PAUSE_SECONDS = 30 * 60  # after a daily limit when the provider names no time
+TIME_UNKNOWN = ":time_unknown"  # the pause is our own guess, so readers are not told a time
 KEEP_SECONDS = 2 * 24 * 3600  # counters outlive their day a little, then go
 
 
@@ -43,6 +44,20 @@ class ModelBudget:
 
     async def is_off(self, client: LLMClient) -> bool:
         return bool(await self.redis.exists(self._keys(client)[1]))
+
+    async def why_off(self, client: LLMClient) -> tuple[str, float | None]:
+        """(reason, seconds until it is asked again). The seconds are None unless the provider
+        named them itself."""
+        off = self._keys(client)[1]
+        try:
+            reason, left = await self.redis.get(off), await self.redis.ttl(off)
+        except Exception as exc:
+            log.warning("model_budget_unavailable", error=type(exc).__name__)
+            return "unknown", None
+        text = reason.decode() if isinstance(reason, bytes) else (reason or "unknown")
+        if text == "daily_limit" and left > 0:
+            return text, float(left)
+        return text.removesuffix(TIME_UNKNOWN), None
 
     async def allow(self, client: LLMClient) -> bool:
         """Count one call; False if the model is off today or its budget is used up."""
@@ -81,6 +96,7 @@ class ModelBudget:
             seconds=seconds,
         )
         try:
-            await self.redis.set(off, reason, ex=seconds)
+            guessed = reason == "daily_limit" and not wait
+            await self.redis.set(off, reason + (TIME_UNKNOWN if guessed else ""), ex=seconds)
         except Exception as exc:
             log.warning("model_budget_unavailable", error=type(exc).__name__)

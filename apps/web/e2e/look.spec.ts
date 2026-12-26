@@ -28,20 +28,16 @@ async function expectAccessible(page: Page, screen: string) {
   expect(problems, 'axe WCAG A/AA violations').toEqual([])
 }
 
-test('start, login and chat pass axe and fit the screen', async ({ page }, info) => {
+test('login and chat pass axe and fit the screen', async ({ page }, info) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'AskDesk', level: 1 })).toBeVisible()
   await expectNoSideScroll(page)
-  await expectAccessible(page, 'start')
-  await shot(page, info, 'start')
-
-  await page.goto('/w/e2e/login')
-  await expect(page.getByRole('button', { name: 'Log in' })).toBeVisible()
   await expectAccessible(page, 'login')
+  await expectTouchTargets(page)
   await shot(page, info, 'login')
 
-  await page.goto('/')
-  await page.getByRole('button', { name: 'Try the demo' }).click()
+  await page.goto('/demo')
+  await page.getByRole('button', { name: 'Start the demo' }).click()
   await expect(page).toHaveURL(/\/chat$/)
   await expect(page.getByLabel('Your question')).toBeVisible()
   await expectAccessible(page, 'chat')
@@ -116,8 +112,11 @@ async function movingElements(page: Page): Promise<string[]> {
 }
 
 async function openExampleSource(page: Page) {
-  await page.goto('/')
-  await page.getByRole('figure', { name: 'An example answer' }).locator('[data-inline-chip]').first().click()
+  await page.goto('/demo')
+  await page.getByRole('button', { name: 'Start the demo' }).click()
+  await page.getByLabel('Your question').fill('What time should I reach the examination hall?')
+  await page.getByRole('button', { name: 'Ask', exact: true }).click()
+  await page.locator('[data-inline-chip]').first().click()
   await expect(page.getByRole('dialog', { name: 'Source 1' }).locator('mark')).toBeVisible()
 }
 

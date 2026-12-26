@@ -25,11 +25,12 @@ describe('privacy page', () => {
     expect(screen.getByText(/Groq/)).toHaveTextContent('question')
     expect(screen.getByText(/Gemini/)).toHaveTextContent('public demo')
     // 9C P8: what the code really does
-    expect(screen.getByText(/Gemini/)).toHaveTextContent('Google may use them')
+    expect(screen.getByText(/Gemini/)).toHaveTextContent('Google may use demo questions')
     expect(screen.getByText(/Groq/)).toHaveTextContent('last few questions')
     expect(screen.queryByText(/Sentry/)).not.toBeInTheDocument()
     expect(screen.queryByText(/to be filled in/)).not.toBeInTheDocument()
     expect(screen.getByText(/show no names or emails/)).toBeInTheDocument()
+    expect(screen.getByText(/An email service/)).toHaveTextContent('Brevo or Gmail')
     expect(within(table).getByText(/unanswered ones 360 days/)).toBeInTheDocument()
   })
 
@@ -39,10 +40,9 @@ describe('privacy page', () => {
     expect(await screen.findByRole('link', { name: /Privacy/ })).toHaveAttribute('href', '/privacy')
   })
 
-  it('is in the menu for members and guests', async () => {
-    mockApi({ 'GET /me': json(makeMe()) })
-    renderAt('/chat')
-    const nav = (await screen.findAllByRole('navigation', { name: 'Main' }))[0]
-    expect(within(nav).getByRole('link', { name: 'Privacy' })).toHaveAttribute('href', '/privacy')
+  it('is linked from the account page, for guests too', async () => {
+    mockApi({ 'GET /me': json(makeMe({ is_guest: true })) })
+    renderAt('/account')
+    expect(await screen.findByRole('link', { name: /^Privacy/ })).toHaveAttribute('href', '/privacy')
   })
 })

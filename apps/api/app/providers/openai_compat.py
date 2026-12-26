@@ -24,6 +24,7 @@ from app.providers.base import (
     LLMError,
     LLMNoRetry,
     LLMResult,
+    LLMTimeout,
     LLMUsage,
     ProviderNotAvailableError,
 )
@@ -140,7 +141,7 @@ class OpenAICompatibleLLM:
                     "/chat/completions", json=self._body(messages, False, options)
                 )
             except httpx.TransportError as exc:
-                raise LLMError(f"{self.provider}: could not reach the API ({_name(exc)})") from exc
+                raise _no_connection(self.provider, exc) from exc
             _raise_for_status(self.provider, response)
             try:
                 data = response.json()
@@ -190,13 +191,14 @@ class OpenAICompatibleLLM:
                                 got_text = True
                                 yield piece
             except httpx.TransportError as exc:  # also a timeout in the middle of the stream
-                raise LLMError(f"{self.provider}: connection failed ({_name(exc)})") from exc
+                raise _no_connection(self.provider, exc) from exc
         if cut and not got_text:  # 9C2 AN5: an empty, cut reply: let the chain fall back
             raise LLMCut(f"{self.provider}: the reply was cut before any text")
 
 
-def _name(exc: Exception) -> str:
-    return type(exc).__name__
+def _no_connection(provider: str, exc: httpx.TransportError) -> LLMError:
+    kind = LLMTimeout if isinstance(exc, httpx.TimeoutException) else LLMError
+    return kind(f"{provider}: could not reach the API, connection failed ({type(exc).__name__})")
 
 
 def _seconds(retry_after: str | None) -> float | None:

@@ -13,7 +13,6 @@ const REMOVED: Record<string, string> = {
   no_citation: 'No source named',
   not_in_source: 'Not in the named source',
   empty: 'Empty line',
-  dates_of_another_row: 'Dates of another table row',
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -43,67 +42,6 @@ function List({ items }: { items: string[] }) {
         <li key={item}>{item}</li>
       ))}
     </ul>
-  )
-}
-
-// D83: what our own code read from the tables before the AI wrote anything
-type Evidence = {
-  route?: string // D87: why code did or did not answer alone
-  needs?: string[]
-  rows?: { named: string; document: string; complete: boolean; rows: string[] } | null
-  differences?: { label: string; dates: { title: string; date: string }[] }[]
-  plan?: { complete: boolean; missing: string[]; form?: string[]; facts: { group: string; text: string; from: string[] }[] } | null
-}
-
-function EvidenceFound({ evidence: e }: { evidence: Evidence }) {
-  const needs = e.needs ?? []
-  const differences = e.differences ?? []
-  if (!needs.length && !e.rows && !differences.length && !e.plan) return null
-  return (
-    <Section title="What the code found itself">
-      {e.route && <p className="text-sm break-words text-ink-600">Who answered: {e.route}</p>}
-      {needs.length > 0 && (
-        <>
-          <p className="text-sm font-medium text-ink-700">A complete answer needs</p>
-          <List items={needs} />
-        </>
-      )}
-      {e.rows && (
-        <>
-          <p className="text-sm font-medium text-ink-700">
-            {e.rows.rows.length} table rows{e.rows.named && ` for ${e.rows.named}`} in {e.rows.document}
-            {!e.rows.complete && ' (the table may have more)'}
-          </p>
-          <List items={e.rows.rows} />
-        </>
-      )}
-      {e.plan && (
-        <>
-          <p className="text-sm font-medium text-ink-700">
-            Facts looked up in the tables ({e.plan.complete ? 'all found' : 'some are missing'})
-          </p>
-          <List items={e.plan.facts.map((f) => `${f.group ? `${f.group}: ` : ''}${f.text} (${f.from.join('; ')})`)} />
-          {e.plan.missing.length > 0 && (
-            <>
-              <p className="text-sm font-medium text-ink-700">Not found in the tables</p>
-              <List items={e.plan.missing} />
-            </>
-          )}
-          {(e.plan.form ?? []).length > 0 && (
-            <>
-              <p className="text-sm font-medium text-ink-700">Read as a wish about the form, not as a fact</p>
-              <List items={e.plan.form ?? []} />
-            </>
-          )}
-        </>
-      )}
-      {differences.map((d) => (
-        <div key={d.label}>
-          <p className="text-sm font-medium text-ink-700">Documents give different dates for {d.label}</p>
-          <List items={d.dates.map((x) => `${x.date}: ${x.title}`)} />
-        </div>
-      ))}
-    </Section>
   )
 }
 
@@ -142,14 +80,15 @@ function Attempts({ attempts }: { attempts: Attempt[] }) {
   )
 }
 
-// D88: who gave the final answer
+// How the question ended (note_route in the API's answer.py)
 const ROUTE_TEXT: Record<string, string> = {
-  code: 'taken from the table rows by code',
-  code_after_ai: 'taken from the table rows by code, the AI gave no usable answer',
   ai: 'written by the AI and checked',
-  ai_and_code: 'written by the AI, facts it left out were added by code',
+  weak_search: 'the search found nothing close enough, the AI was not asked',
+  model_not_found: 'the AI found no answer in the sources',
+  no_citation: 'the AI named no source',
+  check_removed: 'the source check removed the whole answer',
   daily_cap: "today's AI answers are used up",
-  ai_unavailable: 'no AI answered',
+  outage: 'the AI could not be reached',
 }
 
 function Steps({ result: r }: { result: Result }) {
@@ -166,7 +105,7 @@ function Steps({ result: r }: { result: Result }) {
         )}
         <p className="rounded-lg border border-ink-200 bg-white p-3 whitespace-pre-wrap break-words text-ink-900">{r.answer}</p>
         <p className="text-sm text-ink-600">
-          {[r.status && STATUS_TEXT[r.status], r.model === 'table-rows' ? 'taken from the table rows, no AI' : r.model, r.prompt_version, r.latency_ms == null ? null : `${(r.latency_ms / 1000).toFixed(1)} s`]
+          {[r.status && STATUS_TEXT[r.status], r.model, r.prompt_version, r.latency_ms == null ? null : `${(r.latency_ms / 1000).toFixed(1)} s`]
             .filter(Boolean)
             .join(', ')}
         </p>
@@ -191,7 +130,6 @@ function Steps({ result: r }: { result: Result }) {
           Best similarity {score(r.best_similarity)}. AI reranking is {r.rerank ? 'on' : 'off'}.
         </p>
       </Section>
-      <EvidenceFound evidence={(r.evidence ?? {}) as Evidence} />
       <Section title={`Parts found (${hits.length})`}>
         <ul className="flex flex-col gap-2">
           {hits.map((h) => (

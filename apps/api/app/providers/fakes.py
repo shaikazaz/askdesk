@@ -29,6 +29,7 @@ class FakeLLM:
     - responses: replies to return, one per call.
     - stream_chunk_size: how many characters each streamed piece has.
     - fail_times: the first N calls raise LLMError (to test retries and fallback).
+    - error: every call raises it (a daily limit, a timeout, ...).
     - fail_after_pieces: a stream raises LLMError after sending this many pieces.
     - cut_first: the first stream reports that it hit max_tokens.
     - provider: the name it reports (tests use "gemini" to check the privacy rule).
@@ -44,6 +45,7 @@ class FakeLLM:
         fail_times: int = 0,
         fail_after_pieces: int | None = None,
         cut_first: bool = False,
+        error: LLMError | None = None,
     ) -> None:
         self.provider = provider
         self.model = model
@@ -52,11 +54,14 @@ class FakeLLM:
         self._chunk = max(1, stream_chunk_size)
         self._fail_times = fail_times
         self._cut_first = cut_first
+        self._error = error
         self.calls: list[list[ChatMessage]] = []
         self.stream_options: list[dict] = []  # of each stream call
 
     def _next_reply(self, messages: Sequence[ChatMessage]) -> str:
         self.calls.append(list(messages))
+        if self._error is not None:
+            raise self._error
         if self._fail_times > 0:
             self._fail_times -= 1
             raise LLMError("fake provider failure")

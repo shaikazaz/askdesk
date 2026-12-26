@@ -22,7 +22,7 @@ flowchart LR
 
 | Part | Job | Code |
 |---|---|---|
-| Web app | screens for students, staff and admins | `apps/web/src` (`pages/`, `chat/`, `documents/`, `trust/`, `components/`) |
+| Web app | screens for students, staff and admins | `apps/web/src` (`pages/`, `chat/`, `documents/`, `components/`); one menu of four pages, staff pages load only for staff |
 | API | login, permissions, documents, answers | `apps/api/app/api` (one file per area), `apps/api/app/services` (the logic) |
 | Worker | reads files, makes embeddings, sends mail, deletes old data | `apps/api/app/tasks`, `apps/api/app/ingest` |
 | AI clients | the order of providers, retries, fakes for tests | `apps/api/app/providers` |
@@ -42,27 +42,34 @@ flowchart LR
 
 ## A question: from text to a checked answer (`services/answer.py`)
 
-1. Personal data in the question is masked; questions about one's own marks or fees get a fixed
-   reply without AI (`personal_records.py`).
-2. A follow-up is rewritten as a full question (`rewrite.py`); relative dates are resolved in code.
-3. An approved **verified answer** that matches is shown first (`verified.py`).
-4. **Search** (`retrieve.py`, `search.py`): the question and each of its parts, by meaning
-   (pgvector) and by words (full text), joined by rank. Named documents and the asked academic year
-   come first; an older edition leaves when the amended one is published too.
-5. **Reading** (`reading.py`): whole documents when they fit, else the best pieces with neighbours.
-6. **Evidence by code** (`evidence.py`): which parts the question has (odd/even, regular/arrear ...),
-   which table rows fit, which dates differ between documents. `plan.py` lists every fact the
-   question needs and looks each one up in the rows; when all are found, the rows are the answer
-   and steps 7 to 9 are skipped (`ANSWER_BY_CODE`). `date_audit.py` finds dates that cannot be right.
-7. **The AI writes** from numbered sources only (`prompts/answer_v8.txt`).
-8. **Checks** (`citations.py`, `grounding.py`, `durations.py`, `calculations.py`): a sentence without a
-   source, or with a number or date its source does not have, is removed. Sums and day counts are
-   computed again by code. A mid-term date is never shown as the regular examination.
-9. **Complete?** A missing part is searched and asked once more; what is still missing is named and
-   the answer is marked "Partial answer". Left-out rows and second dates are added from the sources.
-10. "Not found" says why, and offers a coordinator (`escalations.py`).
+One question is one AI call. Everything else is plain Python.
 
-The staff page "Check an answer" shows each of these steps for one question.
+```
+question -> search -> what the AI reads -> ONE AI call -> Python: calculate, check -> answer
+```
+
+1. **Fixed replies**: questions about one's own marks or fees get a fixed reply without AI
+   (`personal_records.py`). Personal data in the question is masked.
+2. **Follow-up**: "and when?" becomes a full question (`rewrite.py`). Only this step can cost a second
+   small AI call, and only inside a running chat.
+3. An approved **verified answer** that matches is shown first (`verified.py`).
+4. **Search** (`retrieve.py`, `search.py`): by meaning (pgvector) and by words (full text), joined by
+   rank, through the one permission filter. Relative dates are resolved in code (`dates.py`).
+   An older edition leaves when the amended one is published too (`editions.py`).
+5. **What the AI reads** (`reading.py`): short documents completely; of long ones the closest pieces and
+   table rows, and every row of a month the question names. Tables are written short: the column
+   names once, then the values. About 4,000 tokens.
+6. **The AI call** (`prompts/answer_v9.txt`): it understands the question, chooses the facts, handles
+   conditions and conflicts, and marks every sentence with its source [S1]. It never calculates: it
+   writes a tag such as `{{days: 2026-08-03, 2026-11-30}}`.
+7. **Calculate** (`calculate.py`): Python puts the result in the place of the tag.
+8. **Check** (`citations.py`, `grounding.py`, `datecheck.py`): a sentence leaves when its source does
+   not exist, or does not have its numbers and dates. A wrong weekday in a document gets a note.
+9. **Save** (`answer_record.py`): the answer, its sources and the checks. Nothing left: "not found" with
+   the closest documents and the advice to ask the department office.
+
+The staff page "Check an answer" shows these steps for one question.
+`python -m app.trace_document FILE.pdf` shows how a file was read, without AI.
 
 ## Who sees what
 
@@ -85,6 +92,15 @@ since migration 0018 also `category`, `department`, `amends_id`), `chunks` (text
 Base path `/api`. Machine-readable: `apps/api/openapi.json`; pages to try it: http://localhost:8000/docs
 (development only). The web app's types are generated from it (`npm run gen:api`).
 
+Since D101 these have no screen, only the API: escalations, verified answers, glossary, insights,
+overview, and the admin area.
+
+**An answer that did not come.** `POST /ask` saves the question first. The `error` event then says why:
+`llm_daily_limit`, `llm_rate_limited`, `llm_timeout`, `llm_unavailable` or `llm_error`, with
+`retry_after` (seconds) only when the AI service named a time. The browser sends its own
+`question_id`: the same id again is the same question, so "Try again" never stores it twice. Stop
+closes the request; the server closes its connection to the AI and saves "stopped".
+
 | Area | Who | Endpoints |
 |---|---|---|
 | health | everyone | `GET /health` |
@@ -104,8 +120,9 @@ Base path `/api`. Machine-readable: `apps/api/openapi.json`; pages to try it: ht
 
 ## Settings that change answers
 
-`LLM_PROVIDERS`, `GROQ_MODELS`, `ANSWER_PROMPT_VERSION`, `CONTEXT_TOKEN_BUDGET` (how much the AI reads),
-`READ_FURTHER` (second looks), `EVIDENCE_BY_CODE` (step 6), `RAG_DEBUG` (staff check page in production).
+`LLM_PROVIDERS` (the first one answers), `GROQ_MODEL`, `LLM_FALLBACK` (try the next providers when the
+first is down; off), `ANSWER_PROMPT_VERSION`, `CONTEXT_TOKEN_BUDGET` (how much the AI reads), `RAG_DEBUG`
+(staff check page in production).
 All settings with their defaults: `apps/api/app/core/config.py`; for a server:
 `infra/deploy/env.production.example`.
 

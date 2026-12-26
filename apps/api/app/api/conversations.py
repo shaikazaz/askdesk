@@ -119,7 +119,7 @@ async def delete_conversation(
     conversation_id: uuid.UUID, current: ReaderDep, session: SessionDep
 ) -> Response:
     """Delete one of your chats: its questions, answers and feedback. A question you sent to
-    a coordinator stays (you see it under "My questions to coordinators")."""
+    a coordinator stays."""
     await session.delete(await _get(session, current, conversation_id))
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)

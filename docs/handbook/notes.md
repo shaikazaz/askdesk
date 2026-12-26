@@ -1512,3 +1512,30 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Tests:** test_other_documents.py (invented documents, with negative ones).
 **Interview Q1:** *Why does code compare the numbers and not the AI?* A 3B model reads both numbers right and still picks the wrong word between them. Comparing two numbers needs no judgement, so code does it and is always right.
 **Interview Q2:** *What did repeating the old questions show?* One new check refused right answers that only had the wrong source number, and all tests were green. The old questions found it. So I repeat them before each commit.
+
+## One question, one AI call (D100, 2026-12-27)
+**Feature/why:** the answer part had grown to 21,000 lines. Code read the wording of a question with more than 450 patterns, and each new wording needed a new one. In the forensic check, most wrong answers came from these rules and the small AI, not from the search. So the rules went, and one better model reads the question.
+**How it works:**
+- `services/answer.py`: `_answer` is the whole pipeline: `find_evidence` (search and what the AI reads), `stream_draft` (the one AI call), `checked_answer` (calculate and check), then `finish` in `services/answer_record.py` saves it.
+- `services/reading.py`: `read_documents` chooses the text; `Piece.text` writes a table short (column names once); `closest_parts` takes the rows that fit; a long document leaves places for the others.
+- `prompts/answer_v9.txt`: how to understand the question, conditions, conflicts. The AI writes `{{days: ...}}` or `{{calc: ...}}` and never a result.
+- `services/calculate.py`: `fill_in` works these out. Only numbers, + - * / and rounding are allowed, so text from a PDF can never run as code.
+- `services/grounding.py`: `ground_answer` goes through the sentences; `Checker.unsupported` names the numbers and dates that the source does not have; `forgotten_citation` adds a source only when it has them all.
+- `providers/factory.py`: only the first model answers, unless `LLM_FALLBACK=true`.
+**Limits:** a value that is only drawn in a chart is not text, so it is not found. The check compares numbers, dates and words; it cannot see every wrong conclusion. Groq's free plan gives about 40 answers a day.
+**Tests:** test_calculate.py, test_grounding.py, test_reading.py, test_ask_api.py (one question is one call; no silent fallback), test_real_calendar.py (every fact needed is in what the AI reads).
+**Interview Q1:** *Why does Python calculate and not the AI?* The AI once said 6 days where it was 4. Finding the two dates is language work, and the AI is good at it. Counting is not, and Python never gets it wrong. So the AI writes what to calculate and Python writes the result.
+**Interview Q2:** *Why did you delete code that passed 3,800 tests?* The tests used the wordings that the rules were made for. On new questions the first try was much worse. A small pipeline that I can explain, measured on new PDFs, is worth more than many rules that only fit old questions.
+
+## One small app, and honest failures (D101, 2026-12-27)
+**Feature/why:** students need four pages, not seventeen. And when the AI gave no answer, the app always said "try again in a few minutes", also when the free limit of the day was used up.
+**How it works:**
+- `App.tsx`: the routes; staff pages are `lazy`, so students never download them. `components/ErrorBoundary.tsx`: a crashed page shows "Reload". `components/pageTitle.ts`: the text of the browser tab.
+- `chat/useChat.ts`: `ask`, `stop`, `open`. It makes the `question_id`, and Stop ends the request with an `AbortController`. `chat/messages.ts`: the open chat in the browser. `chat/AnswerCard.tsx` and `chat/Composer.tsx`: what you see.
+- `api/ask.py`: `_asked_before` finds the question that is tried again (own chat, same text, newest question). `_free_id` keeps ids of other people safe.
+- `providers/base.py`: each error has a `reason`. `providers/chain.py`: `AllProvidersFailed` carries it. `services/model_budget.py`: `why_off` says why a model is paused, and until when if Groq said so. `services/answer_record.py`: `LLM_MESSAGES`.
+- `services/history.py`: `_without_replaced_failures` hides a failed answer once a newer one exists.
+**Limits:** Stop closes our connection to Groq. Tokens already used still count, and we can't see if Groq stops at once. The removed screens leave some jobs only in the API (roles, verified answers).
+**Tests:** test_ask_api.py (one stored question, another student's id, six reasons), test_groq_models.py, Chat.test.tsx (stop, limits, scrolling), auth.test.tsx (login page, menu), ErrorBoundary.test.tsx.
+**Interview Q1:** *How do you stop "Try again" from saving a question twice?* The browser gives each question an id and sends the same id again. The server uses it as the primary key, so the database itself refuses a second row. This is called an idempotency key.
+**Interview Q2:** *What happens on the server when a student presses Stop?* The browser closes the request. FastAPI notices it, our generator ends, and that closes the connection to the AI service. The answer is saved as "stopped", so Past chats shows it.

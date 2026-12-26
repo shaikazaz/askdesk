@@ -17,41 +17,10 @@ from itertools import pairwise
 from app.services.datecheck import WEEKDAY_FULL, find_dates
 from app.services.rows import Row
 
-_CHECK = re.compile(
-    r"\b(?:inconsisten\w*|invalid|incorrect|wrong\w*|mistakes?|errors?(?!\s+(?:codes?|messages?|numbers?))|misprint\w*|typos?|"
-    r"impossible|mismatch\w*|printing|suspicious|anomal\w*|contradict\w*)\b",
-    re.I,
-)
-_ABOUT_DATES = re.compile(r"\b(?:dates?|days?|weekdays?|calendar|deadlines?)\b", re.I)
-_ASKS = re.compile(
-    r"\b(?:identify|find|list|show|check|are there|is there|any|which|what|spot|detect|point|"
-    r"flag|mark|highlight|warn)\b",
-    re.I,
-)
-# "What happens if I enter a wrong date of birth?" is about the reader's own mistake
-_OWN = re.compile(
-    r"\b(?:if (?:i|we|a|the|my|someone)(?! (?:date|day|weekday))|my|"
-    r"i (?:have|entered|gave|made|filled)|enter(?:ed)?|form)\b",
-    re.I,
-)
-OWN_MISTAKE = _OWN
 _NUMERIC = re.compile(r"(?<![\d.\-/])(\d{1,2})[./-](\d{1,2})[./-](\d{4})(?!\d)")
 _WEEKDAYS = re.compile(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b", re.I)
 _FAR = 60  # days a date may stand away from its neighbours in a sorted table
 _ORDERED = 0.85
-
-
-def asks_for_check(question: str) -> bool:
-    return bool(
-        _CHECK.search(question)
-        and _ABOUT_DATES.search(question)
-        and _ASKS.search(question)
-        and not _OWN.search(question)
-    )
-
-
-def mentions_check(text: str) -> bool:
-    return bool(_CHECK.search(text))
 
 
 def _impossible(text: str) -> list[str]:

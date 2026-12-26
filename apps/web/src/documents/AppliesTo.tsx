@@ -2,7 +2,9 @@
 // document because of this; it only puts a student's own branch first and says who a rule is
 // for ("Source 1 is for ECE students").
 import { useMe } from '../auth/session'
-import { ordinal } from '../profile/Profile'
+
+const ordinal = (year: number): string =>
+  ({ 1: '1st', 2: '2nd', 3: '3rd' } as Record<number, string>)[year] ?? `${year}th`
 
 export type AppliesTo = { programmes: string[]; years: number[]; levels: string[] }
 export const EVERYONE: AppliesTo = { programmes: [], years: [], levels: [] }

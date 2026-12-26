@@ -80,7 +80,7 @@ export function AnswerMarkdown({
     },
   }
   return (
-    <div className="answer-text flex max-w-[68ch] flex-col gap-2 font-serif text-base leading-relaxed [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6">
+    <div className="answer-text flex max-w-[68ch] flex-col gap-3 font-serif text-base leading-relaxed text-ink-900 [&_:is(h1,h2,h3)]:text-base [&_:is(h1,h2,h3)]:font-semibold [&_li]:pl-1 [&_ol]:flex [&_ol]:list-decimal [&_ol]:flex-col [&_ol]:gap-1 [&_ol]:pl-6 [&_strong]:font-semibold [&_ul]:flex [&_ul]:list-disc [&_ul]:flex-col [&_ul]:gap-1 [&_ul]:pl-6 marker:[&_li]:text-ink-500">
       <Markdown
         skipHtml
         disallowedElements={['img', 'script', 'iframe', 'style']}

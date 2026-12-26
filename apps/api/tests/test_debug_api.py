@@ -46,7 +46,6 @@ async def test_staff_see_every_step_and_nothing_is_saved(app, db_client, db_sess
         {"text": "The fee is 500 [S1].", "reason": "not_in_source", "numbers": [500]}
         | {"kept_part": None}
     ]
-    assert any('write "16 calendar days"' in n for n in out["notes"])
     assert out["queries"][0] == QUESTION and out["rerank"] is False
     assert EXAM in out["context"] and out["prompt"][0]["role"] == "system"
     hit = out["hits"][0]

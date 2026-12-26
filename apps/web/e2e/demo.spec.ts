@@ -1,12 +1,12 @@
-// "Try the demo": one click → guest chat in the public demo workspace.
+// /demo (not linked from the login page): one click opens a guest chat in the demo workspace.
 import { expect, test } from '@playwright/test'
 import { expectNoSideScroll, expectTouchTargets } from './helpers'
 
 test('the demo button opens a guest chat that answers with sources', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/demo')
   await expectTouchTargets(page)
   await expectNoSideScroll(page)
-  await page.getByRole('button', { name: 'Try the demo' }).click()
+  await page.getByRole('button', { name: 'Start the demo' }).click()
   await expect(page).toHaveURL(/\/chat$/)
   await expect(page.getByText(/Demo session: public sample documents only/)).toBeVisible()
 
@@ -25,9 +25,9 @@ test('the demo button opens a guest chat that answers with sources', async ({ pa
   await expect(page.getByRole('dialog', { name: 'Source 1' }).locator('blockquote')).toBeVisible()
 })
 
-test('every Try-these button answers at once from a verified answer', async ({ page }) => {
-  await page.goto('/')
-  await page.getByRole('button', { name: 'Try the demo' }).click()
+test('an example question answers at once from a verified answer', async ({ page }) => {
+  await page.goto('/demo')
+  await page.getByRole('button', { name: 'Start the demo' }).click()
   await expect(page).toHaveURL(/\/chat$/)
   const questions = [
     'When should I reach the exam hall?',
@@ -46,21 +46,10 @@ test('every Try-these button answers at once from a verified answer', async ({ p
   await expect(answer.getByText('Verified answer', { exact: true })).toBeVisible()
 })
 
-test('the staff tour opens from the start page without an account', async ({ page }) => {
-  await page.goto('/')
-  await page.getByRole('link', { name: /^Tour of the staff screens$/ }).click()
-  await expect(page).toHaveURL(/\/demo\/staff-tour$/)
-  await expect(page.getByRole('heading', { level: 1, name: 'What coordinators see' })).toBeVisible()
-  const first = page.getByRole('img').first()
-  await expect(first).toBeVisible()
-  expect(await first.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
-  await expectNoSideScroll(page)
-})
-
 test('guests do not see staff pages', async ({ page }) => {
-  await page.goto('/')
-  await page.getByRole('button', { name: 'Try the demo' }).click()
+  await page.goto('/demo')
+  await page.getByRole('button', { name: 'Start the demo' }).click()
   await expect(page).toHaveURL(/\/chat$/)
-  await page.goto('/documents')
+  await page.goto('/documents/00000000-0000-0000-0000-000000000000/manage')
   await expect(page).toHaveURL(/\/chat$/)
 })

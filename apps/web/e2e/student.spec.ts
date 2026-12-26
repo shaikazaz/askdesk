@@ -1,14 +1,12 @@
 // Sign-up → verify email (Mailpit) → log in → ask → open a citation.
 import { expect, test } from '@playwright/test'
-import { PASSWORD, expectNoSideScroll, expectTouchTargets, uniqueWord, verifyLinkFor } from './helpers'
+import { PASSWORD, STUDENT_EMAIL, expectNoSideScroll, expectTouchTargets, logIn, openMenu, uniqueWord, verifyLinkFor } from './helpers'
 
 test('a student signs up, confirms the email, logs in, asks and opens a citation', async ({ page }, info) => {
   const email = `student-${uniqueWord()}@e2e.test`
 
-  await page.goto('/')
-  await page.getByLabel('Department code').fill('e2e')
-  await page.getByRole('button', { name: 'Continue to log in' }).click()
-  await page.getByRole('link', { name: 'New here? Create an account' }).click()
+  await page.goto('/w/e2e/login')
+  await page.getByRole('link', { name: 'Create account' }).click()
   await expect(page.getByText('Use your @e2e.test email.', { exact: false })).toBeVisible() // ST12
   await page.getByLabel('College email').fill(email)
   await page.getByRole('button', { name: 'Send the link' }).click()
@@ -27,7 +25,7 @@ test('a student signs up, confirms the email, logs in, asks and opens a citation
   await expect(page.getByText('Your email is confirmed and your password is set. You can log in now.')).toBeVisible()
   await page.getByRole('link', { name: 'Log in' }).click()
 
-  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('College email').fill(email)
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Log in' }).click()
   await expect(page).toHaveURL(/\/chat$/)
@@ -57,8 +55,25 @@ test('a student signs up, confirms the email, logs in, asks and opens a citation
 
 test('a wrong password shows a clear message', async ({ page }) => {
   await page.goto('/w/e2e/login')
-  await page.getByLabel('Email').fill(`nobody-${uniqueWord()}@e2e.test`)
+  await page.getByLabel('College email').fill(`nobody-${uniqueWord()}@e2e.test`)
   await page.getByLabel('Password').fill('not-the-password')
   await page.getByRole('button', { name: 'Log in' }).click()
   await expect(page.getByRole('alert')).toHaveText('Email or password is incorrect.')
+})
+
+test('Stop ends an answer; the question stays in Past chats and can be asked again', async ({ page }) => {
+  await logIn(page, STUDENT_EMAIL)
+  const question = `Which hall is it, ${uniqueWord()}?`
+  await page.route('**/api/ask', () => undefined) // an answer that never comes
+  await page.getByLabel('Your question').fill(question)
+  await page.getByRole('button', { name: 'Ask', exact: true }).click()
+  await page.getByRole('button', { name: 'Stop' }).click()
+  await expect(page.getByText('You stopped this answer.')).toBeVisible()
+  await expectTouchTargets(page)
+  await page.unroute('**/api/ask')
+  await page.getByRole('button', { name: 'Ask again' }).click()
+  await expect(page.getByRole('button', { name: 'Copy answer' })).toBeVisible()
+  await expect(page.getByText(question, { exact: true })).toHaveCount(1)
+  await openMenu(page, 'Past chats')
+  await expect(page.getByRole('button', { name: question }).first()).toBeVisible()
 })

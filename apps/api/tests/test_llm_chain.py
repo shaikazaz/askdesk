@@ -261,6 +261,7 @@ def test_real_chain_from_settings_keeps_the_order_and_the_rule():
         REDIS_URL="redis://r:6379/0",
         JWT_SECRET="p" * 40,
         LLM_PROVIDERS="gemini,ollama,groq",
+        LLM_FALLBACK=True,
         GROQ_MODELS="a/first,b/second",  # explicit: the container env may set GROQ_MODEL
         GROQ_API_KEY=SecretStr("g" * 20),
         GEMINI_API_KEY=SecretStr("x" * 20),

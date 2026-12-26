@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { resetHttpStateForTests } from '../api/http'
 import { rememberWorkspace } from '../auth/session'
+import { titleFor } from '../components/pageTitle'
 import { json, makeMe, mockApi, renderAt } from '../test/render'
 
 afterEach(() => {
@@ -121,7 +122,7 @@ describe('login, sign-up and forgot password', () => {
     })
     renderAt('/w/cse/login')
     const user = userEvent.setup()
-    await user.type(await screen.findByLabelText('Email'), 'ravi@college.edu')
+    await user.type(await screen.findByLabelText('College email'), 'ravi@college.edu')
     await user.type(screen.getByLabelText('Password'), 'wrong-password')
     await user.click(screen.getByRole('button', { name: 'Log in' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('Email or password is incorrect.')
@@ -132,7 +133,7 @@ describe('login, sign-up and forgot password', () => {
     mockApi({ 'POST /w/cse/auth/login': json(me), 'GET /me': json(me) })
     renderAt('/w/cse/login')
     const user = userEvent.setup()
-    await user.type(await screen.findByLabelText('Email'), 'ravi@college.edu')
+    await user.type(await screen.findByLabelText('College email'), 'ravi@college.edu')
     await user.type(screen.getByLabelText('Password'), 'right-password')
     await user.click(screen.getByRole('button', { name: 'Log in' }))
     await waitFor(() => expect(window.location.pathname).toBe('/chat'))
@@ -173,7 +174,7 @@ describe('login, sign-up and forgot password', () => {
     })
     renderAt('/w/cse/login')
     const user = userEvent.setup()
-    await user.type(await screen.findByLabelText('Email'), 'old@college.edu')
+    await user.type(await screen.findByLabelText('College email'), 'old@college.edu')
     await user.type(screen.getByLabelText('Password'), 'some-password-1')
     await user.click(screen.getByRole('button', { name: 'Log in' }))
     expect(await screen.findByRole('button', { name: 'Resend the link' })).toBeInTheDocument()
@@ -185,63 +186,45 @@ describe('login, sign-up and forgot password', () => {
     })
     renderAt('/w/cse/forgot-password')
     const user = userEvent.setup()
-    await user.type(await screen.findByLabelText('Email'), 'who@college.edu')
+    await user.type(await screen.findByLabelText('College email'), 'who@college.edu')
     await user.click(screen.getByRole('button', { name: 'Send reset link' }))
     expect(await screen.findByRole('status')).toHaveTextContent('If this email can be used')
   })
 })
 
-describe('start page and route guards', () => {
-  it('has one main landmark, the workspace form and the demo button', async () => {
-    mockApi({})
+describe('login page at / and route guards', () => {
+  it('is the login form itself, with no department code and no demo', async () => {
+    const me = makeMe()
+    const api = mockApi({ 'POST /w/cse/auth/login': json(me) })
     renderAt('/')
     expect(await screen.findByRole('heading', { level: 1, name: 'AskDesk' })).toBeInTheDocument()
+    expect(screen.getByText('Answers from your college’s official documents, with sources.')).toBeInTheDocument()
     expect(screen.getAllByRole('main')).toHaveLength(1)
-    expect(screen.getByRole('button', { name: 'Try the demo' })).toBeInTheDocument()
-  })
-
-  it('a bad department code is refused; a good one opens its login page', async () => {
-    mockApi({})
-    renderAt('/')
+    expect(screen.queryByText(/department|demo/i)).toBeNull()
+    expect(screen.getByRole('link', { name: 'Forgot password?' })).toHaveAttribute('href', '/w/cse/forgot-password')
+    expect(screen.getByRole('link', { name: 'Create account' })).toHaveAttribute('href', '/w/cse/signup')
     const user = userEvent.setup()
-    await user.type(await screen.findByLabelText('Department code'), 'Not A Slug!')
-    await user.click(screen.getByRole('button', { name: 'Continue to log in' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('Enter your department code')
-    await user.clear(screen.getByLabelText('Department code'))
-    await user.type(screen.getByLabelText('Department code'), 'CSE')
-    await user.click(screen.getByRole('button', { name: 'Continue to log in' }))
-    await waitFor(() => expect(window.location.pathname).toBe('/w/cse/login'))
+    await user.type(screen.getByLabelText('College email'), 'ravi@college.edu')
+    await user.type(screen.getByLabelText('Password'), 'right-password')
+    await user.click(screen.getByRole('button', { name: 'Log in' }))
+    await waitFor(() => expect(window.location.pathname).toBe('/chat'))
+    expect(api.calls.some((r) => r.url.endsWith('/w/cse/auth/login'))).toBe(true)
   })
 
-  it('a returning student opens their department in one tap (9D ST11)', async () => {
-    rememberWorkspace('cse')
+  it('uses the college last used on this device', async () => {
+    rememberWorkspace('ece')
     mockApi({})
     renderAt('/')
-    const link = await screen.findByRole('link', { name: 'Log in to CSE' })
-    expect(link).toHaveAttribute('href', '/w/cse/login')
-    expect(screen.getByLabelText('Another department code')).toHaveValue('')
+    expect(await screen.findByRole('link', { name: 'Create account' })).toHaveAttribute('href', '/w/ece/signup')
   })
 
-  it('the start page example is the chat answer itself; its source opens the real sentence (9D)', async () => {
-    mockApi({})
+  it('someone who is logged in goes straight to the chat', async () => {
+    mockApi({ 'GET /me': json(makeMe()) })
     renderAt('/')
-    const example = await screen.findByRole('figure', { name: 'An example answer' })
-    const user = userEvent.setup()
-    await user.click(within(example).getAllByRole('button', { name: /^Source 1 from Examination Rules 2026 \(Revised\)/ })[0])
-    const dialog = await screen.findByRole('dialog', { name: 'Source 1' })
-    expect(within(dialog).getByText(/more than 10 minutes after the start/, { selector: 'mark' })).toBeInTheDocument()
-    await user.keyboard('{Escape}')
-    expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() => expect(window.location.pathname).toBe('/chat'))
   })
 
-  it('a first visit has no department link, only the code field', async () => {
-    mockApi({})
-    renderAt('/')
-    await screen.findByLabelText('Department code')
-    expect(screen.queryByRole('link', { name: /^Log in to / })).toBeNull()
-  })
-
-  it('"Try the demo" starts a guest session and opens the chat', async () => {
+  it('/demo starts a guest session and opens the chat', async () => {
     const guest = makeMe({
       is_guest: true,
       email: 'guest-x@guest.invalid',
@@ -257,71 +240,46 @@ describe('start page and route guards', () => {
       'GET /me': () =>
         started ? Response.json(guest) : Response.json({ error: { code: 'unauthorized' } }, { status: 401 }),
     })
-    renderAt('/')
+    renderAt('/demo')
     const user = userEvent.setup()
-    await user.click(await screen.findByRole('button', { name: 'Try the demo' }))
+    await user.click(await screen.findByRole('button', { name: 'Start the demo' }))
     await waitFor(() => expect(window.location.pathname).toBe('/chat'))
     const banner = await screen.findByText(/Demo session: public sample documents only/)
     expect(banner).toHaveTextContent("Fictional college. Don't type real personal information.") // 9E E4
     expect(banner).toHaveTextContent('Demo date: 17 Dec 2026.') // 9F: the demo's fixed date
-    expect(screen.getByText(/Try these\. Each shows a different feature/)).toBeInTheDocument()
     expect(api.calls.some((r) => r.url.endsWith('/auth/guest') && r.method === 'POST')).toBe(true)
   })
 
-  it('a logged-out visitor of /chat is sent to the start page', async () => {
+  it('a logged-out visitor of /chat is sent to the login page', async () => {
     mockApi({})
     renderAt('/chat')
     await waitFor(() => expect(window.location.pathname).toBe('/'))
   })
 
-  it('a member opening /documents is sent to the chat', async () => {
-    mockApi({ 'GET /me': json(makeMe({ role: 'member' })) })
-    renderAt('/documents')
+  it('a member cannot open the staff page of a document', async () => {
+    const api = mockApi({ 'GET /me': json(makeMe({ role: 'member' })) })
+    renderAt('/documents/doc-1/manage')
     await waitFor(() => expect(window.location.pathname).toBe('/chat'))
+    expect(api.calls.some((r) => r.url.includes('/documents/doc-1'))).toBe(false)
   })
 })
 
 describe('menu', () => {
-  it('staff see Documents, Escalations, Approvals, Glossary and Insights (SPEC G2)', async () => {
-    mockApi({ 'GET /me': json(makeMe({ role: 'staff' })), 'GET /documents': json([]) })
-    renderAt('/documents')
-    const nav = (await screen.findAllByRole('navigation', { name: 'Main' }))[0]
-    expect(within(nav).getByRole('link', { name: 'Documents' })).toBeInTheDocument()
-    expect(within(nav).getByRole('link', { name: 'Escalations' })).toHaveAttribute('href', '/escalations')
-    expect(within(nav).getByRole('link', { name: 'Approvals' })).toHaveAttribute('href', '/approvals')
-    expect(within(nav).getByRole('link', { name: 'Glossary' })).toHaveAttribute('href', '/glossary')
-    expect(within(nav).getByRole('link', { name: 'Insights' })).toHaveAttribute('href', '/insights')
-    expect(within(nav).queryByRole('link', { name: 'Users' })).toBeNull()
-  })
-
-  it('members see no staff pages', async () => {
-    mockApi({ 'GET /me': json(makeMe({ role: 'member' })) })
+  it.each(['member', 'staff', 'admin'] as const)('is the same four pages for a %s', async (role) => {
+    mockApi({ 'GET /me': json(makeMe({ role })) })
     renderAt('/chat')
     const nav = (await screen.findAllByRole('navigation', { name: 'Main' }))[0]
-    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual([
-      'Ask',
-      'Past chats', // D84
-      'Library', // D84
-      'My questions to coordinators', // 9D ST11
-      'Devices',
-      'Security',
-      'Privacy',
-    ])
-    expect(within(nav).queryByText('Escalations')).toBeNull()
+    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Ask', 'Past chats', 'Documents', 'Account'])
+    expect(within(nav).getByRole('button', { name: 'Log out' })).toBeInTheDocument()
   })
+})
 
-  it('demo guests only see Ask (no coordinator: they have no email)', async () => {
-    mockApi({ 'GET /me': json(makeMe({ role: 'member', is_guest: true, guest_expires_at: '2026-12-16T12:00:00Z' })) })
-    renderAt('/chat')
-    const nav = (await screen.findAllByRole('navigation', { name: 'Main' }))[0]
-    expect(within(nav).getAllByRole('link').map((a) => a.textContent)).toEqual(['Ask', 'Past chats', 'Library', 'Privacy'])
-    expect(screen.queryByRole('button', { name: 'Ask a coordinator' })).toBeNull()
-  })
-
-  it('admins also see Users', async () => {
-    mockApi({ 'GET /me': json(makeMe({ role: 'admin' })) })
-    renderAt('/chat')
-    const nav = (await screen.findAllByRole('navigation', { name: 'Main' }))[0]
-    expect(within(nav).getByRole('link', { name: 'Users' })).toHaveAttribute('href', '/admin/users')
+describe('page titles', () => {
+  it('the browser tab says which page is open', async () => {
+    mockApi({ 'GET /me': json(makeMe()), 'GET /conversations': json([]) })
+    renderAt('/past-chats')
+    await waitFor(() => expect(document.title).toBe('Past chats - AskDesk'))
+    expect(titleFor('/documents/abc')).toBe('Document - AskDesk')
+    expect(titleFor('/nowhere')).toBe('Page not found - AskDesk')
   })
 })

@@ -2,10 +2,26 @@
 
 ## FEATURE FREEZE from 2026-12-17
 Only deploy (Prompt 10), reliability (Prompt 11), fixes and docs from here.
-One exception: the owner asked for new screens on 2026-12-23 (D84, below).
+Exceptions, asked for by the owner: new screens on 2026-12-23 (D84), a simpler app on 2026-12-27 (D101).
 
 ## Current
 Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fixed or decided (DECISIONS D63-D74, pending the owner), and the Groq checks from 8B are run. The building work is finished. Then the Principal Engineering Review Panel (2026-12-22): docs/review/PANEL-REVIEW.md, 9 small fixes, D75-D78. Next: the owner's hand check (docs/HUMAN-CHECKS.md), the decisions table, then hosting and the deploy (Prompt 10).
+
+## One small app (2026-12-27, D101)
+- [x] Screens: login at `/`; the menu is Ask, Past chats, Documents, Account and Log out for everybody. 13 screens removed; their APIs, tables and tests stay
+- [x] Chat: a question is saved at once and shown in Past chats without its answer; "Try again" stores it once; Stop; the page no longer jumps while an answer is written
+- [x] AI errors say the reason (daily limit, limit per minute, timeout, not reachable, other) and a time only when Groq named one
+- [x] A crashed page shows "Reload"; page titles; staff pages load only for staff; Privacy page checked line by line against the code
+- [ ] Two open questions to a coordinator are still in the database; no screen shows them now
+- [ ] Roles and a 2FA reset can only be changed through the API
+- [ ] Owner: approve D101
+
+## One question, one AI call (2026-12-27, D100)
+- [x] About 20 rule modules and the second engine removed; one Groq model (`openai/gpt-oss-20b`), prompt answer-v9, Python for calculations and checks
+- [x] First try, counted by script: Groq 29 of 35 (83%) on two sets of new questions; all 4 questions without an answer in the PDFs were refused. The same sets with the local model: 15 of 35
+- [x] Found there and fixed after: a kept sentence could lose its source number
+- [ ] A third set (27 questions, not used yet) has run only with the local model: 19 of 27. Groq is open (daily limit). The old code was never measured on Groq, so there is no before/after number
+- [ ] Owner: approve D100
 
 ## Weak answers from other documents (2026-12-26, D99)
 - [x] 90 new questions about some 30 PDFs, written before they were asked, local AI. First try: set 1 (44): 30 right by script, 29 read by hand. Set 2 (46): 37 by script; at least 2 of these were wrong when read by hand

@@ -12,24 +12,25 @@ circulars and rules, and every sentence points to the document, date and page it
 
 - **Version-aware answers.** A revised rule replaces the old one only when staff publish it;
   answers never quote a replaced version, and say when a later circular changed something.
-- **Complete, or honestly partial.** Code finds the parts of a question and the table rows that
-  fit; what the AI left out is added from the sources, and a part nobody found is named.
+- **One AI call, checked by code.** The AI reads the best parts of the documents once and
+  writes the answer; a part of the question it can't answer is named, not guessed. Python does
+  the calculating.
 - **Citations and numbers checked by code.** The model must cite `[S1]`-style sources; code
   drops sentences without a valid citation and sentences whose dates or numbers are not in the
   cited text, and checks shown arithmetic ("75% of 40 = 30").
-- **Two-person verified answers.** Coordinators can write an answer for a common question; a
-  different coordinator must approve it. Approved answers are served before search and flagged
-  for review when a newer document might change them.
+- **Honest when it fails.** A question is saved before the answer starts. A used-up AI limit, a
+  busy minute and a timeout each say what they are; "Try again" never stores a question twice,
+  and Stop really closes the request.
 - **One permission filter, tested with canaries.** Every search path goes through the same
   filter; tests plant draft, staff-only and replaced "canary" text and fail if it ever reaches
   a student.
 - **Privacy by design.** Phone numbers, emails and roll numbers are masked before a question is
   stored or sent to a model; documents are checked for personal data before publishing; data
   is deleted on a schedule; students can delete their own data.
-- **A library and past chats.** Students read any published document page by page and go on with
-  an earlier chat; staff see one page with everything that waits for them.
-- **Every branch, one helpdesk.** Documents say who they are for (branch, year); a student's
-  own branch comes first, nothing is hidden, and the answer says who a rule is for.
+- **Four pages.** Ask, Past chats, Documents and Account. Students read any published document
+  page by page; staff upload and publish in the same place.
+- **Every branch, one helpdesk.** Documents say who they are for (branch, year), nothing is
+  hidden, and the answer asks for the branch when the rules differ.
 - **Staff accounts use two-factor sign-in**, re-confirm the password for risky actions, and
   can see and log out their devices.
 
@@ -95,8 +96,8 @@ docker compose exec api sh -c "python -m app.seed --demo-only && python -m app.s
 
 Then open http://localhost:5173 and press **Try the demo**. Groq and Gemini are optional; set
 their keys in `.env` yourself (see `.env.example`).
-Groq models are tried in the order of `GROQ_MODELS` (comma separated). If Groq retires one, the
-app turns it off for the day and uses the next; then remove it from `GROQ_MODELS` (see
+One question is one AI call to the first provider in `LLM_PROVIDERS` and its first model. With
+`LLM_FALLBACK=true` the next models and providers are tried when it is down (see
 `docs/MAINTENANCE.md`).
 
 ## Built with

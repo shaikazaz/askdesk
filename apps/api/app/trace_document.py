@@ -1,14 +1,13 @@
-"""What did AskDesk read in this file, and which records answer a question? (DECISIONS D86)
+"""What did AskDesk read in this file? (DECISIONS D86, D100)
 
-    python -m app.trace_document FILE.pdf [--title "Calendar AY 2026-27"] [--ask "question"]
+    python -m app.trace_document FILE.pdf [--title "Calendar AY 2026-27"]
 
 For the people who run AskDesk: when an answer is wrong, look here first. It uses the same
-steps as an upload (services/ingest.py, prepare) and the same rows as an answer
-(services/evidence.py), but no database, no embeddings and no AI, and it stores nothing.
+steps as an upload (services/ingest.py, prepare), but no database, no embeddings and no AI, and
+it stores nothing. What a question found in the library: "Check an answer" in the app.
 
 - per page: pieces, table rows, and what looks badly read (no text, rows without a table title);
-- the dates and totals that look wrong in the document itself (services/date_audit.py);
-- with --ask: the plan, the exact records, what is missing, and whether code answers alone.
+- the dates that look wrong in the document itself (services/date_audit.py).
 """
 
 import argparse
@@ -24,10 +23,7 @@ from types import SimpleNamespace
 from app.core.config import Settings, get_settings
 from app.ingest.parsing import ParseError
 from app.services.date_audit import audit
-from app.services.evidence import gather
-from app.services.focus import years_asked
 from app.services.ingest import prepare
-from app.services.plan import total_row
 from app.services.rows import rows_of
 from app.services.search import ROW_MARKER, SearchHit
 
@@ -87,30 +83,12 @@ def page_report(hits: Sequence[SearchHit]) -> list[dict]:
 
 
 def document_checks(hits: Sequence[SearchHit]) -> dict:
-    rows = rows_of(hits)
-    found, read = audit(rows)
+    found, read = audit(rows_of(hits))
     return {
         "dates_read": read,
         "dates_that_look_wrong": [
-            {"page": r.hit.chunk.page, "row": r.line() or r.text, "why": why} for r, why in found
+            {"page": r.hit.chunk.page, "row": r.text, "why": why} for r, why in found
         ],
-        "totals_that_do_not_add_up": [
-            {"page": r.hit.chunk.page, "printed": str(t.total), "parts_add_up_to": str(t.added)}
-            for r in rows
-            if (t := total_row(r)) and t.added != t.total
-        ],
-    }
-
-
-def question_trace(question: str, hits: Sequence[SearchHit], today: dt.date) -> dict:
-    years = years_asked(question, today)
-    evidence = gather(question, {hits[0].document.id: hits}, years=years, also=[question])
-    chosen = evidence.rows.rows if evidence.rows else evidence.plan.rows() if evidence.plan else []
-    return {
-        "question": question,
-        "answered_by_code": evidence.direct,
-        "records": [{"page": r.hit.chunk.page, "table": r.under, "cells": r.cells} for r in chosen],
-        **evidence.trace(),
     }
 
 
@@ -119,7 +97,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("file", type=Path)
     parser.add_argument("--title", help="as in the library; default: the file name")
     parser.add_argument("--date", type=dt.date.fromisoformat, default=None, help="YYYY-MM-DD")
-    parser.add_argument("--ask", action="append", default=[], help="can be given several times")
     args = parser.parse_args(argv)
     today = dt.datetime.now(dt.UTC).date()
     try:
@@ -133,8 +110,6 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Could not read {args.file.name}: {exc}", file=sys.stderr)
         return 1
     report: dict = {"file": args.file.name, "pages": page_report(hits)} | document_checks(hits)
-    if args.ask:
-        report["questions"] = [question_trace(q, hits, today) for q in args.ask]
     print(json.dumps(report, indent=1, ensure_ascii=False, default=str))
     return 0
 

@@ -42,7 +42,7 @@ export function UploadDialog({
       {
         onSuccess: (doc) => {
           onClose()
-          navigate(`/documents/${doc.id}`)
+          navigate(`/documents/${doc.id}/manage`)
         },
       },
     )

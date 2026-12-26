@@ -68,17 +68,17 @@ test('public pages: no CSP violations', async ({ page }) => {
   await visit(page, '/privacy', /Privacy/)
   await visit(page, '/no-such-page', /not found/i)
   // The demo: one click, a guest asks (fake AI answer with citations).
-  await page.goto('/')
-  await page.getByRole('button', { name: /Try the demo/ }).click()
+  await page.goto('/demo')
+  await page.getByRole('button', { name: 'Start the demo' }).click()
   await expect(page).toHaveURL(/\/chat$/)
   expect(watch.problems).toEqual([])
 })
 
-test('student: chat with an answer, security pages: no CSP violations', async ({ page }) => {
+test('student: chat with an answer, account page: no CSP violations', async ({ page }) => {
   const watch = await watchCsp(page)
   const email = await signUpStudent(page)
   await page.goto('/w/e2e/login')
-  await page.getByLabel('Email').fill(email)
+  await page.getByLabel('College email').fill(email)
   await page.getByLabel('Password').fill(PASSWORD)
   await page.getByRole('button', { name: 'Log in' }).click()
   await expect(page).toHaveURL(/\/chat$/)
@@ -89,9 +89,7 @@ test('student: chat with an answer, security pages: no CSP violations', async ({
   await answer.locator('[data-inline-chip]').first().click()
   await expect(page.getByRole('dialog', { name: 'Source 1' })).toBeVisible()
   await page.keyboard.press('Escape')
-  await visit(page, '/my-escalations', /escalations|questions/i)
-  await visit(page, '/devices', 'Devices')
-  await visit(page, '/security', 'Security')
+  await visit(page, '/account', 'Account')
   expect(watch.problems).toEqual([])
 })
 
@@ -102,23 +100,13 @@ test('admin (2FA login): every staff and admin page, no CSP violations', async (
   await expect(page.getByRole('heading', { name: 'Documents' })).toBeVisible()
   // A document's detail page (the seeded demo-style documents).
   await page.getByRole('link', { name: /Examination Rules/ }).first().click()
-  await expect(page).toHaveURL(/\/documents\/[0-9a-f-]+$/)
+  await expect(page).toHaveURL(/\/documents\/[0-9a-f-]+\/manage$/)
   await expect(page.getByRole('heading').first()).toBeVisible()
   for (const [path, heading] of [
-    ['/overview', /Overview/],
-    ['/library', /Library/],
-    ['/past-chats', /Past chats/],
-    ['/admin/activity', /Activity log/],
-    ['/escalations', /Escalation/],
-    ['/approvals', /Approvals/],
-    ['/verified-answers', /Verified answers/],
-    ['/knowledge-gaps', /Knowledge gaps/],
-    ['/glossary', /Glossary/],
-    ['/insights', /Insights/],
-    ['/answer-check', /Check an answer/],
-    ['/admin/users', /Users/],
-    ['/devices', 'Devices'],
-    ['/security', 'Security'],
+    ['/past-chats', 'Past chats'],
+    ['/documents', 'Documents'],
+    ['/answer-check', 'Check an answer'],
+    ['/account', 'Account'],
   ] as const) {
     await visit(page, path, heading)
   }

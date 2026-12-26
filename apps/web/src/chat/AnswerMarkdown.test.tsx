@@ -139,12 +139,12 @@ describe('9G polish', () => {
 
 describe('9G polish: the Sources list', () => {
   it('lists the shown numbers in order, with titles without their leading date', async () => {
-    const { SourcesList } = await import('../pages/Chat')
+    const { Sources } = await import('./AnswerCard')
     const cites = [
       { ...CITE, n: 3, marker: 'S3', shown: 2, title: 'Holiday list' },
       { ...CITE, n: 2, marker: 'S2', shown: 1, title: '2026-08-24 Student Attendance Policy' },
     ]
-    render(<SourcesList citations={cites} onOpen={() => undefined} />)
+    render(<Sources citations={cites} onOpen={() => undefined} />)
     const items = screen.getAllByRole('listitem').map((li) => li.textContent)
     expect(items[0]).toMatch(/^Source 1Student Attendance Policy/)
     expect(items[1]).toMatch(/^Source 2Holiday list/)

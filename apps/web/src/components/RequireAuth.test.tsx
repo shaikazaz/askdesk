@@ -23,7 +23,7 @@ describe('route guard when /me fails', () => {
     await waitFor(() => expect(screen.getByLabelText('Your question')).toBeInTheDocument())
   })
 
-  it('a confirmed logged-out user still goes to the start page', async () => {
+  it('a confirmed logged-out user still goes to the login page', async () => {
     mockApi({})
     renderAt('/chat')
     await waitFor(() => expect(window.location.pathname).toBe('/'))
@@ -31,7 +31,7 @@ describe('route guard when /me fails', () => {
 })
 
 describe('deep links survive the login (9C2 WE7)', () => {
-  it('a logged-out link to /my-escalations opens it after login', async () => {
+  it('a logged-out link to /past-chats opens it after login', async () => {
     let loggedIn = false
     mockApi({
       'GET /me': () => (loggedIn ? Response.json(makeMe()) : Response.json({ error: { code: 'unauthorized', message: 'x' } }, { status: 401 })),
@@ -39,17 +39,15 @@ describe('deep links survive the login (9C2 WE7)', () => {
         loggedIn = true
         return Response.json(makeMe())
       },
-      'GET /me/escalations': () => Response.json([]),
+      'GET /conversations': () => Response.json([]),
     })
-    renderAt('/my-escalations')
+    renderAt('/past-chats')
     await waitFor(() => expect(window.location.pathname).toBe('/'))
-    window.history.pushState({}, '', '/w/cse/login')
-    window.dispatchEvent(new PopStateEvent('popstate'))
     const { default: userEvent } = await import('@testing-library/user-event')
     const user = userEvent.setup()
-    await user.type(await screen.findByLabelText('Email'), 'ravi@college.edu')
+    await user.type(await screen.findByLabelText('College email'), 'ravi@college.edu')
     await user.type(screen.getByLabelText('Password'), 'right-password')
     await user.click(screen.getByRole('button', { name: 'Log in' }))
-    await waitFor(() => expect(window.location.pathname).toBe('/my-escalations'))
+    await waitFor(() => expect(window.location.pathname).toBe('/past-chats'))
   })
 })

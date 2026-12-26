@@ -69,7 +69,8 @@ def _build[T](kind: str, name: str, builders: dict[str, Callable[[Settings], T]]
 
 
 def get_llm_clients(settings: Settings) -> list[LLMClient]:
-    """LLM clients in the fallback order given by LLM_PROVIDERS; "groq" becomes one client per
+    """LLM clients in the order given by LLM_PROVIDERS, only the first one unless LLM_FALLBACK
+    is on (D100: one primary model); "groq" becomes one client per
     model in GROQ_MODELS (9E E3), each with its own daily budget."""
     clients: list[LLMClient] = []
     for name in settings.LLM_PROVIDERS:
@@ -78,7 +79,7 @@ def get_llm_clients(settings: Settings) -> list[LLMClient]:
             clients.extend(build_groq(settings, model) for model in settings.groq_models)
         else:
             clients.append(_build("LLM", name, LLM_BUILDERS, settings))
-    return clients
+    return clients if settings.LLM_FALLBACK else clients[:1]
 
 
 def get_llm_chain(settings: Settings, budget: "ModelBudget | None" = None) -> LLMChain:

@@ -5,6 +5,7 @@ import {
   type InputHTMLAttributes,
   type ReactNode,
   type SelectHTMLAttributes,
+  type TextareaHTMLAttributes,
   useEffect,
   useId,
   useRef,
@@ -94,6 +95,41 @@ export function TextField({
           {hint}
         </p>
       )}
+    </div>
+  )
+}
+
+export function TextArea({
+  label,
+  hint,
+  max,
+  value,
+  ...props
+}: TextareaHTMLAttributes<HTMLTextAreaElement> & { label: string; hint?: string; max?: number; value: string }) {
+  const id = useId()
+  const tooLong = max !== undefined && value.trim().length > max
+  return (
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="text-sm font-medium text-ink-700">
+        {label}
+      </label>
+      <textarea
+        id={id}
+        rows={4}
+        value={value}
+        aria-describedby={`${id}-help`}
+        aria-invalid={tooLong || undefined}
+        className="min-h-11 w-full rounded-lg border border-ink-500 bg-white px-3 py-2 text-base text-ink-900 focus:border-seal-700 focus:outline-2 focus:outline-seal-700"
+        {...props}
+      />
+      <p id={`${id}-help`} className="flex justify-between gap-2 text-sm text-ink-500">
+        <span>{hint}</span>
+        {max !== undefined && (
+          <span className={tooLong ? 'font-semibold text-danger-700' : undefined}>
+            {value.trim().length}/{max}
+          </span>
+        )}
+      </p>
     </div>
   )
 }

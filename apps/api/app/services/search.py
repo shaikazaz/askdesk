@@ -61,6 +61,10 @@ class SearchResult:
         return best is None or best < min_similarity
 
 
+# Equal keyword ranks: the order of the document (see _vector_search)
+TIES = (Chunk.chunk_index, Chunk.id)
+
+
 def vector_query(
     viewer: Viewer,
     vector: Sequence[float],
@@ -127,7 +131,9 @@ async def _vector_search(
         if exact:
             await session.execute(text("SET LOCAL enable_indexscan = on"))
     found = [(c, d, float(s)) for c, d, s in rows.all()]
-    found.sort(key=lambda r: (-r[2], str(r[0].id)))  # stable order for equal distances
+    # Equal distances: the order of the document. Ids are random, so the same file uploaded
+    # again would give the AI other rows (D101).
+    found.sort(key=lambda r: (-r[2], r[0].chunk_index, str(r[0].id)))
     return found
 
 
@@ -179,7 +185,7 @@ async def _keyword_search(
             visible_chunks(viewer, preview_drafts=preview_drafts)
             .add_columns(Document)
             .where(Chunk.tsv.op("@@")(tsquery), matched >= need)
-            .order_by(matched.desc(), func.ts_rank_cd(Chunk.tsv, tsquery).desc(), Chunk.id)
+            .order_by(matched.desc(), func.ts_rank_cd(Chunk.tsv, tsquery).desc(), *TIES)
             .limit(limit)
         )
     else:
@@ -188,7 +194,7 @@ async def _keyword_search(
             visible_chunks(viewer, preview_drafts=preview_drafts)
             .add_columns(Document)
             .where(Chunk.tsv.op("@@")(tsquery))
-            .order_by(func.ts_rank_cd(Chunk.tsv, tsquery).desc(), Chunk.id)
+            .order_by(func.ts_rank_cd(Chunk.tsv, tsquery).desc(), *TIES)
             .limit(limit)
         )
     if document_id is not None:
@@ -408,11 +414,13 @@ async def search_in_document(
     *,
     settings: Settings,
     preview_drafts: bool = False,
+    single_rows: bool = False,
 ) -> list[SearchHit]:
     """D80: the chunks of ONE document the question names, best first (for several searches,
     the best of each in turn), through the permission filter. A document has a few hundred
     chunks at most, so the vector scan is always exact. Rows of one calendar are close in
-    meaning, so the words count as much: "last day of teaching" is one row of sixty."""
+    meaning, so the words count as much: "last day of teaching" is one row of sixty.
+    single_rows: table rows stay rows and are not replaced by the piece around them."""
     lists: list[list[SearchHit]] = []
     for question, vector in questions:
         found: list[tuple[Chunk, Document, float]] = []
@@ -435,6 +443,9 @@ async def search_in_document(
             document_id=document_id,
         )
         hits = rrf_merge(found, words, k=settings.SEARCH_RRF_K, top_n=None)
+        if single_rows:
+            lists.append(hits)
+            continue
         result = SearchResult(hits, len(hits), 0, hits[0].similarity if hits else None, hits)
         result = await rows_to_parents(
             session,

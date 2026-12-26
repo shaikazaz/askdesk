@@ -70,7 +70,7 @@ from app.services.answer import AskContext, answer_events
 from app.services.permissions import Viewer
 from app.services.prompts import workspace_today
 from app.services.query_rewrite import SearchRewrite, rewrite_for_search
-from app.services.reading import read_documents, read_evidence
+from app.services.reading import read_documents
 from app.services.retrieve import retrieve
 
 EVALS_DIR = Path(os.environ.get("EVALS_DIR", "/evals"))
@@ -446,21 +446,11 @@ async def run_retrieval(
         )
         hits = [(h.document.title, h.chunk.page) for h in found.result.candidates[:MRR_DEPTH]]
         viewer = Viewer(workspace_id=ws.id, role=role)
-        evidence = await read_evidence(
-            session,
-            viewer,
-            row.question,
-            found,
-            found.result.candidates,
-            settings=settings,
-            preview_drafts=preview,
-        )
         reading = await read_documents(
             session,
             viewer,
             row.question,
             found.result.candidates,
-            needed=evidence.hits(),
             asked=found.asked,
             settings=settings,
             budget=settings.CONTEXT_TOKEN_BUDGET,
@@ -667,7 +657,7 @@ async def run_answers(
             final, message = await _answer_one(
                 session, row, cfg, settings, ws, user, chain, rewriter
             )
-            if final.get("code") != "llm_unavailable":
+            if not str(final.get("code")).startswith("llm_"):
                 break
             if "daily limit" in chain.last_error:
                 print(f"     {row.id}: DAILY LIMIT reached ({chain.last_error[:120]})", flush=True)

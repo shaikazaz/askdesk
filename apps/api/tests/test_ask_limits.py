@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from app.core import ratelimit
 from app.core.config import Settings
 from app.models import Message
-from app.services.answer import DAILY_CAP_MESSAGE
+from app.services.answer_record import DAILY_CAP_MESSAGE
 from tests.ask_helpers import ask, last, names, use_llm
 from tests.auth_helpers import log_in, make_active_user, make_guest
 from tests.factories import make_workspace
@@ -286,7 +286,7 @@ async def test_the_demo_has_its_own_smaller_cap(app, make_client, db_session, se
     assert last(first)["answer_type"] == "answer"
     assert last(second)["code"] == "daily_cap"
     # 9E E4: kindly, and pointing to the Try-these buttons (they still answer at once)
-    from app.services.answer import DEMO_CAP_MESSAGE
+    from app.services.answer_record import DEMO_CAP_MESSAGE
 
     assert last(second)["message"] == DEMO_CAP_MESSAGE
     assert "Try these" in DEMO_CAP_MESSAGE
@@ -295,7 +295,7 @@ async def test_the_demo_has_its_own_smaller_cap(app, make_client, db_session, se
 async def test_a_college_workspace_keeps_its_own_cap_message(
     app, db_client, db_session, settings, ws
 ):
-    from app.services.answer import DAILY_CAP_MESSAGE
+    from app.services.answer_record import DAILY_CAP_MESSAGE
 
     set_limits(app, DAILY_REQUEST_CAP=1)
     await as_member(db_client, db_session, settings, ws)

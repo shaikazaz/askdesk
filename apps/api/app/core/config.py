@@ -58,6 +58,10 @@ class Settings(BaseSettings):
 
     # AI providers
     LLM_PROVIDERS: Annotated[list[str], NoDecode] = ["ollama"]
+    # D100: one model answers every question: the first one of LLM_PROVIDERS. When it is not
+    # available the student gets a clear message, not an answer of another, weaker model.
+    # Offline mode: LLM_PROVIDERS=ollama. true: the next providers and models are tried too.
+    LLM_FALLBACK: bool = False
     EMBED_PROVIDER: Literal["ollama", "fake"] = "ollama"
     EMAIL_PROVIDER: Literal["smtp", "brevo", "fake"] = "smtp"
     OLLAMA_BASE_URL: str = "http://host.docker.internal:11434"
@@ -172,31 +176,6 @@ class Settings(BaseSettings):
     # D81: read the best documents completely when they fit the budget, and more of a long
     # one than its two best pieces (services/reading.py).
     READ_WHOLE_DOCUMENTS: bool = True
-    # D81: how many times to read on in the best documents before saying "not found"; each
-    # time is one more AI call. 0 = never.
-    READ_FURTHER: int = Field(default=1, ge=0, le=3)
-    # D83: table rows, differing dates and the parts of a question, read by code
-    EVIDENCE_BY_CODE: bool = True
-    # D86: when code found every fact the question asks for, answer with those rows and do not
-    # call the AI at all (services/plan.py)
-    ANSWER_BY_CODE: bool = True
-    # D91: when the rules of services/plan.py do not understand a question, one short AI call
-    # says what it means and the table rows are looked up by meaning (services/meaning.py)
-    UNDERSTAND_BY_AI: bool = True
-    # D93: a local Ollama model is first asked with the five best pieces and a short prompt
-    # (services/short_answer.py). Larger models of other providers never are.
-    SHORT_ANSWER_FIRST: bool = True
-    # D90: who understands the question. "classic": the rules in services/plan.py first, then
-    # the AI. "ai": an AI plans, reads, writes and checks (services/ai_rag); when it can't (no
-    # provider, a limit), the classic way answers.
-    ANSWER_ENGINE: Literal["classic", "ai"] = "classic"
-    AI_MAX_ROUNDS: int = Field(default=3, ge=1, le=5)  # searches for one question
-    AI_MAX_CALLS: int = Field(default=8, ge=4, le=15)  # AI calls for one question
-    AI_MAX_SECONDS: float = Field(default=240, ge=10)  # after this no new search is started
-    # Together with the prompt itself these two stay under Groq's free 8,000 tokens a minute
-    # (our own token estimate runs about a third low, D81).
-    AI_MAX_TOKENS: int = Field(default=2000, ge=500)  # of one JSON reply
-    AI_EVIDENCE_TOKENS: int = Field(default=2600, ge=500)  # document text of one search
     # At most this many chunks of one document in the answer context (owner, 2026-12-16):
     # one long document (the AY 2025-26 calendar had 5 of 8 sources in Q4) must not crowd
     # out short circulars. The freed places go to the next documents in the ranking.
@@ -216,7 +195,7 @@ class Settings(BaseSettings):
     # measured against v4 on local Ollama before it can become the default (DECISIONS D46).
     # answer-v7 (D80): every part of the question, documents that disagree, day counts.
     # answer-v8 (D81): any kind of document: tables, sums, summaries, amendments.
-    ANSWER_PROMPT_VERSION: str = Field(default="answer-v8", pattern=r"^answer-v\d+$")
+    ANSWER_PROMPT_VERSION: str = Field(default="answer-v9", pattern=r"^answer-v\d+$")
     REWRITE_HISTORY_MESSAGES: int = 6  # earlier messages shown to the follow-up rewrite
 
     # Question limits (SPEC E5). Days are counted in Asia/Kolkata.
@@ -318,10 +297,6 @@ class Settings(BaseSettings):
     TABLE_ROW_PARENTS: bool = True  # SPEC D9: the answer gets the chunk around the row
     # DECISIONS D14: a note when a cited source prints a date with the wrong weekday
     DATE_CHECK: bool = True
-    # 9C C3 + C4: whole (day, month) dates must be in the cited source, the document's own
-    # date counts only for "dated"/"issued" sentences, and today's date is trusted only for
-    # relative-date questions. A switch only to measure before/after (DECISIONS D42).
-    GROUNDING_WHOLE_DATES: bool = True
     EMBED_BATCH_SIZE: int = 16  # small batches keep Ollama's memory use low on 8 GB RAM
     EMBED_TIMEOUT_SECONDS: float = 120
     INGEST_SOFT_TIME_LIMIT_SECONDS: int = 300
