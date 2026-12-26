@@ -530,9 +530,15 @@ def _clean_ocr_line(raw: str) -> str:
     visible = len(line.replace(" ", ""))
     if alnum < 2 or alnum < visible * 0.5:
         return ""
-    if not any(ch.isalpha() for ch in line) and len(line) <= 10 and not _DATE_IN_LINE.search(line):
-        return ""  # 9C2 DO2: but a line that is only a date ("12.03.2026") is kept
+    if not any(ch.isalpha() for ch in line) and len(line) <= 10 and not _has_date_or_amount(raw):
+        return ""  # 9C2 DO2: a line that is only a date ("12.03.2026") or, D97, an amount
+        # ("10,000/-" under "Fine of INR") is kept
+    # D97: Tesseract prints the dot of a list as "e", "o" or "\u00ab"; no English line starts so
+    line = _READ_BULLET.sub("\u2022 ", line)
     return fix_ocr_ordinal_dates(line)
+
+
+_READ_BULLET = re.compile(r"^[eo\u00ab\u00bb\u00a9\u00ae\u00a2]\s+(?=[A-Za-z]{2})")
 
 
 def _ocr_lines(text: str) -> list[_Line]:
@@ -684,6 +690,28 @@ def is_ocr_table_row(text: str) -> bool:
     )
 
 
+# D97: "LEVEL - 3: Serious Misconduct", "Part B - Fees": a named part of the document
+_NAMED_PART = re.compile(
+    r"(?:level|part|section|chapter|annexure|appendix|schedule|stage|category|phase)"
+    r"\s*[-\u2013\u2014]?\s*(?:\d{1,2}|[A-Z]|[IVX]{1,4})\s*(?:$|[:\u2013\u2014-]\s*\S)",
+    re.IGNORECASE,
+)
+_OPEN_END = re.compile(
+    r"\b(?:a|an|the|or|and|of|to|by|in|on|at|for|with|within|without|from|as|is|be|any|that)$|[/&(]$"
+)
+
+
+def _is_wrapped_item(items: Sequence, at: int) -> bool:
+    """D97: "5. Any act of physical assault, threat of" is the first line of a list item, not a
+    heading: it ends in the middle, or the next line goes on in small letters."""
+    text = items[at].text
+    if text.upper() == text or not _SERIAL_START.match(text):
+        return False
+    after = next((x for x in items[at + 1 :] if not isinstance(x, _Line) or x.text), None)
+    goes_on = isinstance(after, _Line) and after.text[:1].islower()
+    return goes_on or bool(_OPEN_END.search(text))
+
+
 def _is_ocr_heading(text: str) -> bool:
     """OCR has no font sizes. A heading is a short line that is numbered ("12. Ragging",
     up to 7 words) or ALL CAPS, made of real words: "VV VV VV" or "a" AP" are not.
@@ -695,6 +723,8 @@ def _is_ocr_heading(text: str) -> bool:
     if not words or max(map(len, words)) < 4 or sum(map(len, words)) / len(words) < 3:
         return False
     if _OCR_NUMBERED_HEADING.match(text) and len(text.split()) <= 7:
+        return True
+    if _NAMED_PART.match(text) and len(text.split()) <= 10 and not _has_date_or_amount(text):
         return True
     return text.upper() == text
 
@@ -909,8 +939,10 @@ def parse_pdf(data: bytes, *, ocr: OcrEngine | None = None) -> ParsedDocument:
                 _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
             elif (number - 1, item.top, item.text) in repeated:  # header, footer or letterhead
                 continue
-            elif _is_heading(item, body_size, page.is_ocr) and (
-                page.is_ocr or not _goes_on_as_sentence(page.items, at)
+            elif _is_heading(item, body_size, page.is_ocr) and not (
+                _is_wrapped_item(page.items, at)
+                if page.is_ocr
+                else _goes_on_as_sentence(page.items, at)
             ):
                 _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
                 heading = item

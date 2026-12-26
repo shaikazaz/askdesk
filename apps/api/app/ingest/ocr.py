@@ -12,12 +12,14 @@ import math
 import os
 import re
 import shutil
+import statistics
 import subprocess
 
 from PIL import Image, ImageChops, ImageFilter, ImageOps
 
 from app.core.config import Settings
 from app.core.logging import get_logger
+from app.ingest.grid import read_by_cells
 
 log = get_logger("app.ingest.ocr")
 
@@ -78,9 +80,27 @@ class TesseractOcr:
         return result.stdout.decode("utf-8", errors="replace")
 
     def __call__(self, page) -> str:
-        """OCR one pdfplumber page."""
-        png, dpi = self._png(page)
-        return self.image_text(png, dpi)
+        """OCR one pdfplumber page; the cells of a drawn table one by one (D97)."""
+        image, dpi = self._image(page)
+        by_cells = read_by_cells(
+            image,
+            dpi,
+            lambda part, mode: self._cell_text(part, dpi, mode),
+        )
+        return self.image_text(_as_png(image), dpi) if by_cells is None else by_cells
+
+    def _cell_text(self, part: Image.Image, dpi: int, mode: str) -> str:
+        """A grey stamp over a cell hides "+ INR 10,000/- fine". When a line is unsure, the cell
+        is read again with only its darkest ink; the reading with more sure words is kept."""
+
+        def read(image: Image.Image) -> str:
+            return self.image_text(_as_png(image), dpi, "--psm", mode, "tsv")
+
+        first = read(part)
+        if not has_unsure_line(first):
+            return sure_text(first)
+        again = read(part.point(lambda v: 0 if v < DARK_INK else 255))
+        return sure_text(max(first, again, key=sure_words))
 
     def words(self, page) -> list[dict]:
         """D81: the words of a picture with their places (points), like pdfplumber gives them.
@@ -100,15 +120,19 @@ class TesseractOcr:
             if _NUMBER.fullmatch(w["text"]) and not any(_touch(w, o) for o in words)
         ]
 
-    def _png(self, page, clean=None) -> tuple[bytes, int]:
+    def _image(self, page) -> tuple[Image.Image, int]:
         dpi = self.dpi_for(float(page.width), float(page.height))
-        image = page.to_image(resolution=dpi).original.convert("L")
-        if clean is not None:
-            image = clean(image)
-        buffer = io.BytesIO()
-        image.save(buffer, format="PNG")
-        del image
-        return buffer.getvalue(), dpi
+        return page.to_image(resolution=dpi).original.convert("L"), dpi
+
+    def _png(self, page, clean=None) -> tuple[bytes, int]:
+        image, dpi = self._image(page)
+        return _as_png(clean(image) if clean is not None else image), dpi
+
+
+def _as_png(image: Image.Image) -> bytes:
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
 
 
 def only_strokes(image: Image.Image) -> Image.Image:
@@ -158,6 +182,52 @@ def tsv_words(tsv: str, scale: float, sure: float = MIN_WORD_CONFIDENCE) -> list
             }
         )
     return words
+
+
+SURE_LINE_CONFIDENCE = 55  # of 100, the middle of a line: stamps and signatures read lower
+
+
+DARK_INK = 90  # of 255: printed letters are darker, a stamp and its shadow are not
+
+
+def _tsv_lines(tsv: str) -> list[tuple[tuple[str, ...], list[tuple[str, float]]]]:
+    """(block, paragraph, line) and its words with how sure Tesseract is of each."""
+    lines: list[tuple[tuple[str, ...], list[tuple[str, float]]]] = []
+    for raw in tsv.splitlines()[1:]:
+        cells = raw.split("\t")
+        if len(cells) < 12 or cells[0] != "5" or not cells[11].strip():
+            continue
+        here = tuple(cells[2:5])
+        if not lines or lines[-1][0] != here:
+            lines.append((here, []))
+        lines[-1][1].append((cells[11].strip(), float(cells[10])))
+    return lines
+
+
+def has_unsure_line(tsv: str) -> bool:
+    """A line with a third of its words unsure: "SIRO fine"."""
+    return any(
+        3 * sum(c < SURE_LINE_CONFIDENCE for _, c in words) >= len(words)
+        for _, words in _tsv_lines(tsv)
+    )
+
+
+def sure_words(tsv: str) -> int:
+    return sum(c >= SURE_LINE_CONFIDENCE for _, words in _tsv_lines(tsv) for _, c in words)
+
+
+def sure_text(tsv: str) -> str:
+    """Tesseract's table output -> lines of text, a blank line between paragraphs, without the
+    lines it is not sure of: a stamp over a table reads as "RA PREZ" and would be a heading."""
+    out: list[str] = []
+    paragraph: tuple[str, ...] = ()
+    for here, words in _tsv_lines(tsv):
+        if paragraph and here[:2] != paragraph and out and out[-1]:
+            out.append("")
+        paragraph = here[:2]
+        if statistics.median(c for _, c in words) >= SURE_LINE_CONFIDENCE:
+            out.append(" ".join(w for w, _ in words))
+    return "\n".join(out).strip()
 
 
 def make_ocr(settings: Settings) -> TesseractOcr | None:

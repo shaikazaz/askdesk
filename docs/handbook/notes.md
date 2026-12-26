@@ -1475,3 +1475,16 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Tests:** test_day_questions.py (invented calendar, with negative ones), test_plan.py. One old test changed: "events from 1 to 10 October 2031" used to go to the AI, now code answers it.
 **Interview Q1:** *Why not search for more pages when a list is incomplete?* I measured the search first. It had found every page. The filter after it was wrong, so more pages would only have added noise.
 **Interview Q2:** *How do you know that a list is complete?* Every word of the question must be used: the office, the days, the semester. If one is left over, the answer says it may not be complete.
+
+## Scanned tables and numbered rules (D97, 2026-12-26)
+**Feature/why:** a scanned policy prints offences on the left and penalties on the right. The reader mixed both columns and lost "10,000/-". The small AI then gave the fine of another offence.
+**How it works:**
+- `ingest/grid.py`: `find_rows` finds the drawn lines, `read_by_cells` gives every cell to Tesseract alone. No table: the page is read as before.
+- `ingest/ocr.py`: `_cell_text` reads an unsure cell again with only dark ink (a stamp is grey), `sure_text` drops lines Tesseract is not sure of.
+- `ingest/parsing.py`: `_NAMED_PART` ("LEVEL - 3: ..." is a heading), `_is_wrapped_item` (the first line of a long list item is none), `_READ_BULLET`.
+- `services/point_rules.py`: `read_point_rules` (point, then its block), `borrowed_fine` (a fine that belongs to other points is not shown).
+- `services/proof.py`: `with_proof` finds the sentence that proves a number. `services/quoted_rule.py`: `right_doer`, `right_line`. `services/verdict.py`: `_against_itself`. `services/short_answer.py`: `of_named_documents`.
+**Limits:** stored scans must be reprocessed. Only English wordings. A page without drawn lines is read as before. A stamp darker than the letters still hides them.
+**Tests:** test_ocr_tables.py, test_point_rules.py (invented pages and rules, with negative ones).
+**Interview Q1:** *Why did the AI give a wrong fine with a right source link?* Page and link were right, but the amount belonged to other rules on the same page. A check that only asks "does this number stand in the source?" can't see that. So code now follows the rule numbers.
+**Interview Q2:** *You reached 30 of 30. Is the system 100% right?* No. I fixed those 30 until they passed. On questions I had not used, the first try was right in 34 of 45. That is the honest number, and it showed me the next faults.

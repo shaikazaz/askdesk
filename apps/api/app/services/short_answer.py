@@ -19,7 +19,7 @@ from app.providers.chain import AllProvidersFailed, DataScope, LLMChain
 from app.services.citations import check_citations, looks_not_found
 from app.services.context import Context, Source, build_context
 from app.services.evidence import Evidence
-from app.services.focus import question_parts
+from app.services.focus import named_documents, question_parts
 from app.services.grounding import (
     cite_quotes,
     question_counts,
@@ -27,7 +27,8 @@ from app.services.grounding import (
     without_false_missing,
 )
 from app.services.prompts import NOT_FOUND, format_notes, load_prompt
-from app.services.quoted_rule import right_ending, rule_for, second_way
+from app.services.proof import with_proof
+from app.services.quoted_rule import right_doer, right_ending, right_line, rule_for, second_way
 from app.services.reading import is_summary_question
 from app.services.retrieve import Retrieval
 from app.services.search import SearchHit
@@ -86,6 +87,15 @@ def fits(question: str, found: Retrieval, evidence: Evidence) -> bool:
         or is_summary_question(question)
         or _ALL.search(question)
     )
+
+
+def of_named_documents(question: str, ranked: Sequence[SearchHit]) -> list[SearchHit]:
+    """D97: "Which office owns the Code of Conduct?" was answered from a calendar that stood
+    among the five pieces. A question that names a document is first asked of that one."""
+    named = set(
+        named_documents(question, {h.document.id: h.document.title for h in ranked}.items())
+    )
+    return [h for h in ranked if h.document.id in named] or list(ranked)
 
 
 _LIMIT = re.compile(
@@ -152,15 +162,20 @@ def short_messages(question: str, sources_text: str, notes: list[str]) -> list[C
     )
 
 
-# "According to [S1], the Director ..." -> "The Director ... [S1]"
+# "According to [S1], the Director ..." and "[S1] states that the ..." -> "The ... [S1]"
 _LEAD = re.compile(
-    r"(^|(?<=[.!?])\s+)(?:according to|as per|based on|from)\s+(\[S\d+\]),?\s+([^.!?\n]*[^\n]?)",
+    r"(^|(?<=[.!?])\s+)(?:(?:according to|as per|based on|from)\s+(?P<a>\[S\d+\]),?|"
+    r"(?P<b>\[S\d+\])\s+(?:states?|says?|mentions?|specif(?:y|ies))(?:\s+that)?)"
+    r"\s+(?P<said>[^.!?\n]*[^\n]?)",
     re.I,
 )
 
 
 # "No [S1] The policy says ..." -> "No, the policy says ... [S1]"
-_VERDICT = re.compile(r"^\s*(yes|no)\b[\s,.:]*((?:\[S\d+\]\s*)+)[\s,.:]*(?=\S)", re.I)
+_VERDICT = re.compile(
+    r"^\s*(yes|no)\b[\s,.:]*(?:(?:from|as per|according to)\s+)?((?:\[S\d+\]\s*)+)[\s,.:]*(?=\S)",
+    re.I,
+)
 
 
 def _verdict_marker_last(text: str) -> str:
@@ -186,11 +201,11 @@ def _with_marker(unit: str, marker: str) -> str:
 
 def _marker_last(text: str) -> str:
     def moved(m: re.Match) -> str:
-        said = m[3][:1].upper() + m[3][1:]
+        said, marker = m["said"][:1].upper() + m["said"][1:], m["a"] or m["b"]
         if "[S" in said:
             return m[1] + said
         end = said[-1:] if said[-1:] in ".!?" else ""
-        return f"{m[1]}{said[: len(said) - len(end)].rstrip()} {m[2]}{end}"
+        return f"{m[1]}{said[: len(said) - len(end)].rstrip()} {marker}{end}"
 
     return _LEAD.sub(moved, text)
 
@@ -215,6 +230,7 @@ def cleaned(reply: str, question: str, sources: Mapping[int, Source]) -> str:
         return ""
     text = _marker_last(_verdict_marker_last(text))
     text = cite_quotes(without_false_missing(text, question, sources), sources)
+    text = with_proof(text, sources)
     text = cite_the_limit(text, {n: limits_of(question, s) for n, s in sources.items()})
     text = rule_instead(text, question)
     if unsound(text, question):
@@ -248,9 +264,13 @@ async def ask_short(
         return None  # the usual way tries again and says so
     text = cleaned(reply.text, question, sources)
     text = second_way(text, question, context.sources)  # D94
+    text = right_line(text, question, context.sources)
     if text:  # D94: compared with more sources than the AI got
         wide = _wide(ranked, ALL_SOURCES)
-        if (fixed := right_ending(text, question, wide.sources)) != text:
+        fixed = right_doer(text, question, wide.sources)
+        if fixed == text:
+            fixed = right_ending(text, question, wide.sources)
+        if fixed != text:
             text, sources = fixed, wide.by_number()
     log.info("short_answer", found=bool(text), sources=len(sources))
     return Short(text, sources, reply, messages)

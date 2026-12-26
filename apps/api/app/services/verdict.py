@@ -93,6 +93,27 @@ def other_year(text: str, question: str, sources: Mapping[int, Source]) -> bool:
     return not any(asked & _years(f"{s.label}\n{s.content}") for s in cited)
 
 
+_ALLOWED = re.compile(
+    r"\b(?:is|are|be|was|were)\s+(?:\w+ly\s+)?(?:permitted|allowed|permissible)\b", re.I
+)
+_FORBIDDEN = re.compile(
+    r"\b(?:not\s+(?:be\s+)?(?:permitted|allowed)|prohibited|forbidden|banned)\b", re.I
+)
+_LIMITED = re.compile(r"\b(?:not|no|only|unless|except\w*|without|until|prior|never)\b", re.I)
+_ASKS_BAN = re.compile(r"\b(?:not|prohibited|forbidden|banned|illegal|violation|n't)\b", re.I)
+
+
+def _against_itself(yes: bool, first: str, question: str) -> bool:
+    """D97: "No, medicines prescribed by a doctor are permitted, but ...", "Yes, pets are
+    prohibited". Only the words up to the first comma, and only without a limit in them."""
+    clause = re.split(r"[,;:]", first.lstrip(" ,.:"), maxsplit=1)[0]
+    if _ASKS_BAN.search(question):
+        return False
+    if yes:
+        return bool(_FORBIDDEN.search(clause)) and not re.search(r"unless|except", clause, re.I)
+    return bool(_ALLOWED.search(clause)) and not _LIMITED.search(clause)
+
+
 def unsound(text: str, question: str) -> bool:
     """True: the text says Yes or No, and its own reason says otherwise or is about a case the
     student did not ask about."""
@@ -105,6 +126,8 @@ def unsound(text: str, question: str) -> bool:
         return yes != compared[2]
     asked = _stems(question)
     first = next((x for x in split_sentences(plain[verdict.end() :]) if _WORD.search(x)), "")
+    if _against_itself(yes, first, question):
+        return True
     # "No, if the appeal is rejected ...": the student did not say that it is rejected
     condition = _CONDITION.search(first)
     return bool(condition and _stems(condition[1]) - asked and not yes)

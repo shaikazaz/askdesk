@@ -98,7 +98,9 @@ from app.services.personal_records import classify as classify_personal
 from app.services.personal_records import close_call as personal_close_call
 from app.services.personal_records import reply_for as personal_reply
 from app.services.plan import closest_facts, own_branch_first, proved, told_without_time
+from app.services.point_rules import borrowed_fine, read_point_rules
 from app.services.prompts import answer_messages, format_today, today_in_kolkata
+from app.services.proof import with_proof
 from app.services.query_rewrite import rewrite_for_search
 from app.services.reading import (
     read_by_meaning,
@@ -110,7 +112,7 @@ from app.services.retrieve import Retrieval, embed_many, retrieve
 from app.services.rewrite import Turn, rewrite_question
 from app.services.rows import Row, rows_of
 from app.services.search import SearchHit, SearchResult
-from app.services.short_answer import NO_WORD_OF_IT, ask_short, by_rule
+from app.services.short_answer import NO_WORD_OF_IT, ask_short, by_rule, of_named_documents
 from app.services.short_answer import PROMPT_VERSION as SHORT_PROMPT
 from app.services.short_answer import fits as fits_short
 from app.services.verdict import other_year, unsound
@@ -1068,6 +1070,9 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         )
         if days is not None:
             evidence = replace(evidence, plan=days, rows=None, closest=[], differences=[])
+        # D97: "the fine for ...": the point of the policy and the block for its number
+        elif points := read_point_rules(standalone, evidence.pieces):
+            evidence = replace(evidence, plan=points, rows=None, closest=[], differences=[])
     if asker.programme and evidence.plan is not None:  # D94: the asker's own circular first
         own_branch_first(
             evidence.plan,
@@ -1301,9 +1306,12 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         and fits_short(standalone, found, evidence)
     ):
         own = question_notes(found, standalone)
-        short = await ask_short(standalone, ranked, own, chain=ctx.chain, scope=scope)
+        near = of_named_documents(standalone, ranked)
+        short = await ask_short(standalone, near, own, chain=ctx.chain, scope=scope)
         if short is not None:
             spent.append(LLMUsage(short.reply.prompt_tokens, short.reply.completion_tokens))
+            if borrowed_fine(short.text, standalone, evidence.pieces):  # D97
+                short = replace(short, text="")
             grounded = checked(short.text, short.sources)
             _add_attempt(
                 ctx,
@@ -1318,7 +1326,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
                 removed=[{"text": x["text"], "reason": x["reason"]} for x in grounded.dropped],
             )
             if not grounded.kept or grounded.dropped_ungrounded:
-                rule, rule_sources = by_rule(standalone, ranked)  # D94: the rule, word for word
+                rule, rule_sources = by_rule(standalone, near)  # D94: the rule, word for word
                 quoted = checked(rule, rule_sources) if rule else None
                 if quoted and quoted.kept and not quoted.dropped_ungrounded:
                     short, grounded = replace(short, text=rule, sources=rule_sources), quoted
@@ -1508,6 +1516,10 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         full = _finished_part(full)
     full = without_placeholder(full)
     full = cite_quotes(without_false_missing(full, standalone, sources), sources)  # D93
+    full = with_proof(full, sources)  # D97: a right number without the right marker
+    if s.EVIDENCE_BY_CODE and borrowed_fine(full, standalone, evidence.pieces):
+        log.info("answer_borrowed_fine")
+        full = ""
     if s.EVIDENCE_BY_CODE:  # D96: rows of another department or outside the days asked for
         full, foreign = without_foreign_rows(full, standalone, evidence, found.years)
         if not foreign and names_another_office(full, standalone, evidence.pieces):

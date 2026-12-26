@@ -7,6 +7,18 @@ One exception: the owner asked for new screens on 2026-12-23 (D84, below).
 ## Current
 Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fixed or decided (DECISIONS D63-D74, pending the owner), and the Groq checks from 8B are run. The building work is finished. Then the Principal Engineering Review Panel (2026-12-22): docs/review/PANEL-REVIEW.md, 9 small fixes, D75-D78. Next: the owner's hand check (docs/HUMAN-CHECKS.md), the decisions table, then hosting and the deploy (Prompt 10).
 
+## Scanned tables and numbered rules (2026-12-26, D97)
+- [x] 30 questions on a 42-page scanned policy, local AI: 19 right before, 30 of 30 after (asked in full several times while fixing; one question failed once in between)
+- [x] 45 new questions on the same policy, first try: 34 right (12, 12 and 10 of 15). After fixes made with them in view: 15, 15 and 12 of 15. They are no longer unseen
+- [x] Calendar set (58 questions): all 58 right in three full runs. Search is unchanged
+- [x] Older questions on 27 PDFs: 22 of 22 and 15 of 16
+- [x] Tests: API 3729 passed, 0 failed, 39 skipped (Docker, four parts one after the other)
+- [ ] Known misses: "Can I run a business in the hostel?" (not found, the rule is there), "penalty for tearing library books" (says misconduct, not the penalty), "medicines prescribed by a doctor" (sometimes not found)
+- [x] The 30 questions and the calendar set were asked once more on the final code: 30 of 30 and 58 of 58. The 45 newer and the older questions were not repeated after the last small change
+- [ ] **Scanned documents already in AskDesk must be reprocessed** to get the better reading. The live workspace was not touched
+- [ ] Playwright, web tests and Groq were not run (no web file changed)
+- [ ] Owner: approve D97
+
 ## Exact days, whole lists (2026-12-26, D96)
 - [x] New fixed question set about the real calendar (58 rows in private/eval, answers worked out by a separate script): 31 of 58 right before, 56 of 58 after, local AI. The two others were fixed and asked again: right. The 58 were not all repeated after that last fix
 - [x] Without any AI, code answers 53 of the 58, all right; 5 go to the AI

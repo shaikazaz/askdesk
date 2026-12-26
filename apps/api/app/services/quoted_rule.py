@@ -94,6 +94,16 @@ def _leaves(question: str, sources: Sequence[Source]) -> str:
     return ""
 
 
+# "What is the salary of the Director?": the rule must speak of a salary
+_THE_THING = re.compile(
+    r"\bwhat(?:'s|\s+is|\s+are|\s+was)?\s+(?:the\s+)?(?:\w+\s+)?(\w{4,})\s+(?:of|for)\b", re.I
+)
+_ANY_THING = _words(
+    "rule rules policy procedure process condition conditions limit time period penalty meaning "
+    "purpose role duty duties consequence consequences requirement requirements punishment"
+)
+
+
 def rule_for(question: str, sources: Sequence[Source]) -> str:
     """The rule in the documents' own words, or "": nothing is close enough."""
     if said := _leaves(question, sources):
@@ -102,9 +112,13 @@ def rule_for(question: str, sources: Sequence[Source]) -> str:
     given = list(dict.fromkeys(float(m[1]) for m in PERCENT.finditer(question)))
     if len(asked) < (2 if given else _NEEDS):
         return ""
+    thing = _THE_THING.search(question)
+    needed = _words(thing[1]) - _ANY_THING if thing and not given else frozenset()
     best: tuple[float, str, Source] | None = None
     for source in sources:
         for sentence in sentences_of(source.content):
+            if not needed <= _words(sentence):
+                continue
             if _ASKS_NUMBER.search(question) and not _NUMBER.search(sentence):
                 continue
             if not _VERB.search(sentence):
@@ -171,11 +185,79 @@ def right_ending(text: str, question: str, sources: Sequence[Source]) -> str:
     if not _WHO.search(question) or len(text.split()) > MAX_WORDS:
         return text
     said = _WORD.findall(re.sub(r"\[S\d+\]", " ", text).lower())
+    asked = _words(question)
+    cited = {s.document_id for s in sources if f"[S{s.n}]" in text}
     for source in sources:  # all that were found: the AI may not have seen the right one
         for sentence in sentences_of(source.content):
             words = _WORD.findall(sentence.lower())
             length, end, at = _run(said, words)
             name, theirs = said[end:], words[at:]
-            if length >= MIN_RUN and name and theirs and not set(name) & set(theirs[:NAME_WORDS]):
+            if not (length >= MIN_RUN and name and theirs) or set(name) & set(theirs[:NAME_WORDS]):
+                continue
+            # D97: "be submitted to the" stands in every policy. In a document the answer does
+            # not cite, the sentence must have at least half of the words of the question
+            about = asked and 2 * len(asked & _words(sentence)) >= len(asked)
+            if about or source.document_id in cited:
                 return _cited(sentence, source)
     return text
+
+
+_PAIR = re.compile(r"^\W*([^:\n]{3,60}):[ \t]+(\S[^\n]{2,80})$", re.M)
+MIN_PAIRS = 3  # so many "label: value" lines are a list
+
+
+def right_line(text: str, question: str, sources: Sequence[Source]) -> str:
+    """D97: "Technical clubs: Head of Department / Sports: Director - Sports": asked who is
+    responsible for technical clubs, the AI gave the name of the next line. When the answer names
+    a line that has nothing of the question, and one line fits it, that line is the answer."""
+    if not _WHO.search(question) or len(text.split()) > MAX_WORDS:
+        return text
+    asked, said = _words(question), _words(text)
+    for source in sources:
+        pairs = _PAIR.findall(source.content) if f"[S{source.n}]" in text else []
+        if len(pairs) < MIN_PAIRS:
+            continue
+        # most words of the question first, then the fewest others ("Non-Technical clubs")
+        ranked = sorted(((-len(asked & _words(a)), len(_words(a) - asked), a, b) for a, b in pairs))
+        names = [(len(_words(b)), a) for a, b in pairs if _words(b) and _words(b) <= said]
+        # "Director - Sports", not also "Respective Director"
+        named = [a for size, a in names if size == max(names)[0]]
+        (shared, more, label, value), second = ranked[0], ranked[1]
+        clear = shared <= -2 and (shared, more) < second[:2]
+        if clear and named and not any(asked & _words(a) for a in named):
+            return f"{label.strip()}: {value.strip()} [S{source.n}]"
+    return text
+
+
+_WHO_DOES = re.compile(
+    r"^\W*(?:who|which\s+(?:office|authority|committee|department|person))\s+"
+    r"(?:(?:will|shall|can|must|should|may)\s+)?([a-z]{4,})\b",
+    re.I,
+)
+_NOT_A_DEED = {"will", "shall", "must", "should", "have", "does", "were", "said", "called"}
+_DOER = r"\w*\s+(?:only\s+)?by\s+(?:the\s+|an?\s+)?((?:[\w&'\u2019-]+\s*){1,10})"
+
+
+def right_doer(text: str, question: str, sources: Sequence[Source]) -> str:
+    """D97: "Who issues the formal orders?" was answered with the office that reports the case,
+    while the policy says "formal orders shall be issued by the Office of the Registrar". A
+    sentence that names the doer of the asked deed is shown when the answer names another."""
+    deed = _WHO_DOES.match(question)
+    if not deed or deed[1].lower() in _NOT_A_DEED or len(text.split()) > MAX_WORDS:
+        return text
+    verb = re.sub(r"(?:es|s|e)$", "", deed[1].lower())
+    rest = question[deed.end() :]
+    asked = {w for w in _words(rest) if not w.isdigit()}
+    said = _words(text) - asked
+    best: tuple[int, str, Source] | None = None
+    pattern = re.compile(rf"\b{re.escape(verb)}{_DOER}", re.I)
+    for source in sources:
+        for sentence in sentences_of(source.content):
+            shared = len(asked & _words(sentence))
+            if shared < max(2, len(asked) / 2) or not (doer := pattern.search(sentence)):
+                continue
+            if _words(doer[1]) & said:
+                return text  # the answer names the doer
+            if best is None or shared > best[0]:
+                best = shared, sentence, source
+    return _cited(best[1], best[2]) if best else text
