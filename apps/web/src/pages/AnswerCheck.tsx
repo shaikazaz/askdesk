@@ -56,30 +56,6 @@ const STATUS_TEXT: Record<string, string> = {
   ERROR: 'Failed',
 }
 
-// D87: every reply of an AI, also the ones a later reply replaced
-type Attempt = { provider: string; model: string; raw_answer: string; context: string; removed: { text: string; reason: string }[] }
-
-function Attempts({ attempts }: { attempts: Attempt[] }) {
-  return (
-    <>
-      {attempts.map((a, i) => (
-        <div key={i} className="flex flex-col gap-2">
-          <p className="text-sm font-medium text-ink-700">
-            Reply {i + 1} of {attempts.length}, {a.model}
-          </p>
-          <Fold title={`Reply ${i + 1}, as the AI wrote it`}>{a.raw_answer}</Fold>
-          <Fold title={`Sources for reply ${i + 1}`}>{a.context}</Fold>
-          {a.removed.map((x) => (
-            <p key={x.text} className="text-sm break-words text-ink-800">
-              <Badge tone="red">{REMOVED[x.reason] ?? x.reason}</Badge> {x.text}
-            </p>
-          ))}
-        </div>
-      ))}
-    </>
-  )
-}
-
 // How the question ended (note_route in the API's answer.py)
 const ROUTE_TEXT: Record<string, string> = {
   ai: 'written by the AI and checked',
@@ -94,7 +70,6 @@ const ROUTE_TEXT: Record<string, string> = {
 function Steps({ result: r }: { result: Result }) {
   const hits = r.hits ?? []
   const dropped = r.dropped ?? []
-  const attempts = (r.attempts ?? []) as Attempt[]
   return (
     <div className="flex flex-col gap-6">
       <Section title="Answer the student gets">
@@ -158,7 +133,6 @@ function Steps({ result: r }: { result: Result }) {
       {r.raw_answer != null && (
         <Section title="What the AI wrote">
           <Fold title="Answer before the source check">{r.raw_answer}</Fold>
-          {(attempts.length > 1 || attempts.some((a) => a.removed.length > 0)) && <Attempts attempts={attempts} />}
           {dropped.length === 0 && <p className="text-sm text-ink-600">The source check removed nothing.</p>}
           <ul className="flex flex-col gap-2">
             {dropped.map((d, i) => (

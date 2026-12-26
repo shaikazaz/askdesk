@@ -33,7 +33,7 @@ test('a student rates answers; a thumbs-down asks why', async ({ page }) => {
 test('staff check an answer step by step', async ({ page }, info) => {
   await logIn(page, STAFF_EMAIL)
   await openMenu(page, 'Documents')
-  await page.getByRole('link', { name: 'Check an answer' }).click()
+  await page.getByRole('link', { name: 'Check how it was made' }).click()
   await expect(page.getByRole('heading', { name: 'Check an answer' })).toBeVisible()
   await page.getByLabel('Question').fill('What time should I reach the examination hall before the exam?')
   await page.getByRole('button', { name: 'Check', exact: true }).click()

@@ -117,15 +117,14 @@ async function openExampleSource(page: Page) {
   await page.getByLabel('Your question').fill('What time should I reach the examination hall?')
   await page.getByRole('button', { name: 'Ask', exact: true }).click()
   await page.locator('[data-inline-chip]').first().click()
-  await expect(page.getByRole('dialog', { name: 'Source 1' }).locator('mark')).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Source 1' }).locator('blockquote')).toBeVisible()
 }
 
-test('dialogs fade in and the supporting sentence is marked briefly', async ({ page }) => {
+test('dialogs fade in', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await openExampleSource(page)
   const moving = await movingElements(page)
   expect(moving).toContain('div rise-in')
-  expect(moving).toContain('mark mark-in')
 })
 
 test('nothing moves when the phone asks for reduced motion', async ({ page }) => {

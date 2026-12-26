@@ -125,11 +125,11 @@ async def _vector_search(
     exact = (size or 0) < exact_below
     if exact:
         await session.execute(text("SET LOCAL enable_indexscan = off"))
-    try:
-        rows = await session.execute(vector_query(viewer, vector, limit, preview_drafts))
-    finally:
-        if exact:
-            await session.execute(text("SET LOCAL enable_indexscan = on"))
+    # Not in a "finally": when the student stops here, the connection is closed, and one more
+    # command would hide the stop behind a database error. SET LOCAL ends with the transaction.
+    rows = await session.execute(vector_query(viewer, vector, limit, preview_drafts))
+    if exact:
+        await session.execute(text("SET LOCAL enable_indexscan = on"))
     found = [(c, d, float(s)) for c, d, s in rows.all()]
     # Equal distances: the order of the document. Ids are random, so the same file uploaded
     # again would give the AI other rows (D101).

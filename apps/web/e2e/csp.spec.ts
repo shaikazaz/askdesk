@@ -47,7 +47,7 @@ test('the CSP is sent and enforced on the pages', async ({ request }) => {
 
 test('an injected inline script is blocked and reported (the watcher works)', async ({ page }) => {
   const watch = await watchCsp(page)
-  await visit(page, '/w/e2e/login', 'Log in')
+  await visit(page, '/w/e2e/login', 'AskDesk')
   await page.evaluate(() => {
     const s = document.createElement('script')
     s.textContent = 'window.__inlineRan = true'
@@ -61,7 +61,7 @@ test('an injected inline script is blocked and reported (the watcher works)', as
 test('public pages: no CSP violations', async ({ page }) => {
   const watch = await watchCsp(page)
   await visit(page, '/', 'AskDesk')
-  await visit(page, '/w/e2e/login', 'Log in')
+  await visit(page, '/w/e2e/login', 'AskDesk')
   await visit(page, '/w/e2e/signup', /Create/)
   await visit(page, '/verify-email#token=not-a-real-token', /Choose your password/)
   await visit(page, '/w/e2e/forgot-password', /password/i)

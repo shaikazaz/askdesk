@@ -1,12 +1,13 @@
 """Hybrid search (SPEC D2): vector top K + keyword top K -> RRF (k=60) -> top N."""
 
+import asyncio
 import uuid
 from dataclasses import dataclass
 
 import pytest
 
 from app.services.permissions import Viewer
-from app.services.search import SearchResult, hybrid_search, rrf_merge
+from app.services.search import SearchResult, _vector_search, hybrid_search, rrf_merge
 from tests.factories import make_workspace
 from tests.search_helpers import EMBEDDER, make_doc_with_chunks
 
@@ -207,3 +208,27 @@ async def test_the_vector_search_can_use_the_hnsw_index(db_session):
         row[0] for row in (await db_session.execute(text(f"EXPLAIN {compiled}"))).all()
     )
     assert "ix_chunks_embedding_hnsw" in plan, plan
+
+
+async def test_a_stop_during_the_search_stays_a_stop():
+    """D101: the student pressed Stop while the database searched. The closed connection must
+    not turn the stop into a database error (it was then saved as a crash)."""
+
+    class Closed:
+        stopped = False
+
+        async def scalar(self, *a):
+            return 5  # a small workspace: the exact scan
+
+        async def execute(self, statement, *a):
+            if self.stopped:
+                raise RuntimeError("Can't reconnect until invalid transaction is rolled back")
+            if "cosine" in str(statement) or "<=>" in str(statement):
+                self.stopped = True
+                raise asyncio.CancelledError
+
+    viewer = Viewer(workspace_id=uuid.uuid4(), role="member")
+    with pytest.raises(asyncio.CancelledError):
+        await _vector_search(
+            Closed(), viewer, [0.0] * 1024, limit=5, ef_search=40, preview_drafts=False
+        )

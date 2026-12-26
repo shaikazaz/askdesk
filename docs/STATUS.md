@@ -12,6 +12,9 @@ Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fi
 - [x] Chat: a question is saved at once and shown in Past chats without its answer; "Try again" stores it once; Stop; the page no longer jumps while an answer is written
 - [x] AI errors say the reason (daily limit, limit per minute, timeout, not reachable, other) and a time only when Groq named one
 - [x] A crashed page shows "Reload"; page titles; staff pages load only for staff; Privacy page checked line by line against the code
+- [x] Found by the browser tests and fixed: "Check an answer" crashed on the real reply of the API; a stop during the search was saved as a crash
+- [x] Search: rows with equal scores now follow the order in the document (before: a random id, so the same PDF uploaded again could give other rows)
+- [x] Tests: API 2,796 passed, 0 failed, 39 skipped; web 199 passed, 2 skipped; Playwright on phone and PC in Chromium and on the phone in WebKit: every test passed at least once on the final screens (the failed ones after their fix, not one single full run). WebKit on PC: 6 tests only
 - [ ] Two open questions to a coordinator are still in the database; no screen shows them now
 - [ ] Roles and a 2FA reset can only be changed through the API
 - [ ] Owner: approve D101

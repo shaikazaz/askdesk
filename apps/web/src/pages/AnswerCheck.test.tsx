@@ -31,6 +31,7 @@ const RESULT = {
   context: '[S1] Circular 34',
   prompt: [{ role: 'system', content: 'You are AskDesk' }],
   raw_answer: 'They take 99 days [S1].',
+  attempts: [{ provider: 'groq', model: 'gpt-oss', raw_answer: 'They take 99 days [S1].' }], // as the API sends it
   dropped: [{ text: 'They take 99 days [S1].', reason: 'not_in_source', numbers: [99], kept_part: null }],
   answer_type: 'not_found',
   answer: 'I couldn’t check my answer.',
@@ -65,21 +66,6 @@ describe('check an answer', () => {
     expect(screen.getByText('Numbers without a source: 99')).toBeInTheDocument()
     const sent = calls.find((c) => c.url.endsWith('/debug/ask'))!
     expect(await sent.json()).toEqual({ question: 'How long are the exams?', as_student: true })
-  })
-
-  it('shows every reply of the AI', async () => {
-    const attempt = { provider: 'groq', model: 'gpt-oss', sources: [], context: '[S1] Plant Calendar' }
-    const attempts = [
-      { ...attempt, raw_answer: 'Lockers: 27 October to 5 November', removed: [{ text: 'Lockers: 27 October to 5 November', reason: 'no_citation' }] },
-      { ...attempt, raw_answer: 'NOT_FOUND', removed: [] },
-    ]
-    mockApi({ 'GET /me': json(makeMe({ role: 'staff' })), 'POST /debug/ask': json({ ...RESULT, attempts }) })
-    renderAt('/answer-check')
-    await askIt()
-    const wrote = await screen.findByRole('region', { name: 'What the AI wrote' })
-    expect(within(wrote).getByText('Reply 1 of 2, gpt-oss')).toBeInTheDocument()
-    expect(within(wrote).getByText('No source named')).toBeInTheDocument()
-    expect(within(wrote).getByText('NOT_FOUND')).toBeInTheDocument()
   })
 
   it('shows how the question ended and the skipped models', async () => {
