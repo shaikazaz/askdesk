@@ -36,6 +36,7 @@ from app.services.periods import Period, inside, outside_note, without_period
 from app.services.plan import (
     Fact,
     Plan,
+    asks_length,
     closest_facts,
     enough_words,
     make_plan,
@@ -43,7 +44,8 @@ from app.services.plan import (
     semester_periods,
     words_of,
 )
-from app.services.request import form_words
+from app.services.request import form_words, whole_parts
+from app.services.row_questions import no_deadline_note
 from app.services.rows import (
     ODD_EVEN,
     SERIAL,
@@ -247,7 +249,8 @@ _PLAIN_WORDS = """
     be been do does did i me my we you please can could tell give show list name names find
     identify what which who when all any every each complete full event events programme
     programmes program programs activity activities item items entry entries date dates day
-    days detail details organised organized organising organizing conducted hosted held
+    days detail details organised organized organising organizing conducted conducting hosted
+    hosting running doing arranging arranged held
     scheduled planned planning happening celebrated major main important chronological order
     year academic ay semester calendar according include including there how many total number
     per as their month months january february march april may june july august september
@@ -298,11 +301,15 @@ def months_asked(question: str, years: set[int] | None) -> list[tuple[dt.date, d
 
 
 def _in_months(row: Row, months: Sequence[tuple[dt.date, dt.date]]) -> bool:
-    days = row.days
-    if not days:
+    if not row.days or not (when := row.period):
         return False
-    start, end = days[0], max(days[-1], days[0])
-    return any(start <= last and first <= end for first, last in months)
+    return any(when[0] <= last and first <= when[1] for first, last in months)
+
+
+def _without_day(row: Row, months: Sequence[tuple[dt.date, dt.date]]) -> bool:
+    """D98: it prints only a month, and that month is asked for."""
+    when = None if row.days else row.period
+    return bool(when) and any(when[0] <= last and first <= when[1] for first, last in months)
 
 
 @dataclass(frozen=True)
@@ -314,6 +321,7 @@ class RowChoice:
     periods: tuple[Period, ...] = ()  # D95: "during the odd semester": the dates that count
     outside: int = 0  # rows of the same name before or after them
     window: Window | None = None  # D96: the days the question itself names
+    no_day: tuple[Row, ...] = ()  # D98: of the same name and time, with only a month printed
 
     @property
     def when(self) -> str:
@@ -329,7 +337,7 @@ class RowChoice:
         return bool(self.named) and any(plain(r.name) != plain(self.named) for r in self.rows)
 
     def proof(self) -> list[Row]:
-        return [r for p in self.periods for r in (p.first, p.last)]
+        return [r for p in self.periods for r in (p.first, p.last)] + list(self.no_day)
 
     def missing_in(self, answer: str) -> list[Row]:
         """The rows the answer does not name (most words of the name must be there)."""
@@ -442,6 +450,9 @@ def choose_rows(
             topic = {w[:5] for w in set(plain(question).split()) - _PLAIN if len(w) > 3}
             topic -= {w for w in topic if w.isdigit()}
             fits = [r for r in fits if any(w[:5] in topic for w in plain(r.about).split())]
+        by_name = [
+            r for r in rows if named and any(plain(named) in plain(v) for v in r.cells.values())
+        ]
         periods, all_of_it = (
             _semester_of_rows(question, fits, rows, pieces) if not months else ([], 0)
         )
@@ -449,6 +460,10 @@ def choose_rows(
             fits = inside(periods, fits)
         elif periods == [] and not months:
             fits = _of_semester(question, fits)
+        asked_days = months or [(p.start, p.end) for p in periods or ()]
+        no_day = tuple(r for r in by_name if _without_day(r, asked_days))
+        if not fits:  # D98: "November 2031 (3rd week)" is all the document says
+            fits, no_day = list(no_day), ()
         if not fits or len(fits) > MAX_LISTED:
             continue
         columns = {w for r in fits for name in r.cells for w in plain(name).split()}
@@ -470,10 +485,11 @@ def choose_rows(
         if not understood and len(fits) > MAX_ROWS:
             continue
         outside = max(all_of_it - len(fits), 0)
+        outside = max(outside - len(no_day), 0)
         limits_to = windows or [Window(a, b, "") for a, b in months]
         shown = limits_to[0] if len(limits_to) == 1 else None
         found.append(
-            RowChoice(fits, named, understood, title, tuple(periods or ()), outside, shown)
+            RowChoice(fits, named, understood, title, tuple(periods or ()), outside, shown, no_day)
         )
     if not found:
         return None
@@ -993,19 +1009,30 @@ def without_foreign_rows(
     columns = {
         k for r in choice.rows for k, v in r.cells.items() if plain(choice.named) in plain(v)
     }
-    window = window_in(question, years)
+    months = months_asked(question, years)  # D98: whole months too, not only written-out days
 
     def fits(row: Row) -> bool:
         own = any(plain(choice.named) in plain(row.cells.get(k, "")) for k in columns)
-        return own and (not window or not row.days or window.has(row.days))
+        return own and (not months or not row.days or _in_months(row, months))
 
-    known = [r for r in rows if columns & set(r.cells) and len(plain(r.name).split()) > 1]
-    good = {plain(r.name) for r in known if fits(r)}
-    foreign = {plain(r.name) for r in known} - good
+    def names(row: Row) -> set[str]:
+        """D98: also "3-Days workshop" for the printed "3-Daysworkshop", and one-word names."""
+        name = plain(row.name)
+        joined = name.replace(" ", "")
+        return ({name} if " " in name else set()) | ({joined} if len(joined) >= 7 else set())
+
+    known = [r for r in rows if columns & set(r.cells)]
+    good = {n for r in known if fits(r) for n in names(r)}
+    foreign = {n for r in known for n in names(r)} - good
     kept, out = [], []
     for line in answer.splitlines():
         said = f" {plain(line)} "
-        wrong = any(f" {n} " in said for n in foreign) and not any(f" {n} " in said for n in good)
+        joined = said.replace(" ", "")
+
+        def has(name: str, said: str = said, joined: str = joined) -> bool:
+            return f" {name} " in said or (" " not in name and name in joined)
+
+        wrong = any(map(has, foreign)) and not any(map(has, good))
         (out if wrong else kept).append(line)
     return ("\n".join(kept), out) if out else (answer, [])
 
@@ -1083,7 +1110,7 @@ def completed(
             if (
                 choice.periods
                 and not answer
-                and all(r.hit.chunk.id in number for r in choice.proof())
+                and all(r.hit.chunk.id in number for p in choice.periods for r in (p.first, p.last))
             ):
                 when = "; ".join(
                     p.text()
@@ -1099,6 +1126,11 @@ def completed(
                     [lead] + [f"- {r.line(choice.named)} [S{number[r.hit.chunk.id]}]" for r in rows]
                 )
             )
+            if not answer and (vague := [r for r in choice.no_day if r.hit.chunk.id in number]):
+                said = "; ".join(
+                    f"{r.line(choice.named)} [S{number[r.hit.chunk.id]}]" for r in vague
+                )
+                parts.append(f"In the same time, printed without an exact day: {said}.")
             if not answer and (note := outside_note(choice.outside)):
                 parts.append(note)
             added.append("rows")
@@ -1138,6 +1170,62 @@ def current_pieces(
     }
 
 
+def _naming_the_year(
+    pieces: Mapping[object, Sequence[SearchHit]], years: set[int] | None
+) -> dict[object, Sequence[SearchHit]]:
+    """D98: no calendar of 2027-28 yet, but the one of the year before prints "Commencement of
+    Odd Semester AY 2027-28". Only the lines that name the year asked for are kept: all other
+    dates of that document are of another year."""
+    out = {}
+    for key, hits in pieces.items():
+        kept = []
+        for hit in hits:
+            lines = [
+                x
+                for x in hit.chunk.content.splitlines()
+                if cells_of(x) and academic_years_in(x) & (years or set())
+            ]
+            if lines:
+                c = hit.chunk
+                part = SimpleNamespace(
+                    id=c.id, content="\n".join(lines), page=c.page, section=c.section,
+                    is_ocr=c.is_ocr, token_count=None, chunk_index=c.chunk_index,
+                )  # fmt: skip
+                kept.append(SearchHit(part, hit.document, 0.0, None, None, None))
+        if kept:
+            out[key] = kept
+    return out
+
+
+_ONE_FACT = ("fields", "codes", "series", "gap", "dates")
+
+
+def _part_by_part(
+    question: str, pieces: Mapping[object, Sequence[SearchHit]], years: set[int] | None
+) -> Plan | None:
+    """D98: every part of a question planned as a question of its own. Only when all of them are
+    found: a missing part is named by the plan of the whole question."""
+    parts = whole_parts(question)
+    scopes = named_scopes(question)
+    out = Plan("fields")
+    for part in parts:
+        texts = [part]
+        if len(scopes) == 1 and not named_scopes(part):
+            texts.insert(0, f"{part} in the {scopes[0]} semester")
+        for text in texts:
+            plan = read_day_question(text, pieces, years) or make_plan(
+                text, pieces, months_asked(text, years)
+            )
+            if plan is not None and plan.complete and plan.kind in _ONE_FACT:
+                break
+        else:
+            return None
+        out.partial |= plan.partial
+        out.note = out.note or plan.note
+        out.facts += [f for f in plan.facts if f.text not in {x.text for x in out.facts}]
+    return out if out.facts else None
+
+
 def gather(
     question: str,
     pieces: Mapping[object, Sequence[SearchHit]],
@@ -1145,10 +1233,12 @@ def gather(
     years: set[int] | None,
     also: Sequence[str] = (),
 ) -> Evidence:
-    current = current_pieces(pieces, years)
+    current = current_pieces(pieces, years) or _naming_the_year(pieces, years)
     rows = choose_rows(question, pieces, years=years, also=also)
     # the rows of a named office or department are a whole answer of their own
     own_name = rows and rows.named and not rows.of_an_office
+    if own_name and asks_length(question):
+        rows = own_name = None  # D98: "how many days does the league run?" is no list
     plan = None
     if own_name or not (rows and rows.complete):  # D96: one name can be written in two ways
         plan = read_day_question(question, current, years)
@@ -1156,8 +1246,11 @@ def gather(
             plan = None
     if plan is None and not (rows and rows.complete):
         plan = make_plan(question, current, months_asked(question, years))
+        if plan is None or not (plan.complete or plan.disputed):
+            plan = _part_by_part(question, current, years) or plan
     if plan is not None and (plan.complete or plan.disputed or plan.kind == "check"):
         rows = None
+        plan.note = plan.note or no_deadline_note(question, plan)  # D98
     known = rows or (plan and plan.facts)
     closest = [] if known else closest_facts(question, current)
     if plan and plan.open and not rows and len(plan.facts) <= 6:

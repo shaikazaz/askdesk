@@ -36,20 +36,21 @@ from app.services.plan import (
     of_the_year,
     real_tables,
     semester_periods,
+    short_names,
     title_of,
+    warn,
     without_months,
     words_of,
 )
 from app.services.request import asks_clock
+from app.services.row_questions import EVENT_WORDS as _EVENT_WORDS
+from app.services.row_questions import READERS as ROW_READERS
+from app.services.row_questions import core, rows_called
 from app.services.rows import Row, rows_of
 from app.services.window import Window, dates_left, days_named, window_in, without_window
 
 MAX_ENTRIES = 200  # a complete list is never cut: a longer one is left to the usual way
 WORKED_OUT = "Worked out by AskDesk"
-_EVENT_WORDS = words_of(
-    "events event activities activity programmes programme programs program functions function "
-    "held organised organized happen happening anything planned going fall falls"
-)
 _ASKS_OTHER = re.compile(r"\b(?:why|who|whom|where|how(?!\s+(?:many|long))|venue|fees?)\b", re.I)
 
 
@@ -300,7 +301,9 @@ def _by_first(question: str, rows: Sequence[Row], years: set[int] | None) -> Pla
 
 _ALL_DATES = re.compile(
     r"\b(?:all|every|each)\s+(?:of\s+)?(?:the\s+)?(?:dates?|times?|days|schedules?)\b"
-    r"|\bhow\s+(?:many\s+times|often)\b|\bwhen\b|\b(?:what|which)\s+(?:dates?|days?)\b",
+    r"|\bwhat\s+are\s+the\s+(?:dates?|days)\b"
+    r"|\bhow\s+(?:many\s+times|often)\b|\bwhen\b|\b(?:what|which)\s+(?:dates?|days?)\b"
+    r"|\bdates\b",
     re.I,
 )
 
@@ -315,14 +318,23 @@ def _by_every_date(question: str, rows: Sequence[Row], years: set[int] | None) -
         return None
     if without_months(question) != question:
         return None
-    asked = re.sub(r"\bhow\s+(?:many\s+times|often)\b", " ", question, flags=re.I)
-    wanted = words_of(_ALL_DATES.sub(" ", asked)) - words_of("held")
+    count = re.compile(r"\bhow\s+(?:many\s+times|often)\b", re.I)
+    asked = _ALL_DATES.sub(" ", count.sub(" ", question))
+    wanted = words_of(asked) - words_of("held")
     loose = [r for r in rows if r.cells and r.days and r.semester is None]
     same = [r for r in loose if words_of(r.name) == wanted]
-    if len(wanted) < 2 or len(same) < 2:
+    if len(same) < 2:  # D98: "lamp lectures": the 24th, the 25th ...; or its short name
+        wanted -= _EVENT_WORDS
+        same = [r for r in loose if wanted in (core(r.name), *map(words_of, short_names(r.name)))]
+    if not same and count.search(question):  # D98: a part of the name: "the 05-Day training"
+        same = [r for r in rows_called(asked, loose) if r.days]
+    # one word is a name only when it is written like one
+    named = len(wanted) >= 2 or (wanted and re.search(r"\b[A-Z][A-Z\-]{2,}\b", asked))
+    if not named or len(same) < (1 if count.search(question) else 2):
         return None
     plan = Plan("series", [fact_of(r, None) for r in sorted(same, key=lambda r: r.days)])
-    plan.lead = f"{same[0].hit.document.title or 'The document'} lists it {len(same)} times:"
+    times = "time" if len(same) == 1 else "times"
+    plan.lead = f"{same[0].hit.document.title or 'The document'} lists it {len(same)} {times}:"
     return plan
 
 
@@ -351,7 +363,15 @@ def _by_status(question: str, rows: Sequence[Row], years: set[int] | None) -> Pl
     entries = "entry" if len(fits) == 1 else "entries"
     title = fits[0].hit.document.title or "The document"
     lead = f"{title} marks {len(fits)} {entries} as {word}:"
-    return Plan("status", [fact_of(r, None) for r in fits], lead=lead)
+    plan = Plan("status", [fact_of(r, None) for r in fits], lead=lead)
+    tables: dict[str, list[Row]] = {}  # D98: a title that says it for all rows of its table
+    for r in rows:
+        if r.cells and r.status == word:
+            tables.setdefault(r.title, []).append(r)
+    for title, own in tables.items():
+        text = f'All {len(own)} entries of the table "{title}"'
+        plan.facts.append(Fact("Marked in the title of the table", text, (own[0],), True))
+    return plan
 
 
 # --- everything within a period that a row prints -----------------------------------------------
@@ -421,6 +441,7 @@ def _by_window(question: str, rows: Sequence[Row], years: set[int] | None) -> Pl
 
 
 _READERS = (
+    *ROW_READERS,
     _by_days_from,
     _by_two_dates,
     _by_first,
@@ -446,5 +467,6 @@ def read_day_question(
             if plan is None or not plan.complete:
                 continue
             if dates_left(question) or of_the_year(question, plan, titles=True):
+                warn(plan, rows)  # D98: also here a date that can't be right is marked
                 return plan
     return None

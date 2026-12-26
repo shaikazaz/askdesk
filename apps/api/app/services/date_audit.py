@@ -34,6 +34,7 @@ _OWN = re.compile(
     r"i (?:have|entered|gave|made|filled)|enter(?:ed)?|form)\b",
     re.I,
 )
+OWN_MISTAKE = _OWN
 _NUMERIC = re.compile(r"(?<![\d.\-/])(\d{1,2})[./-](\d{1,2})[./-](\d{4})(?!\d)")
 _WEEKDAYS = re.compile(r"\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\b", re.I)
 _FAR = 60  # days a date may stand away from its neighbours in a sorted table

@@ -1488,3 +1488,15 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Tests:** test_ocr_tables.py, test_point_rules.py (invented pages and rules, with negative ones).
 **Interview Q1:** *Why did the AI give a wrong fine with a right source link?* Page and link were right, but the amount belonged to other rules on the same page. A check that only asks "does this number stand in the source?" can't see that. So code now follows the rule numbers.
 **Interview Q2:** *You reached 30 of 30. Is the system 100% right?* No. I fixed those 30 until they passed. On questions I had not used, the first try was right in 34 of 45. That is the honest number, and it showed me the next faults.
+
+## What a row says besides its date (D98, 2026-12-26)
+**Feature/why:** "Is the date of the board meeting final?" got only the date. The word "(Tentative)" stood in the title of the table, and no row knew it. Other questions lost a month without a day, an office, or one of three parts.
+**How it works:**
+- `services/rows.py`: `Row.status` (from the title), `Row.period` (also a month without a day), `last_day` (an end with a misprinted year).
+- `services/row_questions.py`: `by_sure`, `by_doubt`, `by_office`, `by_deadlines`, `by_edges`; `rows_called` finds the rows of one name; `no_deadline_note`.
+- `services/plan.py`: `_by_gap` (events and meetings), `_without_day`, `has_office`. `services/request.py`: `whole_parts`. `services/evidence.py`: `_part_by_part`, `_naming_the_year`, `without_foreign_rows`. `services/window.py`: `month_window`.
+- `ingest/parsing.py`: `_without_stray_spaces` ("Fresh ers" is "Freshers").
+**Limits:** English wordings, and tables with dates. PDFs already stored must be reprocessed for the letter fix.
+**Tests:** test_row_questions.py (invented calendar, with negative ones).
+**Interview Q1:** *How did you measure it fairly?* I wrote each set of questions before I asked it, and counted only the first try. After a fix the same set proves nothing new, so I wrote another one.
+**Interview Q2:** *The script said 36 right, you say 34. Why?* The script looks for the right words. Two answers had them by chance: one never said the number of days, one had two rows nobody asked for. So I read every answer too.

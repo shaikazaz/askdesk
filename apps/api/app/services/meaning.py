@@ -648,9 +648,13 @@ async def _list(
             every, chosen = len(chosen), inside(periods, chosen)
             outside = outside_note(every - len(chosen))
     undated = [r for r in chosen if not r.days]
+    no_day: list[Row] = []  # D98: "November 2026 (3rd week)" belongs to a question for November
     if months:
         ((first, last),) = months
-        chosen = [r for r in chosen if r.days and r.days[0] <= last and max(r.days) >= first]
+        when = [(r, r.period) for r in chosen]
+        fits = [r for r, p in when if p and p[0] <= last and p[1] >= first]
+        chosen, no_day = [r for r in fits if r.days], [r for r in fits if not r.days]
+        undated = [r for r, p in when if p is None]
         one = (first.year, first.month) == (last.year, last.month)
         period = f" in {first:%B %Y}" if one else f" from {first:%B %Y} to {last:%B %Y}"
         if window:
@@ -678,6 +682,7 @@ async def _list(
     plan.facts += [
         Fact("Dates that were counted", p.text(), (p.first, p.last), True) for p in periods or ()
     ]
+    plan.facts += [Fact("Printed without an exact day", r.line(named_office), (r,)) for r in no_day]
     notes = [outside] if outside else []
     if left_out:
         notes.append(

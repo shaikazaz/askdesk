@@ -4,12 +4,13 @@ The reader stores a row as one line, "Details: Last Day of Teaching, Date: 30.11
 Monday" (ingest/parsing.py). Here it becomes a record again, with the title it stands under
 ("Odd Semester - AY 2026-27"), so code can look facts up instead of guessing from text."""
 
+import calendar
 import datetime as dt
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from app.services.datecheck import find_dates
+from app.services.datecheck import _MONTHS, find_dates
 from app.services.search import SearchHit
 
 _CELL = re.compile(r",\s+(?=[^,:]{1,70}:\s)")
@@ -24,6 +25,26 @@ _MAX_TITLE = 100
 _OLD_COLUMN = re.compile(
     r"\b(?:earlier|old|existing|original(?:ly)?|previous(?:ly)?|printed|superseded|instead)\b", re.I
 )
+
+# D98: how sure a date is, said once in the title of a table for all of its rows
+UNSURE = re.compile(r"\b(tentative|provisional)\b", re.I)
+_MONTH_AND_YEAR = re.compile(
+    r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?\s+(20\d\d)\b", re.I
+)
+_WITH_YEAR = re.compile(r"\bsem\w*\b.*\b20\d\d\s*[-\u2010-\u2015/]\s*(?:20)?\d\d\b", re.I)
+_WRONG_YEAR = 60  # days: "31.12.2026 to 01.01.2026" ends on the next day, in the next year
+
+
+def last_day(days: Sequence[dt.date]) -> dt.date:
+    """The last day of an event. A printed end before the start is a misprint: when the same day
+    of the next year comes soon after the start, that is the day meant (D98). It only decides
+    whether the event belongs to the days asked for; the answer shows the date as printed."""
+    first, last = days[0], days[-1]
+    if last < first and (last.month, last.day) != (2, 29):
+        moved = last.replace(year=last.year + 1)
+        if 0 <= (moved - first).days <= _WRONG_YEAR:
+            return moved
+    return max(days)
 
 
 def plain(text: str) -> str:
@@ -80,7 +101,35 @@ class Row:
             for k, v in self.cells.items()
             if not SERIAL.match(v) and plain(v) != plain(without)
         ]
-        return f"{values[0]}: {', '.join(values[1:])}" if len(values) > 1 else "".join(values)
+        line = f"{values[0]}: {', '.join(values[1:])}" if len(values) > 1 else "".join(values)
+        return f"{line} ({self.status})" if self.status else line
+
+    @property
+    def status(self) -> str:
+        """ "tentative", when only the title of its table says so (D98)."""
+        said = None if UNSURE.search(self.text) else UNSURE.search(self.title)
+        return said[1].lower() if said else ""
+
+    @property
+    def title(self) -> str:
+        return self.under or self.hit.chunk.section or ""
+
+    @property
+    def period(self) -> tuple[dt.date, dt.date] | None:
+        """Its first and last day; for a row that prints only "November 2026 (3rd week)" the
+        whole month (D98). None: it does not say when."""
+        if days := self.days:
+            return days[0], last_day(days)
+        months = [
+            (int(m[2]), _MONTHS[m[1].lower()])
+            for v in self.cells.values()
+            for m in _MONTH_AND_YEAR.finditer(v)
+        ]
+        if not months:
+            return None
+        (first_year, first), (last_year, last) = min(months), max(months)
+        end = calendar.monthrange(last_year, last)[1]
+        return dt.date(first_year, first, 1), dt.date(last_year, last, end)
 
     @property
     def about(self) -> str:
@@ -97,7 +146,9 @@ class Row:
     @property
     def semester(self) -> str | None:
         return (
-            semester_of(self.under)
+            # D98: "Commencement of Odd Semester AY 2027-28" at the end of the even semester
+            (_WITH_YEAR.search(self.name) and semester_of(self.name))
+            or semester_of(self.under)
             or semester_of(self.hit.chunk.section or "")
             or semester_of(self.hit.document.title or "")
         )

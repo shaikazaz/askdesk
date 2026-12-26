@@ -13,6 +13,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from app.services.datecheck import _MONTHS, find_dates
+from app.services.rows import last_day
 
 _NAMES = (
     r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|"
@@ -53,13 +54,12 @@ class Window:
     phrase: str  # as it stands in the question
 
     def has(self, days: Sequence[dt.date]) -> bool:
-        """At least one day of the event is inside. A printed end before the start ("31.12.2026
-        to 01.01.2026") is a misprint: then the first day counts."""
-        return bool(days) and days[0] <= self.end and max(days) >= self.start
+        """At least one day of the event is inside."""
+        return bool(days) and days[0] <= self.end and last_day(days) >= self.start
 
     def cuts(self, days: Sequence[dt.date]) -> bool:
         """It counts, and some of its days are outside."""
-        return self.has(days) and (days[0] < self.start or max(days) > self.end)
+        return self.has(days) and (days[0] < self.start or last_day(days) > self.end)
 
     @property
     def text(self) -> str:
@@ -156,6 +156,21 @@ def days_named(question: str, years: set[int] | None) -> list[Window]:
         if day is not None and (d := _day(day, month, year or _year(month, years), last=False)):
             out.append(Window(d, d, m[0]))
     return out
+
+
+_MONTH = re.compile(rf"(?<![\w./-])(?P<m>{_NAMES})(?:\s*,?\s*(?P<y>20\d\d)\b)?", re.I)
+
+
+def month_window(question: str, years: set[int] | None) -> Window | None:
+    """The one whole month the question names ("in October 2026"), as its days (D98)."""
+    found = [m for m in _MONTH.finditer(question) if m["y"] or m["m"].lower() != "may"]
+    if len(found) != 1:
+        return None
+    (m,) = found
+    month = _MONTHS[m["m"][:3].lower()]
+    year = int(m["y"]) if m["y"] else _year(month, years)
+    first, last = _day(None, month, year, last=False), _day(None, month, year, last=True)
+    return Window(first, last, m[0]) if first and last else None
 
 
 def without_window(question: str, windows: Sequence[Window]) -> str:

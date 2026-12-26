@@ -7,6 +7,20 @@ One exception: the owner asked for new screens on 2026-12-23 (D84, below).
 ## Current
 Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fixed or decided (DECISIONS D63-D74, pending the owner), and the Groq checks from 8B are run. The building work is finished. Then the Principal Engineering Review Panel (2026-12-22): docs/review/PANEL-REVIEW.md, 9 small fixes, D75-D78. Next: the owner's hand check (docs/HUMAN-CHECKS.md), the decisions table, then hosting and the deploy (Prompt 10).
 
+## Twelve weaknesses of the calendar answers (2026-12-26, D98)
+- [x] Three new question sets about the real calendar, each written before it was asked, local AI. First try, read by hand: 29 of 44, then 34 of 44, then 31 of 36 (graded by script: 31, 36, 32). The rules were fixed after each set
+- [x] All 124 on the final code: 123 right. The other one ("Who won ...?") says that nothing was found about it, but shows the date of the event too
+- [x] Two expected answers of the second set were wrong and were corrected by hand after reading the PDF: no event runs from January into February, and only the first day of the summer break is printed
+- [x] Without any AI, code answers 155 of the 182 calendar questions, all right (gather() only, on the PDF); 27 go to the AI
+- [x] Nothing older got worse: calendar set 58 of 58, scanned policy 30 of 30, older questions 22 of 22 and 15 of 16
+- [x] Letter fix compared on 23 PDFs: 23 broken words repaired, no other text changed
+- [x] Tests: API 3772 passed, 0 failed, 39 skipped (Docker, four parts, two at a time)
+- [ ] All three sets are used up now: only new questions can measure it again
+- [ ] Known miss: "When is the even semester registration complete?"
+- [ ] PDFs already in AskDesk need "Reprocess" for the letter fix. The live workspace was not touched
+- [ ] Playwright, web tests and Groq were not run (no web file changed)
+- [ ] Owner: approve D98
+
 ## Scanned tables and numbered rules (2026-12-26, D97)
 - [x] 30 questions on a 42-page scanned policy, local AI: 19 right before, 30 of 30 after (asked in full several times while fixing; one question failed once in between)
 - [x] 45 new questions on the same policy, first try: 34 right (12, 12 and 10 of 15). After fixes made with them in view: 15, 15 and 12 of 15. They are no longer unseen

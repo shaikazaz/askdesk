@@ -52,7 +52,7 @@ from app.services.request import (
     wants_order,
     without_clock,
 )
-from app.services.rows import SERIAL, WEEKDAY, Row, plain, rows_of, semester_of
+from app.services.rows import SERIAL, WEEKDAY, Row, last_day, plain, rows_of, semester_of
 
 MAX_FACTS = 40
 MAX_MOVE_DAYS = 200  # a revised date is at most so far from the first one
@@ -80,11 +80,13 @@ _MEETS = {"submit": "fill"}
 _CANON = {word: name for name, words in _SAME_WORD.items() for word in words.split()}
 _EMPTY_WORDS = """
     a an the of in on at by for from to and or with during between their its it is are was were
-    be been do does did i im me my we you your please can could would will shall may tell give
+    be been do does did i im me my we you your please can could would will shall may should must
+    tell give
     show list name find identify what which when all any every each both two one complete full
     exact exactly year ay semester semesters sem odd even calendar according include including
     there per as this that these those date dates day days take takes taking place happen happens
-    happening held hold conducted scheduled compare comparison between chronological order arrange
+    happening held hold conducted conducts conducting hosts hosted hosting organises organizes
+    scheduled compare comparison between chronological order arrange
     them also then have has had get got need want know important details detail information info
     respective respectively document documents mentioned given following window windows period
     periods
@@ -102,6 +104,8 @@ _COMPOUND = (
     (re.compile(r"\bend[\s\-\u2010-\u2015]*(?:term|sem(?:ester)?)s?\b", re.I), "endterm"),
     (re.compile(r"\b(re|pre)[\-\u2010-\u2015](?=[a-z])", re.I), r"\1"),
     (re.compile(r"\bacademic\s+years?\b", re.I), " "),
+    # D98: "hand in the course files" is their submission
+    (re.compile(r"\b(?:hand|turn)(?:s|ed|ing)?\s+in\b", re.I), "submit"),
 )
 _CODE = re.compile(r"\b([A-Z]{2,6})[\s\-\u2010-\u2015]?(\d{1,3})\b(?![\-\u2010-\u2015/]\d)")
 _NO_CODE = frozenset(("AY", "NO", "RS", "INR", "USD", "PM", "AM"))
@@ -330,6 +334,10 @@ def find_row(phrase: str, rows: Sequence[Row], scope: str | None, *, extra=froze
     if row is None and edges and wanted - edges:
         # "when does winter break end": the row is the whole period, and prints both ends
         row = _closest_name(wanted - edges, rows, scope, True, by_name=bool(extra))
+        if row is None:  # D98: "when does the convocation start?": it has one day
+            one = _closest_name(wanted - edges, rows, scope, False, by_name=bool(extra))
+            itself = one and not words_of(one.name) & (edges | _ABOUT | EDGES)
+            row = one if itself and len(_days(one)) == 1 else None
     return row
 
 
@@ -573,7 +581,41 @@ def _with_column(phrase: str, rows: Sequence[Row], scope: str | None) -> Row | N
 _TOKEN_ANY = re.compile(r"[\w\-\u2010-\u2015]+")
 
 
+# "..., who organises it, ...": the line of the thing itself shows its office (D98)
+_ITS_OFFICE = re.compile(
+    r",?\s*(?:\band\s+)?\b(?:who|(?:which|what)\s+(?:department|office|directorate|school|club))\s+"
+    r"(?:(?:is|are|will)\s+)?(?:organi[sz]\w*|conduct\w*|host\w*|runs?)\s+(?:it|them|this|that)\b"
+    r"|,?\s*\band\s+(?:its|their|the)\s+(?:organi[sz]ing\s+)?(?:departments?|offices?|organi[sz]ers?)"
+    r"(?=\W*$)",
+    re.I,
+)
+_OFFICE_COLUMN = re.compile(r"\b(?:organi[sz]\w+|departments?|offices?|directorates?)\b", re.I)
+
+
+def has_office(row: Row) -> bool:
+    return any(_OFFICE_COLUMN.search(k) for k in row.cells)
+
+
+def _without_day(phrase: str, rows: Sequence[Row]) -> list[Row]:
+    """The rows with exactly this name that print a month and no day: "Hostel Day: April"."""
+    wanted = words_of(phrase)
+    return [
+        r
+        for r in rows
+        if r.cells and not r.days and r.period and wanted and words_of(r.name) == wanted
+    ]
+
+
 def _by_fields(question: str, rows: Sequence[Row]) -> Plan | None:
+    """Every fact of the question looked up by its name."""
+    asks_office = _ITS_OFFICE.search(question)
+    plan = _by_phrases(_ITS_OFFICE.sub(" ", question) if asks_office else question, rows)
+    if plan and asks_office and not any(has_office(f.rows[0]) for f in plan.facts):
+        plan.missing.append("who organises it")
+    return plan
+
+
+def _by_phrases(question: str, rows: Sequence[Row]) -> Plan | None:
     length = bool(_ASKS_LENGTH.search(question)) and not _OTHER_DAYS.search(question)
     if length:
         question = _ASKS_LENGTH.sub(" ", question)
@@ -624,6 +666,11 @@ def _by_fields(question: str, rows: Sequence[Row]) -> Plan | None:
                 found_once.add(phrase)
             else:
                 lost.append((phrase, scope))
+    for phrase in [] if length else phrases:  # D98
+        if phrase not in found_once and (monthly := _without_day(phrase, rows)):
+            plan.facts += [_fact(r, None) for r in monthly]
+            found_once.add(phrase)
+            lost = [(p, s) for p, s in lost if p != phrase]
     # "and the venue": a column of the found rows, which the answer line shows
     columns = [words_of(" ".join(f.rows[0].cells)) for f in plan.facts]
     shown = {p for p, _ in lost if columns and all(words_of(p) <= c for c in columns)}
@@ -634,7 +681,11 @@ def _by_fields(question: str, rows: Sequence[Row]) -> Plan | None:
         plan.missing = [asked_name(p) for p in phrases if p not in found_once and p not in shown]
     plan.missing += asked.judged
     if length and any(len(_days(f.rows[0])) != 2 for f in plan.facts):
-        return None  # one date has no length
+        if len(plan.facts) != 1 or plan.missing or between_two(question):
+            return None
+        # D98: "how long is the summer break?", and only its first day is printed
+        plan.lead = "The document prints only one date for this, so the days can't be counted:"
+        plan.partial = True
     return plan
 
 
@@ -830,6 +881,11 @@ def gap_fact(
     return Fact(group, text, (first, last), True)
 
 
+_FIRST_DAY = re.compile(r"\bfirst\s+(?:day|date)\s+of\b", re.I)
+_ONLY_NUMBER = re.compile(r"\s*(?:the\s+)?\d+(?:st|nd|rd|th)\s*", re.I)
+_NUMBERED = re.compile(r"\s*(?:the\s+)?\d+(?:st|nd|rd|th)\s+(?P<name>.+)", re.I | re.S)
+
+
 def _by_gap(question: str, rows: Sequence[Row]) -> Plan | None:
     """ "How many days are there between the last day of teaching and the exams?" """
     if not asks_length(question):
@@ -837,6 +893,7 @@ def _by_gap(question: str, rows: Sequence[Row]) -> Plan | None:
     plain_question = " ".join(
         _BOTH_COUNTED.sub(" ", _NONE_COUNTED.sub(" ", question)).split()
     ).strip(" ,")
+    plain_question = _FIRST_DAY.sub("start of", plain_question)  # D98
     found = next(
         (m for p in (_AFTER_DAYS, _BEFORE_DAYS, _SEPARATE) if (m := p.search(plain_question))), None
     )
@@ -851,18 +908,35 @@ def _by_gap(question: str, rows: Sequence[Row]) -> Plan | None:
     if words_of(before) or words_of(plain_question[found.end() :]):
         return None
     plan = Plan("gap")
-    own_a, own_b = _named_scopes(found["a"]), _named_scopes(found["b"])
+    said_a, said_b = found["a"], found["b"]
+    if _ONLY_NUMBER.fullmatch(said_a) and (whole := _NUMBERED.fullmatch(said_b)):
+        said_a = f"{said_a} {whole['name']}"  # "between the 29th and the 30th board meeting"
+    own_a, own_b = _named_scopes(said_a), _named_scopes(said_b)
     if len(own_a) == len(own_b) == 1:
         pairs = [(own_a[0], own_b[0])]  # "the end of the odd ... the start of the even semester"
     else:
         pairs = [(s, s) for s in _named_scopes(question) or _scopes(question, rows)]
+        # D98: events and meetings belong to no semester
+        if not _named_scopes(question) and not any(
+            find_rows(x, rows, s) for x in (said_a, said_b) for s, _ in pairs if s
+        ):
+            pairs = [("", "")]
+        elif not _named_scopes(question) and not any(
+            find_rows(said_a, rows, s) and find_rows(said_b, rows, s) for s, _ in pairs
+        ):
+            pairs = [(None, None)]  # one of each: each must be the only one of its name
     for scope_a, scope_b in pairs:
-        firsts, lasts = find_rows(found["a"], rows, scope_a), find_rows(found["b"], rows, scope_b)
+        firsts, lasts = find_rows(said_a, rows, scope_a), find_rows(said_b, rows, scope_b)
+        # D98: "between the farewell day and the even semester exams": an event has no semester
+        if not firsts and lasts and not own_a:
+            firsts = find_rows(said_a, rows, "")
+        if not lasts and firsts and not own_b:
+            lasts = find_rows(said_b, rows, "")
         if len(firsts) != 1 or len(lasts) != 1:  # none, or a rule with an exception
             plan.missing.append(f"{found['a']} to {found['b']}")
             continue
         first, last = firsts[0], lasts[0]
-        start, end = _edge(found["a"], first, -1), _edge(found["b"], last, 0)
+        start, end = _edge(said_a, first, -1), _edge(said_b, last, 0)
         if first.name == last.name and scope_a == scope_b:
             return None
         if start > end:
@@ -887,7 +961,14 @@ def _by_gap(question: str, rows: Sequence[Row]) -> Plan | None:
 _BRACKET = re.compile(r"\(([^()]*)\)")
 _SHORT_NAME = re.compile(r"[A-Z][A-Z\-]{2,}(?:\s*'?\d{2,4})?")
 _COUNTER = re.compile(r"\b\d+(?:st|nd|rd|th)?\b")
+COUNTER = _COUNTER
 MIN_NAME_WORDS = 3
+
+
+def short_names(name: str) -> list[str]:
+    """ "Conference on Smart Materials (ICSM 2031)" -> ["ICSM"]."""
+    inside_brackets = [m[1].strip() for m in _BRACKET.finditer(name)]
+    return [re.sub(r"\s*'?\d{2,4}$", "", x) for x in inside_brackets if _SHORT_NAME.fullmatch(x)]
 
 
 def _printed_names(row: Row) -> list[str]:
@@ -1055,7 +1136,7 @@ def _by_days(
         days = _days(row)
         if not row.cells or not days or (scopes and row.semester and row.semester not in scopes):
             continue
-        if any(days[0] <= last and first <= max(days) for first, last in asked):
+        if any(days[0] <= last and first <= last_day(days) for first, last in asked):
             found.setdefault((row.hit.document.id, row.text), row)
     if not found or len(found) > MAX_FACTS:
         return None
@@ -1517,6 +1598,8 @@ _CHECK_WORDS = words_of(
     "suspicious anomaly anomalies contradict document pdf file appear look seem"
 )
 
+CHECK_WORDS = _CHECK_WORDS
+
 
 def _checked_facts(question: str, pieces: Mapping[object, Sequence], months) -> Plan | None:
     """D88: "Give me the six deadlines and flag any wrong date": the six deadlines, each with
@@ -1571,6 +1654,9 @@ def _warn(plan: Plan, rows: Sequence[Row]) -> None:
     ]
 
 
+warn = _warn
+
+
 def _sort_by_date(plan: Plan, rows: Sequence[Row]) -> None:
     """In order of date. A row with a date that looks wrong keeps its place in the table: the
     printed year would move it to another semester."""
@@ -1583,9 +1669,7 @@ def _sort_by_date(plan: Plan, rows: Sequence[Row]) -> None:
                 before[(row.table, row.text)] = last[row.table]
             else:
                 last[row.table] = days[0]
-    plan.facts.sort(
-        key=lambda f: before.get((f.rows[0].table, f.rows[0].text), _days(f.rows[0])[0])
-    )
+    plan.facts.sort(key=lambda f: before.get((f.rows[0].table, f.rows[0].text), f.rows[0].day))
 
 
 def proved(plan: Plan, contents: Mapping[object, str]) -> bool:

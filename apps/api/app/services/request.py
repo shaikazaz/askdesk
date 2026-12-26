@@ -108,6 +108,23 @@ _NEXT_QUESTION = re.compile(
 )
 
 
+_NEXT_PART = re.compile(
+    r"(?:\?\s+|[,;]\s*(?:and\s+|also\s+)*|\s+and\s+(?:also\s+)?)"
+    r"(?=(?:when|what|which|how|who|is|are|does|do)\b)",
+    re.I,
+)
+_POINTS_BACK = re.compile(r"\b(?:it|its|they|them|their|that|this|these|those|one|longer)\b", re.I)
+
+
+def whole_parts(question: str) -> list[str]:
+    """D98: "When do classes begin, how long is the break, and when is the convocation?" ->
+    three questions, each of which can be asked alone; [] when one points back to another."""
+    parts = [p.strip(" ,;.?") for p in _NEXT_PART.split(question)]
+    parts = [p for p in parts if p]
+    alone = len(parts) > 1 and not any(_POINTS_BACK.search(p) for p in parts)
+    return parts if alone else []
+
+
 @dataclass
 class Request:
     facts: list[str] = field(default_factory=list)  # phrases to look up

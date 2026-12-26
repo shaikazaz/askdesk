@@ -373,9 +373,12 @@ def _without_stray_spaces(page):
             continue
         middle, near = (ch["x0"] + ch["x1"]) / 2, round(ch["top"] / 4)
         letters = [c for k in (near - 1, near, near + 1) for c in lines.get(k, ())]
-        if any(
-            c["x0"] + 0.5 < middle < c["x1"] - 0.5 and abs(c["bottom"] - ch["bottom"]) < 3
-            for c in letters
+        here = [c for c in letters if abs(c["bottom"] - ch["bottom"]) < 3]
+        # D98: or on top of the place where two letters meet: "Fresh ers Orientation"
+        under = sum(max(min(c["x1"], ch["x1"]) - max(c["x0"], ch["x0"]), 0) for c in here)
+        width = ch["x1"] - ch["x0"]
+        if any(c["x0"] + 0.5 < middle < c["x1"] - 0.5 for c in here) or (
+            width > 1 and under > 0.7 * width
         ):
             stray.add((ch["x0"], ch["top"]))
     if not stray:
