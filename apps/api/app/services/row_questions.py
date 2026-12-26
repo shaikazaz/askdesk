@@ -334,7 +334,91 @@ def by_edge_day(question: str, rows: Sequence[Row], years: set[int] | None) -> P
     return Plan("list", [fact_of(r, None) for r in fits])
 
 
-READERS = (by_edge_day, by_sure, by_doubt, by_office, by_deadlines, by_edges, by_move)
+# --- first or last of a series, one week or month, an office and its days (D99) -------------------
+
+_SERIES_EDGE = re.compile(
+    r"^\W*(?:when|on\s+(?:which|what)\s+(?:day|date))\s+(?:does|do|did|will|is|was)\s+(?:the\s+)?"
+    r"(?:(?P<one>last|first|final)\s+(?!dates?\b|days?\b)(?P<a>[\w\s'&-]+?)(?:\s+(?:held|scheduled|planned))?"
+    r"|(?P<b>[\w\s'&-]+?)\s+(?P<deed>meet|held|take\s+place)\s+for\s+the\s+(?P<two>last|first|final)"
+    r"\s+time)(?:\s+(?:in|of|this)\s+(?:this\s+|the\s+)?(?:academic\s+)?year)?\W*$",
+    re.I,
+)
+
+
+_NTH = re.compile(r"\b\d+(?:st|nd|rd|th)\b", re.I)
+
+
+def by_series_edge(question: str, rows: Sequence[Row], years: set[int] | None) -> Plan | None:
+    """ "When does the safety board meet for the last time?": one of a numbered series."""
+    m = _SERIES_EDGE.search(question)
+    found = rows_called(m["a"] or m["b"], rows) if m else []
+    # a numbered series, not one deadline that each semester has once
+    if len(found) < 2 or not all(r.days and _NTH.search(r.name) for r in found):
+        return None
+    if len({r.hit.document.id for r in found}) > 1:
+        return None
+    pick = min if (m["one"] or m["two"]).lower() == "first" else max
+    edge = pick(r.days[0] for r in found)
+    return Plan("series", [fact_of(r, None) for r in found if r.days[0] == edge])
+
+
+_SAME_SPAN = re.compile(
+    r"^\W*(?:are|is|do|does|will|were)\s+(?:the\s+)?(?P<a>.+?)\s+and\s+(?:the\s+)?(?P<b>.+?)\s+"
+    r"(?:both\s+)?(?:(?:fall|take\s+place|happen|held|be)\s+)?(?:in|on)\s+the\s+same\s+"
+    r"(?P<span>day|date|week|month)\W*$",
+    re.I,
+)
+
+
+def by_same_span(question: str, rows: Sequence[Row], years: set[int] | None) -> Plan | None:
+    """ "Are the open day and the lamp fair in the same week?": Monday to Sunday is a week."""
+    m = _SAME_SPAN.search(question)
+    pair = [rows_called(m[k], rows) for k in ("a", "b")] if m else []
+    # an event of several days can touch two weeks; one listed twice on the same day is clear
+    if len(pair) != 2 or any(len({d for r in p for d in r.days}) != 1 for p in pair):
+        return None
+    if not all(r.days for p in pair for r in p) or pair[0][0] is pair[1][0]:
+        return None
+    one, two = pair[0][0], pair[1][0]
+    a, b, span = one.days[0], two.days[0], m["span"].lower()
+    same = (
+        a.isocalendar()[:2] == b.isocalendar()[:2] if span == "week"
+        else (a.year, a.month) == (b.year, b.month) if span == "month"
+        else a == b
+    )  # fmt: skip
+    kind = "day" if span == "date" else span
+    lead = f"{'Yes' if same else 'No, not'}{',' if same else ''} in the same {kind}:"
+    return Plan("series", [fact_of(r, None) for r in (one, two)], lead=lead)
+
+
+_OFFICE_AND_DAYS = re.compile(
+    r"^\W*which\s+(?:department|office|directorate|school|centre|center)\s+"
+    r"(?:holds?|conducts?|organi[sz]es?|runs?|hosts?|arranges?)\s+(?:the\s+)?(?P<what>.+?),?\s+and\s+"
+    r"(?:when|on\s+(?:which|what)\s+(?:days?|dates?))(?:\s+is\s+it)?\W*$",
+    re.I,
+)
+
+
+def by_office_and_days(question: str, rows: Sequence[Row], years: set[int] | None) -> Plan | None:
+    m = _OFFICE_AND_DAYS.search(question)
+    found = rows_called(m["what"], rows) if m else []
+    if not found or not all(has_office(r) and r.days for r in found):
+        return None
+    return Plan("series", [fact_of(r, None) for r in found])
+
+
+READERS = (
+    by_series_edge,
+    by_same_span,
+    by_office_and_days,
+    by_edge_day,
+    by_sure,
+    by_doubt,
+    by_office,
+    by_deadlines,
+    by_edges,
+    by_move,
+)
 
 
 # --- a meeting is no deadline -------------------------------------------------------------------

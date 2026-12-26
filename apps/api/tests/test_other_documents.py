@@ -26,6 +26,7 @@ from app.services.quoted_rule import (
     said_there,
     sentences_of,
 )
+from app.services.row_questions import by_office_and_days, by_same_span, by_series_edge
 from app.services.rows import rows_of
 from app.services.search import SearchHit
 from app.services.short_answer import cleaned, is_yes_no, length_notes, worth_a_second_look
@@ -276,6 +277,63 @@ def test_the_seventh_is_not_the_fifth():
     assert other_number("7th semester exams", "B. Tech 5th Semester")
     assert not other_number("7th semester exams", "7th Semester (Regular)")
     assert not other_number("semester exams", "5th Semester")
+
+
+def table(name: str, *dates: str) -> str:
+    return f"S. No.: 1., Name of the Event: {name}, Office: Kiln Office, Date: {' '.join(dates)}"
+
+
+FAIRS = rows_of(
+    [
+        hit(
+            "\n".join(
+                [
+                    table("7th Ember Board Meeting", "05.03.2031"),
+                    table("8th Ember Board Meeting", "11.06.2031"),
+                    table("Lamp Day", "13.05.2031"),
+                    table("Glass Day", "16.05.2031"),
+                    table("Town Glass Day", "16.05.2031"),
+                    table("Clay Day", "19.05.2031"),
+                    table("Kiln Contest - Town Round", "02.05.2031", "03.05.2031"),
+                ]
+            )
+        )
+    ]
+)
+
+
+DUE = ("01.12.2031", "21.05.2032")
+
+
+def test_the_last_of_a_series():
+    question = "When does the Ember Board meet for the last time in this academic year?"
+    (last,) = by_series_edge(question, FAIRS, None).facts
+    assert "8th Ember" in last.text and "11.06.2031" in last.text
+    (first,) = by_series_edge("When is the first Ember Board Meeting?", FAIRS, None).facts
+    assert "7th Ember" in first.text
+    assert by_series_edge("When is the last Lamp Day?", FAIRS, None) is None  # no series
+    due = rows_of([hit("\n".join(table("Last Date for Clay Orders", d) for d in DUE))])
+    assert by_series_edge("When is the last date for clay orders?", due, None) is None
+
+
+def test_two_events_in_one_week():
+    def said(question: str) -> str:
+        return by_same_span(question, FAIRS, None).lead
+
+    assert said("Are Lamp Day and Glass Day in the same week?").startswith("Yes, in the same week")
+    assert said("Are Glass Day and Clay Day in the same week?").startswith("No, not in the same")
+    assert said("Are Glass Day and Clay Day in the same month?").startswith(
+        "Yes, in the same month"
+    )
+    unclear = "Are Lamp Day and the Kiln Contest in the same week?"
+    assert by_same_span(unclear, FAIRS, None) is None  # two days
+
+
+def test_an_office_and_its_days():
+    question = "Which department holds the town round of the Kiln Contest, and on which days?"
+    (fact,) = by_office_and_days(question, FAIRS, None).facts
+    assert "Kiln Office" in fact.text and "02.05.2031 to 03.05.2031" in fact.text
+    assert by_office_and_days("Which department holds the exam?", FAIRS, None) is None
 
 
 def test_a_day_that_was_made_a_working_day():

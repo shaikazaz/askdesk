@@ -1507,7 +1507,7 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 - `services/limits.py`: `by_range` (value and printed range), `percent_row` (the table row of the asked kind), `right_comparison`.
 - `services/quoted_rule.py`: `best_sentence_first`, `made_up`, `said_there`, `denied_but_said`, `all_of_them`, `right_line`.
 - `services/short_answer.py`: `said_clearly`, `by_sentence`, `length_notes`, `worth_a_second_look`. `services/answer.py`: `from_a_sentence`, the last look before "not found".
-- `services/holidays.py`: `_made_working`. `services/plan.py`: `_changed_by`. `services/row_questions.py`: `by_edge_day`, `by_move`. `services/verdict.py`: `without_wrong_no`, `_against_the_duty`.
+- `services/holidays.py`: `_made_working`. `services/plan.py`: `_changed_by`. `services/row_questions.py`: `by_edge_day`, `by_move`, `by_series_edge`, `by_same_span`, `by_office_and_days`. `services/verdict.py`: `without_wrong_no`, `_against_the_duty`.
 **Limits:** English wordings. The AI writes most of these answers, so the same question can come out differently another time.
 **Tests:** test_other_documents.py (invented documents, with negative ones).
 **Interview Q1:** *Why does code compare the numbers and not the AI?* A 3B model reads both numbers right and still picks the wrong word between them. Comparing two numbers needs no judgement, so code does it and is always right.
