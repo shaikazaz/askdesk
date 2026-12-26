@@ -52,7 +52,12 @@ from app.services.ai_rag import pipeline as ai_rag
 from app.services.ai_rag.calls import AIFailed
 from app.services.calculations import asked_sums, unsaid_sums
 from app.services.catalog import CATALOG_TITLE
-from app.services.citations import NotFoundGate, check_citations, new_valid_citations
+from app.services.citations import (
+    NotFoundGate,
+    check_citations,
+    looks_not_found,
+    new_valid_citations,
+)
 from app.services.clarify import clarify_message, closest_documents, is_vague
 from app.services.context import Context, Source, add_catalog, build_context
 from app.services.datecheck import date_warnings, find_dates, with_right_weekdays
@@ -112,7 +117,16 @@ from app.services.retrieve import Retrieval, embed_many, retrieve
 from app.services.rewrite import Turn, rewrite_question
 from app.services.rows import Row, rows_of
 from app.services.search import SearchHit, SearchResult
-from app.services.short_answer import NO_WORD_OF_IT, ask_short, by_rule, of_named_documents
+from app.services.short_answer import (
+    NO_WORD_OF_IT,
+    ask_short,
+    by_rule,
+    by_sentence,
+    incomplete,
+    of_named_documents,
+    said_clearly,
+    worth_a_second_look,
+)
 from app.services.short_answer import PROMPT_VERSION as SHORT_PROMPT
 from app.services.short_answer import fits as fits_short
 from app.services.verdict import other_year, unsound
@@ -1297,14 +1311,19 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
     sums = asked_sums(standalone)
     prompt_version = s.ANSWER_PROMPT_VERSION
     grounded = None
+    asked_short = False
     # D93: a small local model first gets the few best pieces and a short prompt
     first_client = next(iter(ctx.chain.clients_for(scope)), None)
     if (
         s.SHORT_ANSWER_FIRST
         and first_client is not None
         and first_client.provider == "ollama"
-        and fits_short(standalone, found, evidence)
+        and (
+            (clear := said_clearly(standalone, ranked) if incomplete(evidence) else "")
+            or fits_short(standalone, found, evidence)
+        )
     ):
+        asked_short = True
         own = question_notes(found, standalone)
         near = of_named_documents(standalone, ranked)
         short = await ask_short(standalone, near, own, chain=ctx.chain, scope=scope)
@@ -1334,11 +1353,54 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
                 full, sources, messages = short.text, short.sources, short.messages
                 provider, model = short.reply.provider, short.reply.model
                 prompt_version = SHORT_PROMPT
+                if clear:  # D99: the rows code had guessed are not what was asked
+                    evidence = replace(evidence, plan=None, rows=None, differences=[])
             else:
                 grounded = None
         if grounded is None and not await _use_llm(ctx):
             yield await _finish(ctx, cap_reached)
             return
+
+    async def from_a_sentence(**common) -> Event | None:
+        """D99: the small AI found nothing, and one sentence is clearly about the question."""
+        if provider != "ollama":
+            return None
+        near = of_named_documents(standalone, ranked)
+        text, held = by_sentence(standalone, near)
+        done = checked(text, held) if text else None
+        way = "sentence_after_ai"
+        if (
+            (done is None or not done.kept)
+            and not asked_short
+            and worth_a_second_look(standalone, evidence, len(sources))
+            and await _use_llm(ctx)
+        ):
+            # a question of two parts went the long way; the short one reads fewer pieces
+            own = question_notes(found, standalone)
+            late = await ask_short(standalone, near, own, chain=ctx.chain, scope=scope)
+            if late is not None and not borrowed_fine(late.text, standalone, evidence.pieces):
+                text, held, way = late.text, late.sources, "short_after_ai"
+                done = checked(text, held)
+        if done is None or not done.kept or done.dropped_ungrounded:
+            return None
+        check = check_citations(done.text, set(held))
+        numbers = shown_numbers(check.text, check.valid)
+        citations = [held[n].citation() | {"shown": numbers[n]} for n in check.valid]
+        citations = await annotate_citations(
+            ctx.session, ctx.viewer, check.text, citations, preview=ctx.preview_drafts
+        )
+        for_whom = audience_notes([held[n] for n in check.valid], asker, numbers)
+        _route(ctx, way)
+        return await _finish(
+            ctx,
+            Outcome(
+                "answer",
+                "\n\n".join([check.text, *(["\n".join(for_whom)] if for_whom else [])]),
+                citations=citations,
+                checks={"by_code": ["sentence"]},
+                **common,
+            ),
+        )
 
     def still_hidden() -> bool:  # 9C2 AN7: nothing of this reply was shown yet
         return not gate.decided or gate.not_found
@@ -1534,13 +1596,14 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             )
     allowed = set(sources)
     check = check_citations(full, allowed)
+    gate.not_found = gate.not_found or bool(full and looks_not_found(full))
     if gate.not_found or not check.has_citations or only_missing(full, standalone):
         # D81: only "Not in the documents: ..." is an honest "not found", not a failed check
         nothing = gate.not_found or bool(missing_parts(full))
         if not nothing:
             log.info("answer_without_valid_citations", invalid=check.invalid)
         reason = "model_not_found" if nothing else "no_citation"
-        if event := await from_documents(**common):
+        if event := await from_documents(**common) or await from_a_sentence(**common):
             yield event
             return
         yield await _finish(
@@ -1572,7 +1635,7 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         # Counts only: the dropped text and numbers may hold personal data (SPEC I4).
         log.info("answer_checked", kept=grounded.kept, **checks)
     if grounded.kept == 0:
-        if event := await from_documents(**common):
+        if event := await from_documents(**common) or await from_a_sentence(**common):
             yield event
             return
         yield await _finish(

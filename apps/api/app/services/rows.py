@@ -47,6 +47,13 @@ def last_day(days: Sequence[dt.date]) -> dt.date:
     return max(days)
 
 
+def old_and_new(row: "Row") -> tuple[dt.date, ...]:
+    """(first day before, first day now) of a row with an "Earlier" and a "Revised" date."""
+    old = [f.day for k, v in row.cells.items() if _OLD_COLUMN.search(k) for f in find_dates(v)]
+    new = [f.day for k, v in row.cells.items() if not _OLD_COLUMN.search(k) for f in find_dates(v)]
+    return (old[0], new[0]) if old and new else ()
+
+
 def plain(text: str) -> str:
     return " ".join(WORD.findall(text.lower().replace("&", " and ")))
 

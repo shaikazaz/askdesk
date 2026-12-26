@@ -1226,6 +1226,43 @@ def _part_by_part(
     return out if out.facts else None
 
 
+_BARE_YEAR = re.compile(r"(?<![\d\-\u2010-\u2015/.])20\d\d(?!\s*[\-\u2010-\u2015/]\s*\d|\d)")
+
+
+def _other_years(question: str, plan: Plan, pieces: Mapping[object, Sequence[SearchHit]]) -> None:
+    """D99: "When is the fair in 2027, and when was it in 2026?": one row was found, for one of
+    the two years. The same name is looked up in all documents for the other one."""
+    asked = {int(y) for y in _BARE_YEAR.findall(question)}
+    if plan.kind not in ("fields", "codes") or len(asked) < 2:
+        return
+    names = {words_of(f.rows[0].name) for f in plan.facts}
+    have = {d.year for f in plan.facts for r in f.rows for d in r.days}
+    if len(names) != 1 or not have & asked:
+        return
+    (name,) = names
+    for year in sorted(asked - have):
+        fits = [
+            r
+            for hits in pieces.values()
+            for r in rows_of(hits)
+            if name and (name == words_of(r.name) if r.cells else name <= words_of(r.text))
+            and r.days and all(d.year == year for d in r.days)
+            and len(r.text.split()) <= SHORT_LINE
+        ]  # fmt: skip
+        days = {r.days: r for r in reversed(fits)}
+        if 1 <= len(days) <= 3:
+            for r in days.values():  # two documents, two dates: both, each with its document
+                text = r.line() if r.cells else re.sub(r"^\d+\W+", "", r.text)
+                plan.facts.append(Fact(r.hit.document.title or "", text, (r,)))
+            if len(days) > 1:
+                plan.note = f"The documents give different dates for {year}. Please confirm it."
+        else:
+            plan.missing.append(f"{plan.facts[0].rows[0].name} in {year}")
+
+
+SHORT_LINE = 25  # words: a line of a list, no paragraph that also names the thing
+
+
 def gather(
     question: str,
     pieces: Mapping[object, Sequence[SearchHit]],
@@ -1248,6 +1285,8 @@ def gather(
         plan = make_plan(question, current, months_asked(question, years))
         if plan is None or not (plan.complete or plan.disputed):
             plan = _part_by_part(question, current, years) or plan
+    if plan is not None and (plan.complete or plan.disputed):
+        _other_years(question, plan, pieces)
     if plan is not None and (plan.complete or plan.disputed or plan.kind == "check"):
         rows = None
         plan.note = plan.note or no_deadline_note(question, plan)  # D98

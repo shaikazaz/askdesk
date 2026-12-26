@@ -193,12 +193,45 @@ class Plan:
         if not self.disputed:
             return text
         first = self.facts[0].rows[0].hit.document
+        if newer := self._changed_by(first):
+            # D99: a later circular that changes the date comes first, not the old calendar
+            told = "\n".join(self._lines_of(newer, number))
+            older = [r for r in self.conflicts if r not in newer]
+            return "\n\n".join(
+                [
+                    "The newest document about this changes the date:",
+                    told,
+                    f"Before that, {_named(first)} had:",
+                    text,
+                    *(["Also printed:", "\n".join(self._lines_of(older, number))] if older else []),
+                ]
+            )
         return "\n\n".join([f"From {_named(first)}:", text, self.other_dates_text(number)])
+
+    def _changed_by(self, first) -> list[Row]:
+        """The rows of the newest other document, when it is newer than the first one and says
+        that it changes something. Else []: nobody knows which date holds."""
+        dated = [r for r in self.conflicts if r.hit.document.doc_date]
+        if not dated or not first.doc_date or len(self.facts) != 1:
+            return []
+        newest = max(r.hit.document.doc_date for r in dated)
+        found = [r for r in dated if r.hit.document.doc_date == newest]
+        says = all(
+            _CHANGES.search(f"{r.hit.document.title} {_whole(r, self.facts[0])}") for r in found
+        )
+        return found if newest > first.doc_date and says else []
+
+    def _lines_of(self, rows: Sequence[Row], number: Mapping[object, int]) -> list[str]:
+        rows = sorted(rows, key=lambda r: r.hit.document.doc_date or dt.date.min, reverse=True)
+        return [
+            f"- {_named(r.hit.document)}: {_whole(r, self.facts[0])} [S{number[r.hit.chunk.id]}]"
+            for r in rows
+            if r.hit.chunk.id in number
+        ]
 
     def other_dates_text(self, number: Mapping[object, int]) -> str:
         lines = [
-            f"- {_named(r.hit.document)}: {r.line() if r.cells else _LIST_MARK.sub('', r.text)} "
-            f"[S{number[r.hit.chunk.id]}]"
+            f"- {_named(r.hit.document)}: {_whole(r, self.facts[0])} [S{number[r.hit.chunk.id]}]"
             for r in self.conflicts
             if r.hit.chunk.id in number
         ]
@@ -263,6 +296,29 @@ class Plan:
             "records": self.records()[:MAX_FACTS],
             "conflicts": [f"{r.hit.document.title}: {r.text}" for r in self.conflicts],
         }
+
+
+_CHANGES = re.compile(
+    r"\b(?:revis\w+|instead\s+of|postpon\w+|reschedul\w+|amend\w*|corrigend\w+|read\s+as|"
+    r"changed?|will\s+now|now\s+be|preponed|earlier\s+date)\b",
+    re.I,
+)
+
+
+def _whole(row: Row, fact: Fact) -> str:
+    """A row as a line; of running text the whole sentence with the date, not half of it."""
+    from app.services.quoted_rule import sentences_of  # it reads the words of this module
+
+    if row.cells:
+        return row.line()
+    name = words_of(fact.rows[0].name)
+    fits = [
+        (len(name & words_of(x)), x)
+        for x in sentences_of(row.hit.chunk.content)
+        if set(row.days) & {f.day for f in find_dates(x)}
+    ]
+    best = max(fits, key=lambda x: x[0], default=(0, ""))
+    return best[1] if best[0] else _LIST_MARK.sub("", row.text)
 
 
 def _warned(fact: Fact) -> str:
@@ -475,7 +531,8 @@ def other_semester_note(question: str, plan: Plan, pieces: Mapping[object, Seque
 
 
 def _title(row: Row, scope: str | None) -> str:
-    if row.under and len(row.under) <= 70 and not re.search(r"^[a-z]|\.\s|\.$", row.under):
+    half = r"^[a-z]|\.\s|\.$|\b(?:is|are|hereby|as\s+follows)\b"
+    if row.under and len(row.under) <= 70 and not re.search(half, row.under):
         return row.under  # a title, not half a sentence that stood above the table
     return f"{scope.capitalize()} semester" if scope else ""
 
@@ -1418,6 +1475,8 @@ def check_plan(rows: Sequence[Row]) -> Plan:
     title = rows[0].hit.document.title
     plan = Plan("check")
     sums = [t for t in map(total_row, rows) if t and t.added != t.total]
+    if not read and not sums:
+        return plan  # D99: "which error code ...?" in a manual without one date
     if not found and not sums:
         plan.lead = f"AskDesk checked {read} dates in {title} and found none that look wrong."
         plan.facts = [Fact("", "Checked from the first date on", (rows[0],), True)]

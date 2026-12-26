@@ -37,7 +37,11 @@ _RULE_CUE = re.compile(
     r"\b(?:need|needed|required|requirement|minimum|maximum|rules?|policy|how\s+(?:do|can|to|should)|"
     r"where|when|last\s+date|deadline|procedure|process|apply|download|pay|online|portal|"
     r"condon\w*|appeal\w*|enough\s+to|shortage|"  # D93: a rule, also with "my attendance"
-    r"can\s+i|should\s+i|chahiye|kab|kaise|kahan)\b",
+    r"can\s+i|should\s+i|chahiye|kab|kaise|kahan|"
+    # D99: "what do I get if my attendance is too low?", "am I eligible with my CGPA?"
+    r"if|agar|eligib\w*|allowed|qualif\w*|too\s+(?:low|high)|(?:must|do|should|may|could)\s+i)\b"
+    # "my CGPA is 7.2, ...": who gives the value asks about the rule
+    rf"|\bmy\s+{_RECORD}\s+(?:is|are|was|=|:)?\s*(?:only\s+|about\s+)?\d",
     re.IGNORECASE,
 )
 

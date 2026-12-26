@@ -7,6 +7,18 @@ One exception: the owner asked for new screens on 2026-12-23 (D84, below).
 ## Current
 Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fixed or decided (DECISIONS D63-D74, pending the owner), and the Groq checks from 8B are run. The building work is finished. Then the Principal Engineering Review Panel (2026-12-22): docs/review/PANEL-REVIEW.md, 9 small fixes, D75-D78. Next: the owner's hand check (docs/HUMAN-CHECKS.md), the decisions table, then hosting and the deploy (Prompt 10).
 
+## Weak answers from other documents (2026-12-26, D99)
+- [x] 90 new questions about some 30 PDFs, written before they were asked, local AI. First try: set 1 (44): 30 right by script, 29 read by hand. Set 2 (46): 37 by script; at least 2 of these were wrong when read by hand
+- [x] After the fixes: set 1 43 of 44, set 2 46 of 46, put together from several runs while fixing. Both sets are used up now and prove nothing about new questions
+- [x] Older questions on the final code: 22 of 22, scanned policy 30 of 30, held-back set 14 of 15 (the 16th was cut off by a time limit)
+- [x] Calendar, four sets: code answers 155 of 182, all right; of the 27 left to the AI 26 are right
+- [x] Found on the way and fixed: three of the new checks first made older answers worse (a right answer with a wrong source number was refused; a table of another subject was used; a second AI call went round the check of lists)
+- [x] Tests: API 3804 passed, 0 failed, 39 skipped (Docker, four parts, two at a time)
+- [ ] Known misses: "How much is the re-evaluation fee?" shows the application dates and says that the fee was not found; "When is the even semester registration complete?"; "Who won ...?" shows the date of the event too; the closing day of the 12 week MOOC course is shown under the "4 weeks" heading of a merged table cell
+- [ ] The checks in the live app (Reprocess, asking in the browser) are open: the browser extension was not connected
+- [ ] Playwright, web tests and Groq were not run (no web file changed)
+- [ ] Owner: approve D99
+
 ## Twelve weaknesses of the calendar answers (2026-12-26, D98)
 - [x] Three new question sets about the real calendar, each written before it was asked, local AI. First try, read by hand: 29 of 44, then 34 of 44, then 31 of 36 (graded by script: 31, 36, 32). The rules were fixed after each set
 - [x] All 124 on the final code: 123 right. The other one ("Who won ...?") says that nothing was found about it, but shows the date of the event too

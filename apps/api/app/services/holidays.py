@@ -81,9 +81,33 @@ _DAY_LIST = re.compile(
 )
 
 
+_WORKING = re.compile(r"\b(?:working|teaching|instruction\w*)\s+day\b", re.I)
+_MADE_WORKING = re.compile(
+    r"^\W*(?:\([^)]*\)\s*)?,?\s*(?:is|are|was|shall\s+be|will\s+be)\s+(?:also\s+)?(?:hereby\s+)?"
+    r"(?:(?:declared|observed|treated|considered)\s+)?(?:as\s+)?(?:an?\s+)?(?:compensat\w+\s+)?"
+    r"(?:working|teaching)\s+day\b",
+    re.I,
+)
+
+
+def _made_working(day: dt.date, hits: Iterable[SearchHit]) -> Row | None:
+    """The line of the newest notice that makes this day a working day: "25 August 2026
+    (Tuesday) is declared as working day"."""
+    for hit in sorted(hits, key=lambda h: h.document.doc_date or dt.date.min, reverse=True):
+        lines = hit.chunk.content.splitlines()
+        text = " ".join(lines)
+        for f in find_dates(text):
+            if f.day == day and _MADE_WORKING.match(text[f.end :]):
+                line = next((x for x in lines if f.text in x and "working" in x.lower()), None)
+                line = line or next((x for x in lines if f.text in x), None)
+                if line:
+                    return Row(hit, line, {}, "")
+    return None
+
+
 @dataclass(frozen=True)
 class Asked:
-    kind: str  # next | month | day
+    kind: str  # next | month | day | works
     first: dt.date
     last: dt.date
     exams: bool = False
@@ -156,6 +180,9 @@ def asked_about(question: str, today: dt.date) -> Asked | None:
         if m[1].lower() in ("next", "agle"):
             first = _month_end(today) + dt.timedelta(days=1)
         return Asked("month", first, _month_end(first))
+    if _WORKING.search(question):  # D99
+        day = _one_day(question, today) if _YES_NO.search(question) else None
+        return Asked("works", day, day, yes_no=True) if day else None
     about_exams = bool(_EXAMS.search(question))
     if not _YES_NO.search(question) or not (
         about_exams or _HOLIDAY.search(question) or _OPEN.search(question)
@@ -278,6 +305,17 @@ def no_exams(day: dt.date, hits: Iterable[SearchHit]) -> Row | None:
 def day_plan(asked: Asked, hits: Sequence[SearchHit]) -> Plan | None:
     if asked.reason:
         hits = [h for h in hits if asked.reason in f"{h.document.title} {h.chunk.content}".lower()]
+    if asked.kind == "works":
+        row = _made_working(asked.first, hits)
+        if row is not None:
+            text = f"Yes, {_shown(asked.first)} was declared a working day"
+            return Plan("day", [Fact("", text, (row,), True)])
+        said = holidays(statements(hits)).get(asked.first)
+        if not said:
+            return None
+        text = f"No, {_shown(asked.first)} is a holiday"
+        return Plan("day", [Fact("", text + (f": {_name(said)}" if _name(said) else ""),
+                                 _rows(said), True)])  # fmt: skip
     days = holidays(statements(hits))
     inside = {d: s for d, s in days.items() if asked.first <= d <= asked.last}
     if asked.kind == "day":

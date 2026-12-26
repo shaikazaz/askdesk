@@ -910,7 +910,9 @@ async def test_not_found_reads_on_in_the_document_first(app, db_client, db_sessi
     llm = use_llm(app, "NOT_FOUND", "NOT_FOUND")
     _, events = await ask(db_client, "What does the hostel handbook say about the hostel?")
     assert last(events)["answer_type"] == "not_found"
-    first, second = (c[-1]["content"] for c in llm.calls)
+    # D99: then the best few pieces may be asked once more, alone and with the short prompt
+    first, second, *short = (c[-1]["content"] for c in llm.calls)
+    assert len(short) <= 1
     pages = [set(re.findall(r"Hostel handbook part (\d+)\.", text)) for text in (first, second)]
     assert pages[0] and pages[1] and not pages[0] & pages[1]  # only unread parts, never twice
 

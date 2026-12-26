@@ -110,7 +110,13 @@ def _decide(text: str) -> bool | None:
     return False
 
 
+# D99: "No FOUND [S1]" was shown to a student as the answer
+_MISSPELLED = re.compile(r"^\W*(?:no|not)[\s_-]*found\W*(?:\[S\d+\]\W*)*$", re.I)
+
+
 def looks_not_found(text: str) -> bool:
+    if _MISSPELLED.match(text):
+        return True
     decided = _decide(text)
     return decided is None or decided  # at the end, a bare "NOT_FOUND" is not found
 

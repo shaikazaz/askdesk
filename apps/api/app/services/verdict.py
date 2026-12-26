@@ -20,7 +20,7 @@ _CONDITION = re.compile(r"\b(?:if|unless|when|once)\b([^,.;]*)", re.I)
 _WORD = re.compile(r"[a-z]{4,}")
 _COMMON = {"that", "this", "they", "their", "them", "then", "than", "with", "have", "been"}
 _COMMON |= {"being", "will", "would", "your", "from", "there", "does", "student", "students"}
-_NEAR = 40  # characters between "minimum" and its number
+_NEAR = 90  # characters between "minimum" and its number, without another number between
 _STEM = 5  # "rejected" and "rejection", "attend" and "attendance"
 
 
@@ -32,7 +32,7 @@ def _limits(cue: re.Pattern, text: str) -> set[float]:
     return {
         float(m[1])
         for m in PERCENT.finditer(text)
-        if cue.search(text[max(0, m.start() - _NEAR) : m.start()])
+        if cue.search(re.split(r"\d|[.;]\s", text[max(0, m.start() - _NEAR) : m.start()])[-1])
     }
 
 
@@ -53,6 +53,13 @@ def _compared(plain: str, question: str) -> tuple[float, float, bool] | None:
 _DENIES = re.compile(r"\b(?:no|not|cannot|never|\w+n't)\b", re.I)
 
 
+_ITS_COMPARISON = re.compile(
+    r",?\s*(?:which|and\s+(?:this|that|it))\s+is\s+(?:\w+\s+)?(?:more|less|higher|lower|greater|"
+    r"above|below)\s+(?:than\s+)?(?:the\s+)?\d+(?:\.\d+)?\s*%",
+    re.I,
+)
+
+
 def rule_instead(text: str, question: str) -> str:
     """ "No, a student should have a minimum of 75% [S1]", asked with 80%: the rule is right and
     the No is wrong. The rule stays, with the comparison by code; what else decides the
@@ -63,6 +70,8 @@ def rule_instead(text: str, question: str) -> str:
         return text
     value, limit, _ = compared
     reason = text[_VERDICT.match(text).end() :].lstrip(" ,.:")
+    # "..., which is less than 10%": the comparison of the AI goes, the rule before it stays
+    reason = _ITS_COMPARISON.sub("", reason)
     rules = [
         x
         for x in split_sentences(reason)
@@ -112,6 +121,61 @@ def _against_itself(yes: bool, first: str, question: str) -> bool:
     if yes:
         return bool(_FORBIDDEN.search(clause)) and not re.search(r"unless|except", clause, re.I)
     return bool(_ALLOWED.search(clause)) and not _LIMITED.search(clause)
+
+
+_GOES_ON = re.compile(
+    r"\b(?:continues?|remains?|proceeds?|proceeded|goes\s+on|(?:is|are|will\s+be|was|were)\s+(?:open|"
+    r"available|held|conducted))\b",
+    re.I,
+)
+_STOPS = re.compile(
+    r"\b(?:no|not|never|cannot|cancel\w*|postpon\w*|suspend\w*|clos\w+|only|unless|without)\b", re.I
+)
+_CLAUSES = re.compile(r"[,;]\s*(?:and|but|while)\s+|;\s+|(?<=[.])\s+")
+
+
+_ASKS_DUTY = re.compile(
+    r"^\W*(?:do|does|must|should|is|are)\b.*\b(?:have\s+to|must|need|needed|necessary|required|"
+    r"mandatory|compulsory|obliged)\b|^\W*must\b",
+    re.I,
+)
+_DUTY = re.compile(
+    r"\b(?:must|minimum|required|mandatory|compulsory|shall|needs?\s+to|have\s+to|has\s+to)\b", re.I
+)
+_NO_DUTY = re.compile(
+    r"\b(?:not|no|n't)\s+(?:\w+\s+)?(?:required|necessary|needed|need|have|has|mandatory|compulsory)\b"
+    r"|\boptional\b|\bexempt",
+    re.I,
+)
+
+
+def _against_the_duty(text: str, question: str) -> bool:
+    """ "No, a CGPA of 8.00 without any backlog is required", asked "must I be free of
+    backlogs?": the reason says that it is a duty."""
+    rest = _MARKER.sub(" ", text)
+    return bool(
+        _ASKS_DUTY.search(question) and _DUTY.search(rest) and not _NO_DUTY.search(rest)
+        and len(_stems(question) & _stems(rest)) >= 2
+    )  # fmt: skip
+
+
+def without_wrong_no(text: str, question: str) -> str:
+    """D99: "No, classes are cancelled, and the conferences will continue", asked whether the
+    conferences took place. The part about them says that they go on: the No goes, the reason
+    stays."""
+    verdict = _VERDICT.match(text)
+    if not verdict or verdict[1].lower() != "no" or _ASKS_BAN.search(question):
+        return text
+    asked = _stems(question)
+    parts = _CLAUSES.split(text[verdict.end() :])
+    counts = [len(_stems(_MARKER.sub(" ", p)) & asked) for p in parts]
+    best = max(counts, default=0)
+    about = [p for p, n in zip(parts, counts, strict=True) if n == best]
+    goes_on = best >= 2 and all(_GOES_ON.search(p) and not _STOPS.search(p) for p in about)
+    if not goes_on and not _against_the_duty(text[verdict.end() :], question):
+        return text
+    rest = text[verdict.end() :].lstrip(" ,.:")
+    return rest[:1].upper() + rest[1:]
 
 
 def unsound(text: str, question: str) -> bool:

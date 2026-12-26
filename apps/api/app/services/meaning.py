@@ -216,21 +216,94 @@ def _shared(thing: str, name: str) -> float:
     return sum(w in have or _code(w, have) for w in words) / len(words) if words else 0.0
 
 
+_KINDS = words_of("fee form number office committee policy list programme")
+_NTH = re.compile(r"\b(\d+)(?:st|nd|rd|th)\b", re.I)
+
+
+def other_number(thing: str, name: str) -> bool:
+    """D99: the "7th semester" is not the 1st, the 3rd or the 5th one."""
+    asked, printed = set(_NTH.findall(thing)), set(_NTH.findall(name))
+    return bool(asked and printed and not asked & printed)
+
+
+# "which timetable ... on DATE", "did the workshop take place on DATE": not "is it on DATE?"
+_WITH_DAY = re.compile(r"^\W*(?:what|which|who|whose|why|how|did)\b", re.I)
+
+
+def _other_time(question: str, plan: Plan, texts: Sequence[str]) -> bool:
+    """D99: "Which timetable is followed on 2 December 2026?" was answered with a row of
+    December 2025, "the break in January 2027" with the one of the next winter. All found
+    dates lie far from the time the question names. A check of a date wants to see just that."""
+    if _CHECKING.search(question):
+        return False
+    asked = [f.day for f in find_dates(question)]
+    asked += [d for m in _MONTH_YEAR.finditer(question) for d in _month(m)]
+    days = [d for f in plan.facts for r in f.rows for d in r.days]
+    if not asked or not days:
+        return False
+    if all(abs((a - d).days) > FAR_DAYS for a in asked for d in days):
+        return True
+    # "Which timetable is followed on 2 December?": the day is what sets the answer apart, and
+    # a sentence elsewhere names it with the thing asked for
+    named = {f.day for f in find_dates(question)}
+    if not named or not _WITH_DAY.search(question) or named & set(days):
+        return False
+    if any(min(r.days) < d < max(r.days) for d in named for f in plan.facts for r in f.rows):
+        return False
+    words = words_of(MONTH_NAME.sub(" ", question))
+    return any(
+        len(words & words_of(piece)) >= 1 and named & {f.day for f in find_dates(piece)}
+        for piece in texts
+    )
+
+
+FAR_DAYS = 200
+_MONTH_YEAR = re.compile(
+    r"\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?\s+(20\d\d)\b", re.I
+)
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+
+
+def _month(m: re.Match) -> list[dt.date]:
+    return [dt.date(int(m[2]), _MONTHS.index(m[1].lower()) + 1, day) for day in (1, 28)]
+
+
+def _whom_left(question: str, plan: Plan, text: str) -> bool:
+    """D99: "MBA students: when are the exams?" and the rows found say nothing of MBA, while
+    another piece of the documents does: they are not the rows asked for."""
+    rows = " ".join(f"{r.about} {r.text} {f.group}" for f in plan.facts for r in f.rows)
+    titles = " ".join({r.hit.document.title or "" for f in plan.facts for r in f.rows})
+    known = f"{rows} {titles}"
+    groups = {g for g in _GROUP.findall(question) if not re.fullmatch(r"AY|ERP|CGPA|I|AM|PM", g)}
+    return any(
+        not re.search(rf"\b{g}\b", known)
+        and re.search(rf"\b{g}\b", text)
+        and not (len(g) <= 6 and initials_have(g.lower(), known))
+        for g in groups
+    )
+
+
+_GROUP = re.compile(r"\b[A-Z]{2,6}\b")
+
+
 def _rows_for(
     thing: str, rows: Sequence[Row], vectors: Mapping[str, Sequence[float]], names: frozenset[str]
 ) -> list[Row]:
     """The row that means this thing; all rows of a series when the thing names none of them
     ("the CLA marks"). []: nothing is close enough."""
     rated = []
-    limit = CLOSE_COMMON if words_of(thing) <= COMMON_WORDS else CLOSE_WITH_WORDS
+    asked = words_of(thing)
     for row in rows:
         if other_kind(thing, row.name) or only_for(row.name) - words_of(thing):
             continue
-        if about_it(thing, row.name):
+        if about_it(thing, row.name) or other_number(thing, row.name):
             continue
         if _names_missing(names, row):
             continue
         near, shared = _near(vectors[thing], vectors[row.name]), _shared(thing, row.name)
+        # D99: "re-evaluation fee" and "readmission fee" share only the word "fee"
+        plain_only = asked & words_of(row.name) <= COMMON_WORDS | _KINDS
+        limit = CLOSE_COMMON if asked <= COMMON_WORDS or plain_only else CLOSE_WITH_WORDS
         if near >= CLOSE_ALONE or (near >= limit and shared >= 0.5):
             rated.append((near + 0.15 * shared, row))
     if not rated:
@@ -263,7 +336,7 @@ _DATE_WORD = re.compile(
 # "printed weekday differs from the real one", "is it right?": the words of a check of dates
 _CHECKING = re.compile(
     r"\b(?:wrong\w*|incorrect\w*|correct\w*|right|real|actual\w*|true|valid|invalid|mistak\w*|"
-    r"errors?|typos?|misprint\w*|(?:mis)?match\w*|differ\w*|disagree\w*|agree\w*|fits?|"
+    r"errors?(?!\s+(?:codes?|messages?|numbers?))|typos?|misprint\w*|(?:mis)?match\w*|differ\w*|disagree\w*|agree\w*|fits?|"
     r"inconsisten\w*|contradict\w*|impossible|suspicious|anomal\w*|check\w*|verif\w*|"
     r"galat|sahi)\b",
     re.I,
@@ -806,6 +879,8 @@ async def find(
     if kind == "wrong_dates" and not _CHECKING.search(question):
         return out  # D92: "why was 3 November a holiday?" got a report about all dates
     best: Plan | None = None
+    texts = [h.chunk.content for hits in pieces.values() for h in hits]
+    everything = " ".join(texts)
     for hits in pieces.values():
         rows = rows_of(hits)
         if not any(r.cells for r in rows):
@@ -833,6 +908,10 @@ async def find(
         own_year = find_dates(question) or of_the_year(question, plan, titles=True)
         if plan.kind == "fields" and not own_year:
             continue  # D95: "Convocation 2028" is not the one of 2027
+        if plan.kind == "fields" and (
+            _other_time(question, plan, texts) or _whom_left(question, plan, everything)
+        ):
+            continue
         if best is None or len(plan.missing) < len(best.missing):
             best = plan
         if plan.complete:

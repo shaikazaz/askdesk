@@ -1500,3 +1500,15 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Tests:** test_row_questions.py (invented calendar, with negative ones).
 **Interview Q1:** *How did you measure it fairly?* I wrote each set of questions before I asked it, and counted only the first try. After a fix the same set proves nothing new, so I wrote another one.
 **Interview Q2:** *The script said 36 right, you say 34. Why?* The script looks for the right words. Two answers had them by chance: one never said the number of days, one had two rows nobody asked for. So I read every answer too.
+
+## Weak answers from other documents (D99, 2026-12-26)
+**Feature/why:** The calendar was good, other PDFs were not: 29 of 44 new questions right. The small AI compared numbers wrongly ("70% is more than 75%"), named things that stand nowhere, or said "not found" while a sentence said it.
+**How it works:**
+- `services/limits.py`: `by_range` (value and printed range), `percent_row` (the table row of the asked kind), `right_comparison`.
+- `services/quoted_rule.py`: `best_sentence_first`, `made_up`, `said_there`, `denied_but_said`, `all_of_them`, `right_line`.
+- `services/short_answer.py`: `said_clearly`, `by_sentence`, `length_notes`, `worth_a_second_look`. `services/answer.py`: `from_a_sentence`, the last look before "not found".
+- `services/holidays.py`: `_made_working`. `services/plan.py`: `_changed_by`. `services/row_questions.py`: `by_edge_day`, `by_move`. `services/verdict.py`: `without_wrong_no`, `_against_the_duty`.
+**Limits:** English wordings. The AI writes most of these answers, so the same question can come out differently another time.
+**Tests:** test_other_documents.py (invented documents, with negative ones).
+**Interview Q1:** *Why does code compare the numbers and not the AI?* A 3B model reads both numbers right and still picks the wrong word between them. Comparing two numbers needs no judgement, so code does it and is always right.
+**Interview Q2:** *What did repeating the old questions show?* One new check refused right answers that only had the wrong source number, and all tests were green. The old questions found it. So I repeat them before each commit.

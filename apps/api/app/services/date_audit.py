@@ -18,7 +18,7 @@ from app.services.datecheck import WEEKDAY_FULL, find_dates
 from app.services.rows import Row
 
 _CHECK = re.compile(
-    r"\b(?:inconsisten\w*|invalid|incorrect|wrong\w*|mistakes?|errors?|misprint\w*|typos?|"
+    r"\b(?:inconsisten\w*|invalid|incorrect|wrong\w*|mistakes?|errors?(?!\s+(?:codes?|messages?|numbers?))|misprint\w*|typos?|"
     r"impossible|mismatch\w*|printing|suspicious|anomal\w*|contradict\w*)\b",
     re.I,
 )

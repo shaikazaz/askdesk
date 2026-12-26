@@ -21,6 +21,7 @@ import re
 from collections.abc import Mapping, Sequence
 
 from app.services.calculations import _WORDS as NUMBER_WORDS
+from app.services.limits import by_range
 from app.services.periods import Period
 from app.services.plan import (
     Fact,
@@ -442,6 +443,7 @@ def _by_window(question: str, rows: Sequence[Row], years: set[int] | None) -> Pl
 
 _READERS = (
     *ROW_READERS,
+    by_range,
     _by_days_from,
     _by_two_dates,
     _by_first,

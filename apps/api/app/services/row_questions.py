@@ -25,7 +25,7 @@ from app.services.plan import (
     without_months,
     words_of,
 )
-from app.services.rows import UNSURE, Row, last_day, plain
+from app.services.rows import UNSURE, Row, last_day, old_and_new, plain
 from app.services.window import (
     _NAMES,
     Window,
@@ -278,7 +278,63 @@ def by_edges(question: str, rows: Sequence[Row], years: set[int] | None) -> Plan
     return Plan("list", [fact_of(r, None) for r in fits], lead=f"{title}, {say}: {entries}.")
 
 
-READERS = (by_sure, by_doubt, by_office, by_deadlines, by_edges)
+# --- moved by how many days? (D99) --------------------------------------------------------------
+
+_MOVED = re.compile(
+    r"\b(?:moved|postponed|delayed|shifted|pushed(?:\s+back)?|extended|advanced|rescheduled|"
+    r"brought\s+forward|changed)\b",
+    re.I,
+)
+_HOW_FAR = re.compile(
+    r"\b(?:by\s+)?how\s+(?:many\s+(?:calendar\s+)?(?:days?|weeks?)|much|long|far)\b", re.I
+)
+
+
+def by_move(question: str, rows: Sequence[Row], years: set[int] | None) -> Plan | None:
+    """ "By how many days was the result moved?": the row prints an earlier and a revised date."""
+    if not _MOVED.search(question) or not _HOW_FAR.search(question):
+        return None
+    both = [r for r in rows if len(old_and_new(r)) == 2]
+    found = rows_called(_HOW_FAR.sub(" ", _MOVED.sub(" ", question)), both)
+    if not found or len(found) > MAX_SHOWN:
+        return None
+    facts = []
+    for row in found:
+        old, new = old_and_new(row)
+        n = (new - old).days
+        way = "later" if n > 0 else "earlier"
+        text = f"{row.name}: from {old:%d.%m.%Y} to {new:%d.%m.%Y}, {abs(n)} days {way}"
+        facts.append(Fact("", text, (row,), True))
+    return Plan("gap", facts)
+
+
+_EDGE_ON = re.compile(
+    r"^\W*(?:which|what)\s+(?P<what>[\w\s/&-]+?)\s+(?:will\s+)?"
+    r"(?P<edge>start|begin|commence|end|finish)(?:s|ing|es)?\s+on\s+(?P<day>.+)$",
+    re.I,
+)
+
+
+def by_edge_day(question: str, rows: Sequence[Row], years: set[int] | None) -> Plan | None:
+    """D99: "Which exams start on 5 January 2027?": every row of that first day."""
+    m = _EDGE_ON.search(question)
+    days = [w.start for w in days_named(m["day"], years)] if m else []
+    if not m or len(days) != 1:
+        return None
+    wanted = words_of(m["what"]) - EVENT_WORDS
+    first = m["edge"].lower() in ("start", "begin", "commence")
+    fits = [
+        r
+        for r in {r.text: r for r in rows if r.cells and r.days}.values()
+        if (r.days[0] if first else last_day(r.days)) in days and wanted <= words_of(r.about)
+        and (len(r.days) > 1 or not first)
+    ]  # fmt: skip
+    if not fits or len(fits) > MAX_SHOWN:
+        return None
+    return Plan("list", [fact_of(r, None) for r in fits])
+
+
+READERS = (by_edge_day, by_sure, by_doubt, by_office, by_deadlines, by_edges, by_move)
 
 
 # --- a meeting is no deadline -------------------------------------------------------------------
