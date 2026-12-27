@@ -7,9 +7,11 @@ The pipeline, one step after the other:
                       complete already skips this AI call
  3. verified answers  a near-identical question that staff approved before
  4. find_evidence     hybrid search through the one permission filter, then what the AI reads
- 5. stop early        nothing close enough, or the rules differ by branch: no AI call
+ 5. stop early        nothing close enough, or the rules differ by branch: no AI call.
+                      Wrong dates in a document and days between two dates: Python answers
  6. stream_draft      ONE AI call: it understands the question and writes the answer
- 7. checked_answer    calculations by Python, every sentence checked against its source
+ 7. checked_answer    calculations by Python, every sentence checked against its source, and
+                      a list compared with the table rows that code chose
  8. finish            save the answer and send "done"
 
 Events (E4): meta, token, citation, done, error. Exactly one of done / error ends a stream.
@@ -72,6 +74,13 @@ from app.services.reading import Reading, read_documents
 from app.services.retrieve import Retrieval, retrieve
 from app.services.rewrite import rewrite_question, stands_alone
 from app.services.search import SearchHit
+from app.services.table_answers import (
+    date_problems,
+    duration,
+    forgotten_duration,
+    missing_rows,
+    row_list,
+)
 
 __all__ = ["AskContext", "Event", "Outcome", "Viewer", "answer_events", "message_origin"]
 
@@ -387,11 +396,19 @@ async def checked_answer(ctx: AskContext, found: Found, draft: Draft) -> Outcome
         ctx.trace["attempts"].append(
             {"provider": draft.provider, "model": draft.model, "raw_answer": draft.text}
         )
+    if problem in ("check_removed", "no_citation") and (rows := row_list(found.reading)):
+        return await by_code(ctx, rows, found.context, checks=checks, **saved)
     if problem:
         return await nothing_found(ctx, found, reason=problem, checks=checks, **saved)
 
     sources = found.context.by_number()
     text = fill_in(grounded.text)
+    added, complete = missing_rows(text, found.reading)
+    parts = [text, added, forgotten_duration(found.question, text)]
+    text = "\n\n".join(part for part in parts if part)
+    cut = draft.cut and not complete
+    if added:
+        checks["rows_added"] = added.count("\n- ")
     valid = check_citations(text, set(sources)).valid
     cited = [sources[n] for n in valid]
     contents = [source.content for source in cited]
@@ -402,7 +419,7 @@ async def checked_answer(ctx: AskContext, found: Found, draft: Draft) -> Outcome
         warnings = date_warnings(text, contents)
         checks["date_warnings"] = len(warnings)
         extra += warnings
-    if draft.cut:
+    if cut:
         extra.append(CUT_MESSAGE)
     if for_whom := audience_notes(cited, found.asker, shown):
         extra.append("\n".join(for_whom))
@@ -423,9 +440,29 @@ async def checked_answer(ctx: AskContext, found: Found, draft: Draft) -> Outcome
         citations=citations,
         checks=checks,
         backup_provider=[(c.provider, c.model) for c in first] != [(draft.provider, draft.model)],
-        partial=bool(missing) or draft.cut,
+        partial=bool(missing) or cut or bool(added and not complete),
         offer_coordinator=bool(missing),
         **saved,
+    )
+
+
+async def by_code(
+    ctx: AskContext, text: str, context: Context, *, checks: dict | None = None, **saved
+) -> Outcome:
+    """An answer that Python wrote from table rows, with the sources it names."""
+    note_route(ctx, "code")
+    sources = context.by_number()
+    valid = check_citations(text, set(sources)).valid
+    shown = shown_numbers(text, valid)
+    citations = await annotate_citations(
+        ctx.session,
+        ctx.viewer,
+        text,
+        [sources[n].citation() | {"shown": shown[n]} for n in valid],
+        preview=ctx.preview_drafts,
+    )
+    return Outcome(
+        "answer", text, citations=citations, checks=(checks or {}) | {"by_code": True}, **saved
     )
 
 
@@ -590,6 +627,16 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         ]
         yield await finish(ctx, Outcome("clarify", ask, suggestions=places))
         return
+    if checked := date_problems(standalone, found.reading):
+        outcome = await by_code(ctx, *checked)
+    elif counted := duration(standalone, found.reading):
+        outcome = await by_code(ctx, counted, found.context)
+    else:
+        outcome = None
+    if outcome is not None:
+        yield Event("token", {"text": outcome.content})
+        yield await finish(ctx, outcome)
+        return
     if not await use_llm(ctx):
         for event in await _verified_or(ctx, standalone, vector, "daily_cap", cap_reached):
             yield event
@@ -608,6 +655,8 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
             error_code=f"llm_{exc.reason}",
             retry_after=math.ceil(exc.wait) if exc.wait else None,
         )
+        if rows := row_list(found.reading):  # the rows are known without the AI
+            down = await by_code(ctx, rows, found.context)
         for event in await _verified_or(ctx, standalone, vector, "outage", down):
             yield event
         return

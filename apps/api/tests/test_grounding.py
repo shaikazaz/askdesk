@@ -344,3 +344,26 @@ def test_a_conclusion_with_something_new_is_dropped(claim):
 def test_a_conclusion_after_a_dropped_sentence_goes_too():
     out = check("The Staff Cup costs 900 [S1]. So the range is not right.", CUP, question="range")
     assert out.kept == 0
+
+
+# --- D103: pages, headings, calculations --------------------------------------------------------
+
+
+def test_the_page_of_a_cited_source_needs_no_other_proof():
+    sources = {1: src(1, "The fair is on 3 March 2031.", page=9)}
+    for right in ("The fair is on 3 March 2031 (page 9) [S1].", "Fair: 3 March 2031, p. 9 [S1]"):
+        assert ground_answer(right, sources).kept == 1
+    assert ground_answer("The fair is on 3 March 2031 (page 8) [S1].", sources).kept == 0
+
+
+def test_a_list_of_names_is_no_list_of_headings():
+    table = "Table columns: Occasion | Date\nChristmas | 25.12.2031\nNew Year | 01.01.2032"
+    out = check("- Christmas [S1]\n- New Year [S1]", table)
+    assert out.kept == 2
+
+
+def test_a_calculation_takes_the_source_of_the_sentence_before():
+    table = "Table columns: What | Date\nBreak | 01.06.2031 to 30.06.2031"
+    fact = "The break is from 01.06.2031 to 30.06.2031 [S1]."
+    assert check(f"{fact}\nTotal: {{{{days: 2031-06-01, 2031-06-30}}}}", table).kept == 2
+    assert check(f"{fact}\nTotal: {{{{days: 2031-06-01, 2031-07-30}}}}", table).kept == 1

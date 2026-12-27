@@ -6,7 +6,8 @@ wrong. Only facts a calendar or the table itself proves, no guessing and no AI:
 - a day that does not exist: 31.09.2027;
 - a weekday that does not fit: "03.03.2025, Wednesday" was a Monday;
 - an end before its start: "31.12.2026 01.01.2026";
-- a year or month that does not fit a table that is otherwise in date order."""
+- a year or month that does not fit a table that is otherwise in date order;
+- a printed total that is not the sum of its row ("Total Days: 4, 20, 20 ... 91")."""
 
 import calendar
 import datetime as dt
@@ -148,9 +149,41 @@ def _fits(day: dt.date, low: dt.date, high: dt.date) -> bool:
     return (low - moved).days <= _FAR and (moved - high).days <= _FAR
 
 
+def _number(cell: str) -> int | None:
+    return int(cell) if re.fullmatch(r"\d+", cell.strip()) else None
+
+
+def _totals(rows: Sequence[Row]) -> dict[int, str]:
+    """{row: reason} for a row "Total ..." whose last column is a total too."""
+    out: dict[int, str] = {}
+    for i, row in enumerate(rows):
+        names, cells = list(row.cells), list(row.cells.values())
+        if len(cells) < 4 or not re.match(r"(?:grand )?total\b", cells[0], re.I):
+            continue
+        numbers = [_number(c) for c in cells[1:]]
+        if None in numbers or not re.search(r"\btotal\b", names[-1], re.I):
+            continue
+        *parts, printed = numbers
+        if sum(parts) == printed:
+            continue
+        why = (
+            f"the values from {names[1]} to {names[-2]} add up to {sum(parts)}, "
+            f"but the printed total is {printed}"
+        )
+        above = [
+            _number(r.cells.get(names[-1], ""))
+            for r in rows[:i]
+            if r.table == row.table and r.cells
+        ]
+        if above and None not in above and sum(above) == printed:
+            why += f" (the rows above it do add up to {printed})"
+        out[i] = why
+    return out
+
+
 def audit(rows: Sequence[Row]) -> tuple[list[tuple[Row, str]], int]:
     """([(row, what looks wrong)], how many dates were read)."""
-    placed = _out_of_place(rows)
+    placed, totals = _out_of_place(rows), _totals(rows)
     out, read = [], 0
     for i, row in enumerate(rows):
         read += len(_NUMERIC.findall(row.text)) or len(find_dates(row.text))
@@ -161,6 +194,8 @@ def audit(rows: Sequence[Row]) -> tuple[list[tuple[Row, str]], int]:
             reasons.insert(0, f"it is printed as {a} to {b}: it ends before it starts")
         if i in placed and (reasons or placed[i][1]):
             reasons.append(placed[i][0])
+        if i in totals:
+            reasons.append(totals[i])
         if reasons:
             out.append((row, "; ".join(reasons)))
     return out, read

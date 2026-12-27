@@ -57,16 +57,20 @@ question -> search -> what the AI reads -> ONE AI call -> Python: calculate, che
    rank, through the one permission filter. Relative dates are resolved in code (`dates.py`).
    An older edition leaves when the amended one is published too (`editions.py`).
 5. **What the AI reads** (`reading.py`): short documents completely; of long ones the closest pieces and
-   table rows, best first, then rows of the months it names. When the question names a group of a
-   table ("Department of Physics") or a "quoted word", Python picks exactly those rows. Tables are
+   table rows, best first, then rows of the months it names. `row_filter.py` picks the rows that the
+   question describes: a group of a table ("Department of Physics"), a "quoted word", a printed
+   label ("(Tentative)", in a row or in the title of the table), days or months. Tables are
    written short: the column names once, then the values. At most about 4,000 tokens.
+   **Python alone** (`table_answers.py`) answers "which dates or totals are wrong?"
+   (`date_audit.py`) and "how many days from ... to ...?": no AI call.
 6. **The AI call** (`prompts/answer_v10.txt`): it understands the question, chooses the facts, handles
    conditions and conflicts, and marks every sentence with its source [S1]. It never calculates: it
    writes a tag such as `{{days: 2026-08-03, 2026-11-30}}`.
 7. **Calculate** (`calculate.py`): Python puts the result in the place of the tag.
 8. **Check** (`citations.py`, `grounding.py`, `datecheck.py`): a sentence leaves when its source does
    not exist, or does not have its numbers and dates, or when it joins a date with a department or
-   semester of another row. A wrong weekday in a document gets a note.
+   semester of another row. A wrong weekday in a document gets a note. When the question asks for a
+   list, Python adds the rows that the AI forgot, or says how many are missing.
 9. **Save** (`answer_record.py`): the answer, its sources and the checks. Nothing left: "not found" with
    the closest documents and the advice to ask the department office.
 

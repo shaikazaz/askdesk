@@ -7,6 +7,16 @@ Exceptions, asked for by the owner: new screens on 2026-12-23 (D84), a simpler a
 ## Current
 Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fixed or decided (DECISIONS D63-D74, pending the owner), and the Groq checks from 8B are run. The building work is finished. Then the Principal Engineering Review Panel (2026-12-22): docs/review/PANEL-REVIEW.md, 9 small fixes, D75-D78. Next: the owner's hand check (docs/HUMAN-CHECKS.md), the decisions table, then hosting and the deploy (Prompt 10).
 
+## Python does the exact work on tables (2026-12-27, D103)
+- [x] Rows are chosen by exact days, months, group, quoted word or printed label ("(Tentative)"), also over many pages and in the title of a table
+- [x] A list is compared with the table: forgotten rows are added, or the answer says that it is not complete
+- [x] "Which dates or weekdays are wrong?" and "how many days from ... to ...?" are answered without the AI; totals are checked too
+- [x] Source check: page numbers, a department above a list, a calculation below its dates
+- [x] Tests: API 2,865 passed, 0 failed, 40 skipped. Web tests and Playwright not run (no web file changed)
+- [x] Offline, other PDFs: the same facts reach the AI as before (12 of 13, 17 of 18, 23 of 24)
+- [ ] Not measured with Groq yet: the owner's 10 questions were replayed with written replies, not with the real AI
+- [ ] Owner: approve D103
+
 ## The weak joints of the pipeline (2026-12-27, D102)
 - [x] A complete question in a chat costs one AI call, not two
 - [x] Rows that the question names (a department, a quoted word) are picked by Python, in any PDF; best matches before month rows; month ranges

@@ -14,7 +14,8 @@ The AI's answer is read sentence by sentence (a list line counts as one sentence
 3. A sum the AI wrote itself ("500 - 200 = 300") is worked out again by Python.
 4. It must share words with its source: some when it has a checked number, more when not.
 5. What a sentence joins with a date must stand in a table row with that date: a group ("Robot
-   Day, Department of Physics, 17 December") and the heading ("odd" or "even semester").
+   Day, Department of Physics, 17 December") and the heading ("odd" or "even semester"). A line
+   of the answer that only names a group counts for the list below it.
 
 A number from the student's question ("40 classes") needs no source, but it proves nothing on
 its own: "Yes, 65% is enough [S1]" is dropped when S1 does not say so.
@@ -40,6 +41,9 @@ _ABBREVIATION_END = re.compile(
 _LIST_ITEM = re.compile(r"^\s*(?:[-*\u2022]|\d{1,2}[.)]|[a-z][.)])\s+")
 _TABLE_RULE = re.compile(r"^\s*\|?[\s:|-]*-{2,}[\s:|-]*$")
 _HEADING = re.compile(r"^\s*(?:#{1,6}\s+.+|\*\*[^*]*[^*.!?]\*\*\s*:?|.+:)\s*$")
+_PAGES = re.compile(
+    r"\b(?:pages?|pp?\.|pg\.?)\s*((?:\d+(?:\s*(?:-|\u2013|,|and|&|to)\s*)?)+)", re.I
+)
 _SOURCE_LINE = re.compile(r"^\W*sources?\W*(?:\[S\d+\]\W*)+$", re.I)
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 _FULL_HOUR = re.compile(r"(?<=\d)[:.]00(?=\s*(?:[ap]\.?m|noon|hrs|hours))", re.I)
@@ -258,6 +262,7 @@ class Checker:
         self.groups = {
             cell for (_, cell), times in seen.items() if times > 1 and len(_words(cell)) > 1
         }
+        self.under = ""  # the group that heads this part of the answer
         self.question = facts_of(question)
         self.question_words = _words(question)
         self.trusted = facts_of(trusted)  # today's date and "tomorrow = ...", from AskDesk
@@ -265,6 +270,7 @@ class Checker:
     def unsupported(self, sentence: str, cited: Iterable[int]) -> list[str]:
         """The numbers and dates of the sentence that none of the cited sources has."""
         plain = _LIST_ITEM.sub("", _MARKER.sub(" ", sentence))
+        plain = self._without_pages(plain, cited)
         said = facts_of(plain)
         given = [self.facts[n] for n in cited] + [self.trusted]
         if _ISSUED.search(plain):  # "Circular 10 dated 18 Nov 2026"
@@ -286,6 +292,23 @@ class Checker:
             self._of_another_row(plain, cited)
         )
 
+    def _without_pages(self, plain: str, cited: Iterable[int]) -> str:
+        """ "(page 9)" is right when a cited source stands on page 9: the page is in the label
+        of a source, not in its text."""
+        pages = {self.sources[n].page for n in cited}
+
+        def right(m: re.Match[str]) -> bool:
+            return {int(p) for p in re.findall(r"\d+", m[1])} <= pages
+
+        return _PAGES.sub(lambda m: " " if right(m) else m[0], plain)
+
+    def group_named(self, line: str) -> str:
+        """The table cell that a line without a fact of its own names: "**Department of Physics**
+        [S3]" stands above the events of that department."""
+        text = _ANY_WORD.findall(_MARKER.sub(" ", line).lower())
+        cells = (c for rows in self.rows.values() for r in rows for c in r.cells)
+        return next((c for c in cells if text and _ANY_WORD.findall(c.lower()) == text), "")
+
     def _of_another_row(self, plain: str, cited: Iterable[int]) -> list[str]:
         """What the sentence joins with a date although no row has both: a group ("Department
         of Physics"), or the heading of a similar table ("Odd Semester", "Even Semester").
@@ -300,8 +323,11 @@ class Checker:
             dated += found
             if found and all(self._other_heading(plain, r.heading) for r in found):
                 wrong.append(found[0].heading)
-        texts = [" | ".join(r.cells).lower() for r in dated]
+        # several rows can have the same day: the one whose name the sentence says
+        by_name = [r for r in dated if r.name and r.name.lower() in plain.lower()]
+        texts = [" | ".join(r.cells).lower() for r in by_name or dated]
         named = [g for g in self.groups if g.lower() in plain.lower()]
+        named = named or [self.under][: bool(self.under)]
         wrong += [g for g in named if texts and not any(g.lower() in t for t in texts)]
         return list(dict.fromkeys(wrong))
 
@@ -404,6 +430,8 @@ class Checker:
     def conclusion(self, sentence: str, before: list[int]) -> list[int] | None:
         """The source of a sentence without a marker that only draws a conclusion from the
         sentence before it: it compares or explains, and has no fact and no topic of its own."""
+        if before and TAG.search(sentence) and not self.unsupported(sentence, before):
+            return before  # Python calculates with the dates of the sentence before
         words = _ANY_WORD.findall(sentence.lower())
         topics = _words(" ".join(w for w in words if w not in _LOGIC))
         if not before or not _LOGIC & set(words):
@@ -493,6 +521,14 @@ def _covering(units: list[str], at: int, sources: Mapping[int, Source]) -> list[
     return _cited(first, sources) if _MARKER.sub("", first).rstrip().endswith(":") else []
 
 
+def _heads_a_list(line: str, following: str | None) -> bool:
+    """Does this line stand above a list? "- Christmas [S1]" in a list of names does not."""
+    if following is None or not _LIST_ITEM.match(following):
+        return False
+    deeper = len(following) - len(following.lstrip()) > len(line) - len(line.lstrip())
+    return deeper or not _LIST_ITEM.match(line)
+
+
 def _tables_as_lists(text: str) -> str:
     """ "| Regular | 4 January |" below "| Type | Start |" -> "- Regular: Start: 4 January":
     each row can be checked, and shown, on its own."""
@@ -550,13 +586,18 @@ def ground_answer(
         else:
             result.dropped_ungrounded += 1
 
+    every_line = [x for x in text.splitlines() if x.strip()]
+    following = dict(enumerate(every_line[1:]))
+    line_number = -1
     for block in re.split(r"\n\s*\n", text):
         lines = [x for x in block.splitlines() if x.strip()]
         rows = [[x] if _LIST_ITEM.match(x) else split_sentences(x) for x in lines]
         units = [u for row in rows for u in row]
         kept_lines: list[str] = []
         at = 0
-        for row in rows:
+        for line, row in zip(lines, rows, strict=True):
+            line_number += 1
+            heads = _heads_a_list(line, following.get(line_number))
             kept: list[str] = []
             for unit in row:
                 cited, at = _covering(units, at, sources), at + 1
@@ -565,7 +606,11 @@ def ground_answer(
                 if _NOT_IN_DOCUMENTS.match(_MARKER.sub("", unit)):
                     kept += [f"Not in the documents: {part}." for part in missing_parts(unit)]
                     continue
+                if heads and len(row) == 1 and (group := checker.group_named(unit)):
+                    heading, checker.under = unit, group
+                    continue
                 if not _cited(unit, sources) and len(row) == 1 and _HEADING.match(unit):
+                    checker.under = ""
                     heading = "" if checker.unsupported(unit, sources) else unit
                     continue
                 calculated = can_calculate(unit)

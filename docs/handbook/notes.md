@@ -1553,3 +1553,15 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Tests:** test_reading.py, test_grounding.py, test_rewrite.py, test_llm_chain.py, test_health.py, test_compose.py, test_ask_api.py (a complete question in a chat is one AI call).
 **Interview Q1:** *Why does Python filter the rows and not the AI?* The AI got 60 rows and had to keep five. It forgot some and added others. A filter is exact work: compare one cell with one name. Python does it the same way every time, and the prompt gets shorter too.
 **Interview Q2:** *You changed the source check. How do you know it is not weaker now?* It accepts more only when a row proves the fact, and it refuses more: a date of the even semester in a sentence about the odd one got through before. Each new rule has a test with a wrong answer that must be refused.
+
+## Python does the exact work on tables (D103, 2026-12-27)
+**Feature/why:** the owner's second test got 14 of 20. The AI forgot an event, lost a calculation, and could not list what is "tentative" or which dates are wrong. These are exact jobs: filter, count, compare. So Python does them, and the AI explains.
+**How it works:**
+- `services/row_filter.py`: `records_of` makes a `Record` of each table row (cells, page, title of the table). `days_asked` and `months_asked` read the period in a question. `choose_rows` picks the rows. `is_list` is true only when the question asks for all of them and has no other condition.
+- `services/table_answers.py`: `missing_rows` compares the answer of the AI with these rows and adds what is missing. `row_list` shows the rows when the AI fails. `date_problems` and `duration` answer without the AI. `forgotten_duration` adds the number of days.
+- `services/date_audit.py`: `audit` finds days that do not exist, wrong weekdays, an end before its start, and (new, `_totals`) a total that is not the sum of its row.
+- `services/grounding.py`: `_without_pages` accepts the page of a cited source. `group_named` reads "Department of Physics" above a list as its heading.
+**Limits:** it needs tables that the reader could read as tables. A label must be printed in brackets. "All conferences of a department" has a condition that code can't be sure of, so there the AI decides alone.
+**Tests:** test_row_filter.py, test_table_answers.py, test_grounding.py (all with invented documents), test_real_calendar.py, test_calendar_regression.py.
+**Interview Q1:** *How do you know that a list is complete?* I don't trust the AI for that. Python picks the rows with a filter first. After the AI has written, Python looks for each row in the answer and adds the ones that are missing. If they are too many, the answer says that it is not complete.
+**Interview Q2:** *Why does the app not correct a wrong date?* The document is the official source, and AskDesk can't know which value is right. The date may be wrong, or the weekday. So it shows the printed value, says what the calendar says, and sends the reader to the office.
