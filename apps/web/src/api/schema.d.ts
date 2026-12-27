@@ -13,7 +13,9 @@ export interface paths {
         };
         /**
          * Health
-         * @description Liveness check: the API process is up. It does not touch the database.
+         * @description Liveness check: the API process is up. It does not touch the database. In development it
+         *     is 503 "old_code" while the process runs older code than the files on the disk, so
+         *     `docker compose ps` shows "unhealthy" (core/code_version.py).
          */
         get: operations["health_health_get"];
         put?: never;

@@ -7,6 +7,13 @@ Exceptions, asked for by the owner: new screens on 2026-12-23 (D84), a simpler a
 ## Current
 Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fixed or decided (DECISIONS D63-D74, pending the owner), and the Groq checks from 8B are run. The building work is finished. Then the Principal Engineering Review Panel (2026-12-22): docs/review/PANEL-REVIEW.md, 9 small fixes, D75-D78. Next: the owner's hand check (docs/HUMAN-CHECKS.md), the decisions table, then hosting and the deploy (Prompt 10).
 
+## Faster reading of PDFs with coloured text boxes (2026-12-28, D105)
+- [x] Paragraphs in coloured boxes are no longer read as tables: 37% less text to embed for the owner's 52-page rulebook
+- [x] The amended calendar gives exactly the same pieces as before
+- [x] Tests: API 2,875 passed, 0 failed, 40 skipped
+- [ ] Owner: a draft uploaded before this change is read again when its title or date is changed and saved
+- [ ] Owner: approve D105
+
 ## No right line is lost at the end (2026-12-27, D104)
 - [x] "Every entry marked tentative": 4 events and all 21 rows of the labelled table, with date and page (real Groq)
 - [x] Events of a department from August to December: 5 of 5, no event that starts in January (real Groq)

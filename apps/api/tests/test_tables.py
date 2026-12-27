@@ -1,5 +1,6 @@
 """Table parsing (SPEC C6): each table row becomes one searchable "Header: value" line."""
 
+from app.ingest import parsing
 from app.ingest.chunking import chunk_blocks
 from app.ingest.parsing import parse_document, parse_pdf, table_rows_to_text
 from app.services.files import PDF_MIME
@@ -301,3 +302,55 @@ def test_two_tables_side_by_side_do_not_share_a_title():
     assert title == 6 and "Lamps" in texts[7]
     assert {b.table_title for b in blocks[:6]} == {None}
     assert blocks[7].table_title == "Festivals on a weekend 2026"
+
+
+# --- D105: coloured text boxes are not tables -------------------------------------------------
+
+PARAGRAPH = "A student may take one more course with the approval of the adviser. " * 4
+
+
+def test_a_paragraph_is_never_the_name_of_a_column():
+    rows = [
+        [PARAGRAPH, "See the notes below."],
+        ["Course", "Credits"],
+        ["Physics", "6"],
+        ["Chemistry", "8"],
+    ]
+    lines = table_rows_to_text(rows)
+    assert lines[1:] == ["Course: Physics, Credits: 6", "Course: Chemistry, Credits: 8"]
+    assert lines[0].startswith("A student may take") and lines[0].endswith("notes below.")
+
+
+def test_only_paragraphs_stay_plain_text_and_are_written_once():
+    rows = [[PARAGRAPH, "One."], [PARAGRAPH + "Again.", "Two."]]
+    lines = table_rows_to_text(rows)
+    assert len(lines) == 2 and " ".join(lines).count("Again.") == 1
+
+
+def test_a_long_real_column_name_is_kept():
+    name = "Name of the event and of the department, school or directorate that organises it"
+    assert table_rows_to_text([["No", name], ["1", "Expo"]]) == [f"No: 1, {name}: Expo"]
+
+
+class _FakeTable:
+    bbox = (0, 0, 100, 100)
+    rows: tuple = ()
+
+    def __init__(self, rows):
+        self._rows = rows
+
+    def extract(self):
+        return self._rows
+
+
+def test_a_frame_around_a_page_of_text_is_not_a_table(monkeypatch):
+    frame = _FakeTable([["word " * 300, "a"], ["b", "c"]])
+    real = _FakeTable([["Course", "Credits"], ["Physics", "6"]])
+    monkeypatch.setattr(parsing, "_with_open_ends", lambda page, table: table)
+
+    class Page:
+        def find_tables(self):
+            return [frame, real]
+
+    found = parsing._ruled_tables(Page())
+    assert [t.rows for _, t in found] == [[["Course", "Credits"], ["Physics", "6"]]]

@@ -1577,3 +1577,12 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Tests:** test_table_answers.py, test_row_filter.py, test_grounding.py.
 **Interview Q1:** *How did you find the cause?* I kept the raw reply of the AI and compared it with the final answer. The missing line was in the raw reply. So the search and the AI were right, and our check was wrong.
 **Interview Q2:** *Why not make the check less strict?* It protects students from invented dates. I only told it two things it did not know: a marker can come without brackets, and a word from the row itself is no claim about another table. Wrong dates and wrong departments are still refused, and tests prove it.
+
+## Faster reading of PDFs with coloured text boxes (D105, 2026-12-28)
+**Feature/why:** a 52-page rulebook needed 2 min 24 s after its upload. Highlighted paragraphs were read as tables, and a whole paragraph was copied into every row as its "column names". That cost time and put long, wrong texts into the search.
+**How it works:**
+- `ingest/parsing.py`: `_has_paragraph` counts the words of a cell. `_ruled_tables` leaves out a frame with more than 250 words in one cell, so its text is read as normal text. `table_lines` and `_header_row` never take a cell with more than 30 words as the name of a column.
+**Limits:** small boxes with one or two lines can still be read as small tables. The embeddings are made one by one on the graphics card, so a long document still needs a minute or more.
+**Tests:** test_tables.py.
+**Interview Q1:** *How did you find out what was slow?* I measured each step: upload 1 second, reading 20 seconds, embeddings 2 minutes. Then I looked at the longest texts and saw the same paragraph in many of them.
+**Interview Q2:** *Why not simply send more texts at once?* I tried it, and it was not faster: the graphics card was already busy all the time. Less text was the only real saving in the code.

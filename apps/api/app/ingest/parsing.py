@@ -198,6 +198,14 @@ def _join_wrapped_cells(rows: list[list[str]], is_title: list[bool]) -> set[int]
     return joined
 
 
+_MAX_NAME_WORDS = 30  # a longer cell is a paragraph, not the name of a column
+_MAX_CELL_WORDS = 250  # about a third of a page: a frame around text, not a cell of a table
+
+
+def _has_paragraph(cells: Sequence[str | None], words: int) -> bool:
+    return any(len((c or "").split()) > words for c in cells)
+
+
 _SUM_ROW = re.compile(r"(?:grand\s+|sub)?-?totals?\b|note\b|sum\b", re.I)
 
 
@@ -255,8 +263,8 @@ def table_lines(rows: list[list[str | None]]) -> list[TableLine]:
       rows ("Marks" over "Internal | External"): D86. Values of one row under the same name
       stand together: "August-26: 3, 10, 17, 24, 31".
 
-    - The header is the first row with at least two different non-empty cells. Rows above
-      it (a table title) are kept as plain text.
+    - The header is the first row with at least two different non-empty cells and no
+      paragraph in them (D105). Rows above it (a table title) are kept as plain text.
     - A None in the first column is a cell merged with the one above (pdfplumber gives None
       for covered cells), so it takes the value from above: "Month: August" stays on every
       row of that month.
@@ -287,8 +295,15 @@ def table_lines(rows: list[list[str | None]]) -> list[TableLine]:
         return list(dict.fromkeys(c for c in row if c))
 
     joined = _join_wrapped_cells(filled, is_title)
-    header_at = next((i for i, r in enumerate(filled) if len(distinct(r)) >= 2), None)
-    if header_at is None:  # one column, or only title rows: plain lines
+    header_at = next(
+        (
+            i
+            for i, r in enumerate(filled)
+            if len(distinct(r)) >= 2 and not _has_paragraph(r, _MAX_NAME_WORDS)
+        ),
+        None,
+    )
+    if header_at is None:  # one column, only title rows or only paragraphs: plain lines
         return [TableLine(" ".join(distinct(r)), False, None) for r in filled]
     header = [_without_letter_gaps(c) for c in _spread(raws[header_at])]
     body_at = header_at + 1
@@ -445,6 +460,9 @@ def _ruled_tables(page) -> list[tuple[tuple, _Table]]:
         rows = [_with_whole_numbers(r) for r in table.extract()]
         if len(rows) < 2 or max((len(r) for r in rows), default=0) < 2:
             continue  # a box drawn around a paragraph is not a table
+        if any(_has_paragraph(r, _MAX_CELL_WORDS) for r in rows):
+            # D105: coloured text boxes give lines too; their text is read as normal text
+            continue
         edges = tuple(sorted({round(c[0]) for r in table.rows for c in r.cells if c}))
         found.append((table.bbox, _Table(rows, edges)))
     return found
@@ -459,7 +477,14 @@ _PERIOD = re.compile(
 
 def _header_row(rows: list[list[str | None]]) -> list[str | None] | None:
     """The row table_lines() takes the column names from."""
-    return next((r for r in rows if len({_clean(c) for c in r} - {""}) >= 2), None)
+    return next(
+        (
+            r
+            for r in rows
+            if len({_clean(c) for c in r} - {""}) >= 2 and not _has_paragraph(r, _MAX_NAME_WORDS)
+        ),
+        None,
+    )
 
 
 def _goes_on(before: _Table, header: list[str | None], table: _Table) -> bool:
