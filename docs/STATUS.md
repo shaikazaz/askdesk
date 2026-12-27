@@ -10,7 +10,7 @@ Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fi
 ## No right line is lost at the end (2026-12-27, D104)
 - [x] "Every entry marked tentative": 4 events and all 21 rows of the labelled table, with date and page (real Groq)
 - [x] Events of a department from August to December: 5 of 5, no event that starts in January (real Groq)
-- [x] Comparison of two semesters: both result dates (a saved reply of Groq through the new code; the free limit of the day ended before a live run)
+- [x] Comparison of two semesters: all five dates of each, with both result dates (real Groq)
 - [x] Tests: API 2,871 passed, 0 failed, 40 skipped. Web tests not run (no web file changed)
 - [ ] Owner: approve D104
 
