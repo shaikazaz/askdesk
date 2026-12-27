@@ -1957,6 +1957,13 @@ export interface components {
             /** Personal Data Confirmed At */
             personal_data_confirmed_at: string | null;
             /**
+             * Extraction
+             * @description D106: how well the pages were read: counts per status, and the pages to check
+             */
+            extraction?: {
+                [key: string]: unknown;
+            } | null;
+            /**
              * Created At
              * Format: date-time
              */

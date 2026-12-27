@@ -75,17 +75,28 @@ def clean_filename(name: str | None) -> str:
     return (base or "upload")[:255]
 
 
+def unreadable_pdf(exc: Exception) -> str:
+    """D106: what is wrong with a PDF that does not open, and what the person can do."""
+    reasons = (exc, exc.__cause__, exc.__context__, *exc.args)
+    names = {type(e).__name__ for e in reasons}
+    if names & {"PDFPasswordIncorrect", "PDFEncryptionError"}:
+        return (
+            "This PDF could not be read: it is password-protected. Save a copy without the "
+            "password and upload that."
+        )
+    return (
+        "This PDF could not be read. It may be damaged. Open it on your computer, save or print "
+        "it as a new PDF and upload that."
+    )
+
+
 def count_pages(data: bytes, kind: str) -> int | None:
     if kind == "pdf":
         try:
             with pdfplumber.open(io.BytesIO(data)) as pdf:
                 return len(pdf.pages)
         except Exception as exc:  # pdfminer raises many types for broken or locked files
-            raise FileRejected(
-                422,
-                "unreadable_file",
-                "We couldn't read this PDF. It may be damaged or password-protected.",
-            ) from exc
+            raise FileRejected(422, "unreadable_file", unreadable_pdf(exc)) from exc
     # DOCX has no fixed pages; Word saves its own count in docProps/app.xml.
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as z:

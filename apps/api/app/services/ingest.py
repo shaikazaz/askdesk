@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.logging import get_logger
+from app.ingest import quality
 from app.ingest.chunking import ChunkDraft, build_embed_text, chunk_blocks
 from app.ingest.ocr import make_ocr
 from app.ingest.parsing import OcrEngine, ParseError, parse_document
@@ -66,6 +67,7 @@ class Prepared:
     pii: dict[str, Any] | None
     pages_without_text: int
     ocr_pages: int = 0
+    extraction: dict[str, Any] | None = None  # D106: the status of the pages
 
 
 def prepare(
@@ -95,8 +97,20 @@ def prepare(
         build_embed_text(title, doc_date, c.section, c.content, c.table_header, c.table_title)
         for c in chunks
     ]
+    searched = {c.page for c in chunks}
+    for report in parsed.reports:
+        if report.page not in searched and any(
+            b.page == report.page and b.text.strip() for b in parsed.blocks
+        ):
+            report.add(quality.INCOMPLETE, "Too little text on this page: it is not searched.")
     return Prepared(
-        chunks, texts, parsed.page_count, pii, parsed.pages_without_text, parsed.ocr_pages
+        chunks,
+        texts,
+        parsed.page_count,
+        pii,
+        parsed.pages_without_text,
+        parsed.ocr_pages,
+        quality.summary(parsed.reports),
     )
 
 
@@ -245,6 +259,7 @@ async def ingest_document(
     if not personal_data_covered(confirmed, prepared.pii):
         doc.pii_confirmed_at = None
         doc.pii_confirmed_by = None
+    doc.extraction = prepared.extraction
     doc.pii_findings = prepared.pii
     doc.failure_reason = None
     change_status(doc, "draft")
@@ -257,6 +272,7 @@ async def ingest_document(
         pages_without_text=prepared.pages_without_text,
         ocr_pages=prepared.ocr_pages,
         personal_data=bool(prepared.pii),
+        page_status=(prepared.extraction or {}).get("counts"),
     )
     return "draft"
 
@@ -431,6 +447,7 @@ async def reingest_published(
         )
     )
     doc.page_count = prepared.page_count
+    doc.extraction = prepared.extraction
     doc.failure_reason = None  # an earlier reprocess note is no longer true (DO11)
     audit.record(
         session,

@@ -20,6 +20,7 @@ from PIL import Image, ImageChops, ImageFilter, ImageOps
 from app.core.config import Settings
 from app.core.logging import get_logger
 from app.ingest.grid import read_by_cells
+from app.ingest.quality import common_share
 
 log = get_logger("app.ingest.ocr")
 
@@ -27,6 +28,8 @@ MAX_PIXELS = 40_000_000  # about A3 at 300 DPI; bigger pages get a lower DPI
 MIN_DPI = 72
 MIN_WORD_CONFIDENCE = 40  # of 100: below it, a picture's shapes read as letters
 SURE_NUMBER_CONFIDENCE = 80  # for a number only the second look at a picture finds
+_ROTATE = re.compile(r"Rotate: (\d+)")
+READABLE_SHARE = 0.1  # of very common words; a page that lies on its side has almost none
 _NUMBER = re.compile(r"[-+]?\d[\d.,]*%?")
 
 
@@ -59,12 +62,21 @@ class TesseractOcr:
             return self.dpi
         return max(MIN_DPI, int(self.dpi * math.sqrt(MAX_PIXELS / pixels)))
 
-    def image_text(self, png: bytes, dpi: int, *extra: str) -> str:
+    def image_text(self, png: bytes, dpi: int, *extra: str, language: str | None = None) -> str:
         if self.binary is None:
             raise OcrError("Tesseract is not installed")
         try:
             result = subprocess.run(  # noqa: S603  # fixed program and arguments, no shell
-                [self.binary, "stdin", "stdout", "-l", self.language, "--dpi", str(dpi), *extra],
+                [
+                    self.binary,
+                    "stdin",
+                    "stdout",
+                    "-l",
+                    language or self.language,
+                    "--dpi",
+                    str(dpi),
+                    *extra,
+                ],
                 input=png,
                 capture_output=True,
                 timeout=self.timeout,
@@ -82,6 +94,25 @@ class TesseractOcr:
     def __call__(self, page) -> str:
         """OCR one pdfplumber page; the cells of a drawn table one by one (D97)."""
         image, dpi = self._image(page)
+        text = self._read(image, dpi)
+        if common_share(text) >= READABLE_SHARE:
+            return text
+        turn = self._turn(image, dpi)  # D106: few real words: does the page lie on its side?
+        if not turn:
+            return text
+        turned = self._read(image.rotate(-turn, expand=True, fillcolor=255), dpi)
+        return turned if common_share(turned) > common_share(text) else text
+
+    def _turn(self, image: Image.Image, dpi: int) -> int:
+        """Tesseract's own guess of how many degrees (clockwise) make the page upright."""
+        try:
+            found = self.image_text(_as_png(image), dpi, "--psm", "0", language="osd")
+        except OcrError:  # "Too few characters"
+            return 0
+        turn = _ROTATE.search(found)
+        return int(turn[1]) if turn else 0
+
+    def _read(self, image: Image.Image, dpi: int) -> str:
         by_cells = read_by_cells(
             image,
             dpi,

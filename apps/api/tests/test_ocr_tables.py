@@ -174,7 +174,8 @@ def test_lines_tesseract_is_not_sure_of_are_left_out():
 
 def test_a_page_without_a_table_gets_the_same_call_as_before(monkeypatch):
     calls = []
+    words = "the text of a page"
     ocr = TesseractOcr(binary="x")
-    monkeypatch.setattr(ocr, "image_text", lambda png, dpi, *extra: calls.append(extra) or "text")
+    monkeypatch.setattr(ocr, "image_text", lambda png, dpi, *extra: calls.append(extra) or words)
     monkeypatch.setattr(ocr, "_image", lambda p: (page()[0], DPI))
-    assert ocr(None) == "text" and calls == [()]
+    assert ocr(None) == words and calls == [()]

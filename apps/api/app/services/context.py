@@ -132,6 +132,22 @@ def _key(text: str) -> str:
     return _NORMALIZE.sub(" ", text.lower()).strip()
 
 
+def _says_nothing_new(key: str, others: Sequence[str]) -> bool:
+    """D106: every word and number of this piece is in one other piece of the same document, and
+    nearly always in the same order: the overlap of two pieces, or a passage read twice."""
+    words = key.split()
+    runs = {tuple(words[i : i + 4]) for i in range(len(words) - 3)}
+    if len(runs) < 8:
+        return False  # too short to judge: "fee rs 500"
+    for other in others:
+        there = other.split()
+        if set(words) <= set(there):
+            same = {tuple(there[i : i + 4]) for i in range(len(there) - 3)}
+            if len(runs & same) >= 0.8 * len(runs):
+                return True
+    return False
+
+
 def build_context(
     hits: Sequence[SearchHit],
     *,
@@ -153,6 +169,9 @@ def build_context(
         # 9C2 AN8: whole words: "fee rs 500" is not part of "fee rs 5000"
         if not key or (not keep_all and any(f" {key} " in f" {k} " for k in keys)):
             continue  # duplicate (or part of a source we already have)
+        own = [k for k, s in zip(keys, chosen, strict=True) if s.document_id == hit.document.id]
+        if not keep_all and _says_nothing_new(key, own):
+            continue
         if max_per_document is not None and (
             per_document.get(hit.document.id, 0) >= max_per_document
         ):

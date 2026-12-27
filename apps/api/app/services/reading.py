@@ -53,6 +53,9 @@ _SUMMARY = re.compile(
     r"what (?:is|does) (?:this|the|that) [\w ]{0,40}(?:about|say|cover)\??$)",
     re.I,
 )
+# D106: a document this much further from the question than the best one is about something else.
+# Measured on 71 earlier questions: a second document that an answer cited was at most 0.07 away.
+OTHER_TOPIC = 0.12
 Asked = Sequence[tuple[str, Sequence[float] | None]]
 
 
@@ -272,6 +275,29 @@ def rows_notes(exact: Chosen, read: Context) -> list[str]:
 # --- the reading of one question --------------------------------------------------------------
 
 
+def about_the_question(hits: Sequence[SearchHit], named: Sequence[str]) -> list[SearchHit]:
+    """D106: the pieces without those of clearly unrelated documents, which only took places
+    from the best one. Kept: documents the question names, changes of the best document, and
+    documents for one branch or year (the answer says who each is for: 9E E1)."""
+    first = hits[0].document
+    closest: dict[uuid.UUID, float] = {}
+    for h in hits:
+        if h.similarity is not None:
+            closest[h.document.id] = max(closest.get(h.document.id, 0.0), h.similarity)
+
+    def stays(document) -> bool:
+        near = closest.get(document.id)
+        if document.id == first.id or document.title in named or near is None:
+            return True
+        related = first.id == getattr(document, "amends_id", None) or (
+            document.id == getattr(first, "amends_id", None)
+        )
+        for_some = getattr(document, "applies_to", None) or getattr(first, "applies_to", None)
+        return related or bool(for_some) or closest.get(first.id, 0.0) - near <= OTHER_TOPIC
+
+    return [h for h in hits if stays(h.document)]
+
+
 async def read_documents(
     session: AsyncSession,
     viewer: Viewer,
@@ -284,9 +310,11 @@ async def read_documents(
     per_document: int,
     preview_drafts: bool = False,
     meanings: Sequence[str] = (),
+    named: Sequence[str] = (),
 ) -> Reading:
     """ranked: the search result, best first. asked: the question and its parts with their
-    vectors, to search inside one document. meanings: of the abbreviations in the question."""
+    vectors, to search inside one document. meanings: of the abbreviations in the question.
+    named: the titles of the documents that the question names."""
     best = build_context(
         ranked, budget=budget, max_sources=settings.SEARCH_TOP_N, max_per_document=per_document
     )
@@ -294,6 +322,7 @@ async def read_documents(
     chosen = [by_id[s.chunk_id] for s in best.sources if s.chunk_id in by_id]
     if not settings.READ_WHOLE_DOCUMENTS or not chosen:
         return Reading(best, best, chosen)
+    chosen = about_the_question(chosen, named)
     documents = {h.document.id: h.document for h in chosen}
     hits: list[SearchHit] = []
     filters: list[Chosen] = []

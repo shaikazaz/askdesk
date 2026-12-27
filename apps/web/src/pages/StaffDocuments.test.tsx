@@ -173,6 +173,24 @@ describe('document detail', () => {
     await waitFor(() => expect(patched).toEqual({ doc_date: '2026-01-05' }))
   })
 
+  it('names the pages that could not be read, and says nothing for older documents', async () => {
+    const extraction = {
+      counts: { ok: 3, unreadable: 1 },
+      ocr_pages: 1,
+      pages: [{ page: 4, status: 'unreadable', method: 'ocr', notes: ['No text was found.'] }],
+    }
+    detailApi(makeDoc({ extraction }))
+    const { unmount } = renderAt('/documents/doc-1/manage')
+    expect(await screen.findByText('Page 4: No text was found.')).toBeInTheDocument()
+    expect(screen.getByText('Could not be read: 1 page')).toBeInTheDocument()
+    expect(screen.getByText(/answers cannot use them/)).toBeInTheDocument()
+    unmount()
+    detailApi(makeDoc())
+    renderAt('/documents/doc-1/manage')
+    await screen.findByText('Draft preview')
+    expect(screen.queryByText('Reading check')).not.toBeInTheDocument()
+  })
+
   it('personal data must be confirmed before publishing', async () => {
     const doc = makeDoc({
       personal_data: { counts: { email: 0, phone: 2 }, samples: [{ kind: 'phone', page: 2, masked: '98******10' }] },

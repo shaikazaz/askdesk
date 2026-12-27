@@ -19,20 +19,23 @@ import io
 import re
 from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from contextlib import closing
+from dataclasses import dataclass, field, replace
 from difflib import SequenceMatcher
 
 import docx
 import pdfplumber
+import pypdfium2 as pdfium  # comes with pdfplumber
 from celery.exceptions import SoftTimeLimitExceeded
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 
 from app.core.logging import get_logger
+from app.ingest import quality
 from app.ingest.layout import GAP, FoundTable, Seg, page_items, segments
 from app.ingest.ocr import OcrError
 from app.services.demo_only import SYNTHETIC_MARK
-from app.services.files import DOCX_MIME, PDF_MIME
+from app.services.files import DOCX_MIME, PDF_MIME, unreadable_pdf
 
 log = get_logger("app.ingest.parsing")
 
@@ -84,6 +87,7 @@ class ParsedDocument:
     pages_without_text: int = 0  # pages with no selectable text (scans), before OCR
     ocr_pages: int = 0  # of those, pages where OCR found text
     ocr_attempted: bool = False
+    reports: list[quality.PageReport] = field(default_factory=list)  # D106: one per PDF page
 
     def full_text(self) -> list[tuple[int | None, str]]:
         """Text for the personal-data scan: every block, and each section heading once
@@ -369,6 +373,8 @@ class _Page:
     items: list[_Line | _Table]
     is_ocr: bool = False
     had_text: bool = True
+    status: str = quality.OK  # D106
+    notes: list[str] = field(default_factory=list)
 
     @property
     def lines(self) -> list[_Line]:
@@ -452,9 +458,25 @@ def _with_open_ends(page, table):
 _OPEN_ROW = 8  # points: shorter than any row with text
 
 
+def _is_no_fill(obj: dict) -> bool:
+    """False for a coloured area without a border: a highlighter mark behind a sentence, the
+    white box behind a paragraph, the shade of a cell. Its edges are no table lines. A real
+    line is often drawn as a very thin filled box: that one stays."""
+    return not (
+        obj.get("object_type") == "rect"
+        and obj.get("fill")
+        and not obj.get("stroke")
+        and min(obj["width"], obj["height"]) >= _MAX_LINE_WIDTH
+    )
+
+
+_MAX_LINE_WIDTH = 2.5  # points
+
+
 def _ruled_tables(page) -> list[tuple[tuple, _Table]]:
     """Tables with drawn lines (2+ rows and 2+ columns): (box, table)."""
     found = []
+    page = page.filter(_is_no_fill)  # D106
     for table in page.find_tables():
         table = _with_open_ends(page, table)
         rows = [_with_whole_numbers(r) for r in table.extract()]
@@ -656,6 +678,46 @@ def _picture_lines(page, box: tuple, ocr: OcrEngine) -> list[_Line]:
     return [_Line("\n".join(lines), float(box[1]), from_picture=True)]
 
 
+def _turn_needed(page) -> int:
+    """D106: by how many degrees (clockwise) the page must be turned so that most of its
+    letters stand upright. 0 for nearly every page."""
+    turns: Counter[int] = Counter()
+    for ch in page.chars:
+        a, b, c, d = ch["matrix"][:4]
+        if ch["text"].strip():
+            if abs(b) > abs(a) and abs(c) > abs(d):
+                turns[90 if b > 0 else 270] += 1
+            else:
+                turns[180 if a < 0 and d < 0 else 0] += 1
+    if not turns:
+        return 0
+    turn, letters = turns.most_common(1)[0]
+    return turn if letters > 0.6 * turns.total() else 0
+
+
+def _turned_page(data: bytes, number: int, turn: int) -> bytes:
+    """One page as its own PDF, turned upright."""
+    with closing(pdfium.PdfDocument(data)) as whole, closing(pdfium.PdfDocument.new()) as one:
+        one.import_pages(whole, [number - 1])
+        page = one[0]
+        page.set_rotation((page.get_rotation() + turn) % 360)
+        out = io.BytesIO()
+        one.save(out)
+    return out.getvalue()
+
+
+def _read_upright(page, data: bytes, ocr: OcrEngine | None, seen: set) -> _Page:
+    turn = _turn_needed(page)
+    if not turn:
+        return _read_page(page, ocr, seen)
+    with pdfplumber.open(io.BytesIO(_turned_page(data, page.page_number, turn))) as pdf:
+        return _read_page(pdf.pages[0], ocr, seen)
+
+
+def _is_blank(page) -> bool:
+    return not (page.images or page.curves or page.lines or page.rects)
+
+
 def _read_page(page, ocr: OcrEngine | None, seen_pictures: set | None = None) -> _Page:
     page = _without_stray_spaces(page)
     ruled = _ruled_tables(page)
@@ -664,9 +726,16 @@ def _read_page(page, ocr: OcrEngine | None, seen_pictures: set | None = None) ->
     words = text_page.extract_words(extra_attrs=["size", "fontname"])
     plain = [_Line(s.text, s.top) for s in segments(words)]
     scan = not ruled and (not plain or _tiny_text_layer(plain))
-    if ocr is not None and _unreadable_text(" ".join(w["text"] for w in words)):
-        scan = True
+    whole_text = " ".join(w["text"] for w in words)
+    lost = _unreadable_text(whole_text)
+    if lost and ocr is None:  # D106: "(cid:12)(cid:7)" is never searched
+        return _Page([], had_text=False, status=quality.OCR_REQUIRED, notes=[_LOST_LETTERS])
+    if not lost and ocr is not None and quality.looks_garbled(whole_text):
+        read = _ocr_text(page, ocr)  # D106: a wrong letter table gives "Wkh vwxghqw"
+        lost = read is not None and quality.is_better_reading(read, whole_text)
+    scan = scan or lost
     if not scan or (plain and ocr is None):
+        notes: list[str] = []
         seen = seen_pictures if seen_pictures is not None else set()
         pictures = [] if ocr is None else _pictures(page, seen, words, boxes)
         items: list[_Line | _Table] = []
@@ -678,16 +747,58 @@ def _read_page(page, ocr: OcrEngine | None, seen_pictures: set | None = None) ->
             elif item.box is not None and item.box < len(boxes):
                 items.append(ruled[item.box][1])
             elif item.box is not None and ocr is not None:
-                items += _picture_lines(page, pictures[item.box - len(boxes)], ocr)
-        return _Page(items)
+                box = pictures[item.box - len(boxes)]
+                read_lines = _picture_lines(page, box, ocr)
+                items += read_lines
+                area = (box[2] - box[0]) * (box[3] - box[1])
+                if not read_lines and area > _BIG_PICTURE * page.width * page.height:
+                    notes.append("A large picture has no text that could be read.")
+        if ocr is not None and len(seen) >= _MAX_PICTURES and page.images:
+            notes.append("The document has many pictures; some were not read.")
+        if ocr is None and scan and page.images:  # "Page 3" over a scan
+            return _Page(items, status=quality.OCR_REQUIRED, notes=[_NEEDS_OCR])
+        return _Page(items, status=quality.WARNINGS if notes else quality.OK, notes=notes)
+    blank = _is_blank(page) and not lost
+    if ocr is None and blank:
+        return _Page([], had_text=False, notes=[_EMPTY])
     if ocr is None:
-        return _Page([], had_text=False)
+        return _Page([], had_text=False, status=quality.OCR_REQUIRED, notes=[_NEEDS_OCR])
+    text = _ocr_text(page, ocr)
+    lines = list(_ocr_lines(text or ""))
+    status, notes = quality.OK, []
+    if text is None:
+        status, notes = quality.UNREADABLE, ["OCR failed on this page."]
+    elif blank and not any(ln.text for ln in lines):
+        notes = [_EMPTY]
+    elif not any(ln.text for ln in lines):
+        status = quality.UNREADABLE
+        notes = ["No text was found. The scan may be blank, too faint or not in English."]
+    elif _poor_ocr(text):
+        status, notes = quality.WARNINGS, ["The scan is hard to read. Compare it with the file."]
+    return _Page(lines, is_ocr=True, had_text=False, status=status, notes=notes)
+
+
+_EMPTY = "The page is empty."
+_LOST_LETTERS = "The letters of this page cannot be copied from the file. It needs OCR."
+_NEEDS_OCR = "This page is a scan or a picture. It needs OCR, which is turned off."
+_BIG_PICTURE = 0.2  # of the page
+
+
+def _ocr_text(page, ocr: OcrEngine) -> str | None:
+    """None when OCR failed."""
     try:
-        text = ocr(page)
+        return ocr(page)
     except OcrError as exc:
         log.warning("ocr_page_failed", page=page.page_number, error=str(exc))
-        text = ""
-    return _Page(list(_ocr_lines(text)), is_ocr=True, had_text=False)
+        return None
+
+
+def _poor_ocr(text: str) -> bool:
+    """Less than half of what OCR printed is a word or a number."""
+    parts = [w.strip(_WORD_PUNCTUATION) for w in text.split()]
+    parts = [w for w in parts if w]
+    good = sum(any(c.isdigit() for c in w) or bool(_REAL_WORD.search(w)) for w in parts)
+    return len(parts) >= 10 and good < 0.5 * len(parts)
 
 
 _DATE_IN_LINE = re.compile(
@@ -794,6 +905,14 @@ def _goes_on_as_sentence(items: Sequence, at: int) -> bool:
     return False
 
 
+def _closes_a_bracket(before: str, text: str) -> bool:
+    """D106: "... of the adviser (Ref: 261st" / "Senate Meeting)": the bold second line is the
+    end of the bracket, not a heading."""
+    first = text.find(")")
+    opened = before.rfind("(") > before.rfind(")")
+    return opened and first >= 0 and "(" not in text[:first]
+
+
 def _same_heading(before: tuple[_Line, int], item: _Line, page: int) -> bool:
     """D81: the second line of a heading that is too long for one line."""
     line, at = before
@@ -833,6 +952,7 @@ class _RepeatedLines:
         if len(pages) < 3:
             return
         need = max(3, len(pages) / 2)
+        self._find_page_numbers(pages, need)
         exact: dict[str, list[tuple[int, _Line]]] = {}
         fuzzy: list[tuple[str, list[tuple[int, _Line]]]] = []
         for i, page in enumerate(pages):
@@ -863,6 +983,20 @@ class _RepeatedLines:
                     self.words.update(
                         w for w in re.findall(r"[a-z]+", ln.text.lower()) if len(w) > 1
                     )
+
+    def _find_page_numbers(self, pages: list[_Page], need: float) -> None:
+        """D106: a number alone near the edge of the page that grows by one from page to page.
+        It may stand above another footer line, and it would cut a sentence that goes on over
+        the page break."""
+        by_shift: dict[int, list[tuple[int, float, str]]] = {}
+        for i, page in enumerate(pages):
+            lines = sorted((x for x in page.lines if x.text), key=lambda x: x.top)
+            for ln in {id(x): x for x in lines[:3] + lines[-3:]}.values():
+                if ln.text.isdecimal() and len(ln.text) <= 4 and not ln.from_picture:
+                    by_shift.setdefault(int(ln.text) - i, []).append((i, ln.top, ln.text))
+        for places in by_shift.values():
+            if len({i for i, _, _ in places}) >= need:
+                self.positions.update(places)
 
     def __contains__(self, place: tuple[int, float, str]) -> bool:
         return place in self.positions
@@ -907,7 +1041,7 @@ def parse_pdf(data: bytes, *, ocr: OcrEngine | None = None) -> ParsedDocument:
     try:
         with pdfplumber.open(io.BytesIO(data)) as pdf:
             for page in pdf.pages:
-                read = _read_page(page, ocr, pictures)
+                read = _read_upright(page, data, ocr, pictures)
                 pages.append(read)
                 if not read.is_ocr:
                     for ln in read.lines:
@@ -917,7 +1051,7 @@ def parse_pdf(data: bytes, *, ocr: OcrEngine | None = None) -> ParsedDocument:
     except SoftTimeLimitExceeded:
         raise  # the 5-minute limit must reach the task, not become "unreadable"
     except Exception as exc:  # pdfminer raises many types for broken or locked files
-        raise ParseError(UNREADABLE) from exc
+        raise ParseError(unreadable_pdf(exc)) from exc
 
     body_size = sizes.most_common(1)[0][0] if sizes else 11.0
     repeated = _RepeatedLines(pages)
@@ -968,9 +1102,8 @@ def parse_pdf(data: bytes, *, ocr: OcrEngine | None = None) -> ParsedDocument:
             elif (number - 1, item.top, item.text) in repeated:  # header, footer or letterhead
                 continue
             elif _is_heading(item, body_size, page.is_ocr) and not (
-                _is_wrapped_item(page.items, at)
-                if page.is_ocr
-                else _goes_on_as_sentence(page.items, at)
+                _closes_a_bracket(buffer[-1] if buffer else "", item.text)
+                or (_is_wrapped_item if page.is_ocr else _goes_on_as_sentence)(page.items, at)
             ):
                 _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
                 heading = item
@@ -996,7 +1129,22 @@ def parse_pdf(data: bytes, *, ocr: OcrEngine | None = None) -> ParsedDocument:
         pages_without_text=sum(1 for p in pages if not p.had_text),
         ocr_pages=sum(1 for p in pages if p.is_ocr and any(ln.text for ln in p.lines)),
         ocr_attempted=any(p.is_ocr for p in pages),
+        reports=_reports(pages, blocks),
     )
+
+
+def _reports(pages: list[_Page], blocks: list[Block]) -> list[quality.PageReport]:
+    """D106: the status of every page: how it was read, and what its text looks like."""
+    texts: dict[tuple[int | None, bool], list[str]] = {}
+    for block in blocks:
+        texts.setdefault((block.page, block.is_table_row), []).append(block.text)
+    out = []
+    for number, page in enumerate(pages, start=1):
+        method = "ocr" if page.is_ocr else "text" if page.had_text else "none"
+        report = quality.PageReport(number, page.status, method, list(page.notes))
+        quality.check_text(report, texts.get((number, False), []), texts.get((number, True), []))
+        out.append(report)
+    return out
 
 
 # --- DOCX --------------------------------------------------------------------------------

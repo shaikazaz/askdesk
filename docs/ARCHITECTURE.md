@@ -89,7 +89,7 @@ people's ids, and "canary" texts prove that hidden documents never reach a stude
 ## Main tables
 
 `workspaces`, `users`, `refresh_tokens` (devices), `documents` (versions share `version_group_id`;
-since migration 0018 also `category`, `department`, `amends_id`), `chunks` (text, embedding, page),
+since migration 0018 also `category`, `department`, `amends_id`; since 0019 `extraction`, how well each page was read), `chunks` (text, embedding, page),
 `conversations`, `messages` (answer, sources, checks), `escalations`, `verified_answers`,
 `feedback`, `glossary_terms`, `audit_logs` (rows are only added).
 

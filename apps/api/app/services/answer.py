@@ -165,6 +165,7 @@ async def find_evidence(
         per_document=found.per_document or s.CONTEXT_MAX_CHUNKS_PER_DOC,
         preview_drafts=ctx.preview_drafts,
         meanings=[meaning for _, meaning in found.glossary],
+        named=found.named,
     )
     context = reading.context
     if catalog:  # D13: "which circulars came this month?" also sees the list of documents

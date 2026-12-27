@@ -13,6 +13,8 @@ The AI's answer is read sentence by sentence (a list line counts as one sentence
    Otherwise the sentence goes.
 3. A sum the AI wrote itself ("500 - 200 = 300") is worked out again by Python.
 4. It must share words with its source: some when it has a checked number, more when not.
+   A number that stands only in a table must come from the row the sentence names (D106):
+   "Category II: 54 credits" is wrong when 54 is in the row of Category I.
 5. What a sentence joins with a date must stand in a table row with that date: a group ("Robot
    Day, Department of Physics, 17 December") and the heading ("odd" or "even semester"). A line
    of the answer that only names a group counts for the list below it.
@@ -236,6 +238,36 @@ def table_rows(content: str) -> list[TableRow]:
     return rows
 
 
+_LABEL = r"(?:[IVX]{1,4}|[A-H]|\d{1,2})"
+_LABELLED = re.compile(
+    rf"\b([A-Z][a-z]+)\s+({_LABEL}(?:(?:\s*,\s*|\s*/\s*|\s+)(?:(?:and|or|&)\s+)?{_LABEL})*)\b"
+)
+_RANGE = re.compile(rf"\b{_LABEL}\s*(?:-|\u2013|to)\s*{_LABEL}\b")
+
+
+def labels_of(text: str) -> dict[str, set[str]]:
+    """ "Category II, III and IV" -> {"category": {"II", "III", "IV"}}; {} for "Category I-VI"."""
+    text = text.replace("*", "")
+    if _RANGE.search(text):
+        return {}
+    found: dict[str, set[str]] = {}
+    for m in _LABELLED.finditer(text):
+        found.setdefault(m[1].lower(), set()).update(re.findall(rf"\b{_LABEL}\b", m[2]))
+    return found
+
+
+def _outside_tables(content: str) -> str:
+    """The normal text of a source."""
+    out, columns = [], 0
+    for line in content.splitlines():
+        if line.startswith(_COLUMNS):
+            columns = line.count(" | ")
+        elif not columns or line.count(" | ") != columns:
+            columns = 0
+            out.append(line)
+    return "\n".join(out)
+
+
 def _heading_words(text: str) -> set[str]:
     return {w for w in _ANY_WORD.findall(text.lower()) if len(w) > 2} - _SMALL_WORDS
 
@@ -288,9 +320,34 @@ class Checker:
 
         missing = Facts(frozenset(numbers), frozenset(dates), frozenset(days))
         missing = self._without_the_students_own(missing, said, plain)
-        return as_texts(missing.numbers, missing.dates, missing.day_months) + (
-            self._of_another_row(plain, cited)
+        return (
+            as_texts(missing.numbers, missing.dates, missing.day_months)
+            + self._of_another_row(plain, cited)
+            + self._of_another_label(plain, said, cited)
         )
+
+    def _of_another_label(self, plain: str, said: Facts, cited: Iterable[int]) -> list[str]:
+        """D106: numbers of a table row with another label than the sentence: "Category II" beside
+        the 54 of the row "Category I". Only when the number stands nowhere else."""
+        named = labels_of(plain)
+        rows = [r for n in cited for r in self.rows[n]] if named else []
+        if not rows:
+            return []
+        prose = facts_of("\n".join(_outside_tables(self.sources[n].content) for n in cited))
+        known = prose.numbers | self.question.numbers | self.trusted.numbers
+        known |= {float(x) for labels in named.values() for x in labels if x.isdigit()}
+        wrong = []
+        for number in as_texts(said.numbers - known, (), ()):
+            of_number = [labels_of(r.name) for r in rows if number in r.shows]
+            for word, labels in named.items():
+                has_own_row = any(labels & labels_of(r.name).get(word, set()) for r in rows)
+                if (
+                    of_number
+                    and has_own_row
+                    and all(word in x and not labels & x[word] for x in of_number)
+                ):
+                    wrong.append(number)
+        return wrong
 
     def _without_pages(self, plain: str, cited: Iterable[int]) -> str:
         """ "(page 9)" is right when a cited source stands on page 9: the page is in the label
@@ -384,7 +441,7 @@ class Checker:
         """The sources that support the sentence: the cited ones, else one other source, else
         the cited ones and more ("classes start on ... [S1] and end on ... [S2]")."""
         if self.supports(sentence, cited):
-            copied = self._copied_from(sentence, cited)
+            copied = self._copied_from(sentence, cited) or self._much_closer(sentence, cited)
             return [copied] if copied else cited
         others = [n for n in self.sources if n not in cited]
         for n in others:
@@ -469,6 +526,20 @@ class Checker:
         enough = max(MIN_SHARED_RUN, MIN_QUOTED_SHARE * len(words), run[cited[0]] + MOVE_MARGIN)
         return best if run[best] >= enough and self.supports(sentence, [best]) else None
 
+    def _much_closer(self, sentence: str, cited: list[int]) -> int | None:
+        """D106: another source has nearly all words of a long sentence and the cited one lacks
+        many: the definition of "Category III" is on page 20, its credit limit on page 21."""
+        words = _words(_MARKER.sub(" ", TAG.sub(" ", sentence)))
+        if len(cited) != 1 or len(words) < MIN_WORDS_TO_COMPARE:
+            return None
+        share = {n: len(words & known) / len(words) for n, known in self.words.items()}
+        best = max(share, key=lambda n: share[n])
+        clear = share[best] >= 0.85 and share[cited[0]] <= 0.6
+        return best if clear and self.supports(sentence, [best]) else None
+
+
+MIN_WORDS_TO_COMPARE = 10
+
 
 def _own_sums(plain: str, known: Iterable[float]) -> tuple[set[float], set[float]]:
     """(right, wrong) results of sums that the AI worked out itself: "500 - 200 = 300", or the
@@ -511,6 +582,22 @@ def _with_citation(sentence: str, cited: list[int]) -> str:
     markers = "".join(f"[S{n}]" for n in cited)
     end = text[-1] if text and text[-1] in ".!?" else ""
     return f"{text[: len(text) - len(end)].rstrip()} {markers}{end}"
+
+
+def _with_real_pages(unit: str, cited: list[int], sources: Mapping[int, Source]) -> str:
+    """D106: the AI sometimes writes the number of a source as its page: "page 5 [S5]" for a
+    source on page 21. Code knows the page, so it is written correctly; before, the 5 counted
+    as a wrong fact, and the citation moved to another source that had a 5 somewhere."""
+    pages = {sources[n].page for n in cited}
+
+    def real(m: re.Match[str]) -> str:
+        said = [int(p) for p in re.findall(r"\d+", m[1])]
+        if len(said) != 1 or said[0] in pages or said[0] not in cited:
+            return m[0]
+        page = sources[said[0]].page
+        return m[0] if page is None else m[0].replace(str(said[0]), str(page), 1)
+
+    return _PAGES.sub(real, unit)
 
 
 def _covering(units: list[str], at: int, sources: Mapping[int, Source]) -> list[int]:
@@ -621,6 +708,7 @@ def ground_answer(
                     if not cited:
                         drop(unit, "no_citation")
                         continue
+                unit = _with_real_pages(unit, cited, sources)
                 right = checker.right_citation(unit, cited) if calculated else None
                 if right is None:
                     drop(unit, "not_in_source", checker.unsupported(unit, cited))

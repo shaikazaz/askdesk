@@ -1586,3 +1586,17 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Tests:** test_tables.py.
 **Interview Q1:** *How did you find out what was slow?* I measured each step: upload 1 second, reading 20 seconds, embeddings 2 minutes. Then I looked at the longest texts and saw the same paragraph in many of them.
 **Interview Q2:** *Why not simply send more texts at once?* I tried it, and it was not faster: the graphics card was already busy all the time. Less text was the only real saving in the code.
+
+## PDFs of any layout (D106, 2026-12-28)
+**Feature/why:** questions about a second PDF failed although the answers were in it. The reasons were general, so the rules are general too: no rule knows a document by name.
+**How it works:**
+- `ingest/parsing.py`: `_is_no_fill` hides coloured areas before the search for table lines. `_turn_needed` looks at the direction of the letters, and `_turned_page` turns the page. `_find_page_numbers` removes page numbers.
+- `ingest/ocr.py`: a scan with almost no common words is turned as Tesseract advises and read again; the better reading is kept.
+- `ingest/quality.py`: one status and clear notes for every page, by simple counts. Stored in `documents.extraction`, shown on the document page.
+- `ingest/chunking.py`: `_over_page_breaks` completes a cut sentence on both pages; an exception ("However, ...") keeps the sentence before it; a list that goes on repeats its first line.
+- `services/focus.py`: a question that lists several things gets one search for each. `services/reading.py`: clearly unrelated documents take no place.
+- `services/grounding.py`: the real page instead of a source number; a table number must come from the row that the sentence names.
+**Limits:** OCR reads printed English only. Charts drawn with lines and formulas are not understood. The quality checks find text that looks damaged; they cannot prove that a page is right, and a wrong reading order is not noticed. The source check compares numbers, dates and words, not meaning: a wrong explanation without a number can pass. A completed sentence is cited with the page where the piece starts.
+**Tests:** test_pdf_reliability.py (made-up files only), StaffDocuments.test.tsx.
+**Interview Q1:** *How do you know a coloured box is not a table?* A real line is thin or has a border. A highlighter mark is a filled area as high as a line of text, without a border. I looked at the drawings in 19 PDFs before I chose this rule.
+**Interview Q2:** *How did you avoid breaking the first document?* I read it with the old and the new code and compared every piece: they were the same. For 60 earlier questions I checked that the passages their answers had cited still reach the AI.

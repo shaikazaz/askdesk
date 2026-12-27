@@ -4778,6 +4778,19 @@
             ],
             "title": "Personal Data Confirmed At"
           },
+          "extraction": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extraction",
+            "description": "D106: how well the pages were read: counts per status, and the pages to check"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",

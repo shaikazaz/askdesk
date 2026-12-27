@@ -151,6 +151,34 @@ _CARRIED = re.compile(
 )
 MAX_PARTS = 4
 _MIN_PART_WORDS = 3
+# D106: "Explain the categories, their credit limits, whether NP counts, and the exceptions"
+_LISTED = re.compile(r"\s*[,;]\s*(?:(?:and|or|also)\b\s*)?", re.I)
+_SENTENCE = re.compile(r"(?<=[.?!])\s+(?=[A-Z])")
+_HOW_TO_ANSWER = re.compile(
+    r"(?:please\s+)?(?:include|return|show|give|provide|cite|mention|use|answer|preserve|treat|"
+    r"count|do not|don't|also|only|for each|if)\b",
+    re.I,
+)
+MAX_LISTED = 5
+
+
+def _listed_things(question: str) -> list[str]:
+    """The things that the sentences of a long question list with commas; [] when none lists
+    three. "Return the date, the department and the page" says how to answer: that is nothing to
+    search for."""
+    out: list[str] = []
+    for sentence in _SENTENCE.split(question):
+        if _HOW_TO_ANSWER.match(sentence):
+            continue
+        things: list[str] = []
+        short: list[str] = []  # "Explain FR, FF, DX, II and DR grades" is one thing
+        for piece in _LISTED.split(sentence):
+            short.append(piece)
+            if len(piece.split()) >= _MIN_PART_WORDS:
+                things.append(", ".join(short).strip(" ,.;?"))
+                short = []
+        out += things if len(things) >= 3 else [sentence.strip(" ,.;?")]
+    return out[:MAX_LISTED] if _LISTED.search(question) and len(out) >= 3 else []
 
 
 def question_parts(question: str) -> list[str]:
@@ -158,6 +186,11 @@ def question_parts(question: str) -> list[str]:
     pieces = [p.strip(" ,.;?") for p in _PART.split(question) if p and p.strip(" ,.;?")]
     pieces = [p for p in pieces if len(p.split()) >= _MIN_PART_WORDS]
     parts: list[str] = []
+    odd_even = {m.group(1).lower() for m in _SEMESTER.finditer(question)}
+    two_semesters = bool(_BOTH.search(question)) or odd_even == {"odd", "even"}
+    listed = [] if two_semesters else _listed_things(question)
+    if len(listed) > len(pieces):
+        pieces = listed
     if len(pieces) > 1:
         shared = list(dict.fromkeys(m.group(0) for m in _CARRIED.finditer(question)))
         semesters = {s.lower()[:3] for s in shared if s.lower().startswith(("odd", "even"))}
@@ -171,12 +204,11 @@ def question_parts(question: str) -> list[str]:
                 and not (s.lower().startswith(("odd", "even")) and len(semesters) > 1)
             ]
             parts.append(" ".join([piece, *add]))
-    odd_even = {m.group(1).lower() for m in _SEMESTER.finditer(question)}
-    if _BOTH.search(question) or odd_even == {"odd", "even"}:
+    if two_semesters:
         plain = _BOTH.sub(" ", _SEMESTER.sub(" ", question))
         plain = re.sub(r"\s+", " ", re.sub(r"\b(?:and|or)\s+(?=and\b|or\b|$)", " ", plain)).strip()
         parts = [f"{plain} odd semester", f"{plain} even semester", *parts]
-    return list(dict.fromkeys(parts))[:MAX_PARTS]
+    return list(dict.fromkeys(parts))[: max(MAX_PARTS, len(listed))]
 
 
 # --- the ranking ------------------------------------------------------------------------------

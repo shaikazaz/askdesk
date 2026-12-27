@@ -49,6 +49,18 @@ class Grid:
     # a row given as a tuple with one text is one cell merged over all columns
 
 
+@dataclass(frozen=True)
+class Draw:
+    """Raw drawing commands: coloured boxes, turned text, columns (D106)."""
+
+    ops: str
+
+
+def write_at(x: float, y: float, text: str, *, turn: str = "1 0 0 1") -> str:
+    """One line of text at a place; turn "0 1 -1 0" is written from bottom to top."""
+    return f"BT /F1 11 Tf {turn} {x:g} {y:g} Tm ({text}) Tj ET"
+
+
 def _pdf_escape(text: str) -> bytes:
     raw = text.encode("cp1252")  # WinAnsiEncoding, the standard PDF font encoding
     return raw.replace(b"\\", b"\\\\").replace(b"(", b"\\(").replace(b")", b"\\)")
@@ -85,6 +97,9 @@ def _page_stream(paras: list) -> bytes:
     out = []
     y = above = 760.0
     for para in paras:
+        if isinstance(para, Draw):
+            out.append(para.ops.encode("cp1252"))
+            continue
         if isinstance(para, Grid):
             start, under = (above, y) if para.beside else (y, y)
             above = start

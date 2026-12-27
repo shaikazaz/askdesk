@@ -75,6 +75,10 @@ class DocumentOut(BaseModel):
         description="Personal data found while processing: counts and masked samples (SPEC B7)."
     )
     personal_data_confirmed_at: dt.datetime | None
+    extraction: dict[str, Any] | None = Field(
+        default=None,
+        description="D106: how well the pages were read: counts per status, and the pages to check",
+    )
     created_at: dt.datetime
     published_at: dt.datetime | None
     chunk_count: int | None = None
@@ -143,6 +147,7 @@ def _out(
         failure_reason=doc.failure_reason,
         personal_data=doc.pii_findings,
         personal_data_confirmed_at=doc.pii_confirmed_at,
+        extraction=doc.extraction,
         created_at=doc.created_at,
         published_at=doc.published_at,
         chunk_count=chunk_count,

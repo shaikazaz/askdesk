@@ -6,7 +6,10 @@ Rules:
 - A chunk never ends in the middle of a sentence. Only a single sentence longer than a whole
   chunk is cut: first at its line breaks (table rows), then between words.
 - A chunk never mixes pages, sections or OCR and normal text, so each chunk keeps one page,
-  one section and one OCR flag, and a citation can point to the right place.
+  one section and one OCR flag, and a citation can point to the right place. One exception
+  (D106): a sentence that is cut by a page break stands complete on both pages.
+- D106: a rule and its exception stay together. A chunk that starts with "However, ..." repeats
+  the sentence before it; one that starts inside a list repeats the line that opens the list.
 
 Token counts are an estimate (words and punctuation marks). bge-m3's own tokenizer is not
 loaded: it would cost memory for a number that only needs to be roughly right.
@@ -14,7 +17,7 @@ loaded: it would cost memory for a number that only needs to be roughly right.
 
 import datetime as dt
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.core.logging import get_logger
 from app.ingest.parsing import Block
@@ -38,6 +41,17 @@ _ABBREVIATIONS = {
 HEADER_SEPARATOR = " · "
 _REAL_WORD = re.compile(r"[A-Za-z][A-Za-z'-]{2,}")  # 3+ letters, any case
 _WORD_PUNCTUATION = ".,;:!?()[]\"'\u201c\u201d\u2018\u2019"
+
+
+# D106: a sentence that changes the one before it has no meaning on its own
+_EXCEPTION = re.compile(
+    r"(?:however|except(?:ion)?s?|provided|unless|otherwise|but|notwithstanding|in such cases?|"
+    r"in this case|this (?:rule|limit|does|is|shall|will|may)|these (?:rules|limits)|note)\b",
+    re.IGNORECASE,
+)
+_LIST_ITEM = re.compile(r"\s*(?:[-•*▪●]|\(?\d{1,3}[.)]|\(?[a-z][.)])\s")
+_MAX_INTRO_TOKENS = 40
+_MAX_BETWEEN_ITEMS = 3  # sentences of one list item; after more of them the list is over
 
 
 def count_tokens(text: str) -> int:
@@ -83,6 +97,7 @@ class _Unit:
     tokens: int
     new_block: bool  # first unit of a block: joined with a line break, not a space
     title: str | None = None  # D80: the title row of the table this unit is a row of
+    intro: str | None = None  # D106: "Leave is given for:", the line above this list item
 
 
 def _split_long(sentence: str, max_tokens: int) -> list[str]:
@@ -130,6 +145,53 @@ def _units(blocks: list[Block], max_tokens: int) -> list[_Unit]:
     return units
 
 
+def _with_intros(units: list[_Unit]) -> list[_Unit]:
+    """Every list item gets the line that opens its list."""
+    out: list[_Unit] = []
+    intro: str | None = None
+    between = 0
+    for unit in units:
+        if unit.text.rstrip().endswith(":") and unit.tokens <= _MAX_INTRO_TOKENS:
+            intro, between = unit.text, 0
+        elif _LIST_ITEM.match(unit.text):
+            between = 0
+            unit = replace(unit, intro=intro)
+        else:
+            between += 1
+            if between > _MAX_BETWEEN_ITEMS:
+                intro = None
+        out.append(unit)
+    return out
+
+
+def _over_page_breaks(blocks: list[Block], max_tokens: int) -> list[Block]:
+    """D106: a sentence that starts at the end of a page and ends on the next one is written
+    out on both pages, so neither piece has half a rule. An exception at the top of a page
+    ("However, ...") gets the sentence it changes."""
+    out = list(blocks)
+    for i in range(len(blocks) - 1):
+        a, b = out[i], out[i + 1]
+        if a.page is None or b.page != a.page + 1 or a.is_table_row or b.is_table_row:
+            continue
+        if (a.section, a.is_ocr) != (b.section, b.is_ocr) or not a.text or not b.text:
+            continue
+        last, first = split_sentences(a.text)[-1:], split_sentences(b.text)[:1]
+        if not last or not first or count_tokens(last[0] + first[0]) > max_tokens // 2:
+            continue
+        rest = b.text.lstrip()[len(first[0]) :]
+        if not _ENDS.search(last[0]) and first[0][0].islower():
+            whole = f"{last[0]} {first[0]}"
+            out[i] = replace(a, text=a.text.rstrip()[: -len(last[0])] + whole)
+            out[i + 1] = replace(b, text=whole + rest)
+        elif _EXCEPTION.match(first[0]):
+            out[i] = replace(a, text=f"{a.text.rstrip()} {first[0]}")
+            out[i + 1] = replace(b, text=f"{last[0]} {b.text.lstrip()}")
+    return out
+
+
+_ENDS = re.compile(r"[.!?:;][\"'\u201d\u2019)\]]*$")
+
+
 @dataclass(frozen=True)
 class ChunkDraft:
     content: str
@@ -148,6 +210,8 @@ def _join(units: list[_Unit]) -> str:
     out = units[0].text
     if units[0].title:  # D80: a chunk that starts inside a table repeats the table's title
         out = f"{units[0].title}\n{out}"
+    elif units[0].intro:
+        out = f"{units[0].intro}\n{out}"
     for unit in units[1:]:
         out += ("\n" if unit.new_block else " ") + unit.text
     return out
@@ -168,6 +232,8 @@ def _pack(units: list[_Unit], max_tokens: int, overlap_tokens: int) -> list[list
                     break
                 tail.insert(0, previous)
                 tail_size += previous.tokens
+            if not tail and _EXCEPTION.match(unit.text) and not current[-1].title:
+                tail, tail_size = [current[-1]], current[-1].tokens  # D106: the rule it changes
             if tail_size + unit.tokens > max_tokens:
                 tail, tail_size = [], 0
             current, size = tail, tail_size
@@ -187,6 +253,8 @@ def chunk_blocks(
     table_rows: bool = True,
 ) -> list[ChunkDraft]:
     """table_rows: also one chunk per table row, after the normal chunks (SPEC D9)."""
+    row_blocks = blocks
+    blocks = _over_page_breaks(blocks, max_tokens)
     # Runs of consecutive blocks with the same page, section and OCR flag.
     runs: list[list[Block]] = []
     for block in blocks:
@@ -198,7 +266,7 @@ def chunk_blocks(
 
     drafts: list[ChunkDraft] = []
     for run in runs:
-        for group in _pack(_units(run, max_tokens), max_tokens, overlap_tokens):
+        for group in _pack(_with_intros(_units(run, max_tokens)), max_tokens, overlap_tokens):
             content = _join(group)
             drafts.append(
                 ChunkDraft(
@@ -222,7 +290,7 @@ def chunk_blocks(
                 table_header=b.table_header,
                 table_title=b.table_title,
             )
-            for b in blocks
+            for b in row_blocks
             if b.is_table_row and b.text.strip()
         ]
     return chunks

@@ -180,6 +180,50 @@ function PersonalDataReview({ doc }: { doc: DocumentOut }) {
   )
 }
 
+type Extraction = { counts?: Record<string, number>; pages?: { page: number; status: string; notes: string[] }[] }
+const READ_STATUS: Record<string, string> = {
+  ok: 'Read successfully',
+  warnings: 'Read, with warnings',
+  ocr_required: 'Needs OCR',
+  incomplete: 'Partly read',
+  unreadable: 'Could not be read',
+}
+
+export function ReadingCheck({ doc }: { doc: DocumentOut }) {
+  const data = doc.extraction as Extraction | null | undefined
+  if (!data?.counts) return null
+  const pages = data.pages ?? []
+  const missing = pages.some((p) => !['ok', 'warnings'].includes(p.status))
+  return (
+    <Section title="Reading check">
+      <ul className="mb-3 list-disc pl-6 text-ink-700">
+        {Object.entries(READ_STATUS)
+          .filter(([status]) => data.counts?.[status])
+          .map(([status, label]) => (
+            <li key={status}>
+              {label}: {data.counts?.[status]} {data.counts?.[status] === 1 ? 'page' : 'pages'}
+            </li>
+          ))}
+      </ul>
+      {missing && (
+        <Alert>
+          Some pages are missing from the searchable text, so answers cannot use them. Upload a clearer scan or the original
+          file as a new version.
+        </Alert>
+      )}
+      {pages.length > 0 && (
+        <ul className="mt-3 flex flex-col gap-1 text-sm text-ink-600">
+          {pages.map((p) => (
+            <li key={p.page}>
+              Page {p.page}: {p.notes.join(' ')}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Section>
+  )
+}
+
 const CHUNK_PREVIEW_LIMIT = 200
 
 function DraftPreview({ doc }: { doc: DocumentOut }) {
@@ -377,6 +421,7 @@ export function DocumentDetailPage() {
         )}
       </Section>
 
+      <ReadingCheck doc={doc} />
       <PersonalDataReview doc={doc} />
 
       <Section title="Details">

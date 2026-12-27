@@ -7,6 +7,17 @@ Exceptions, asked for by the owner: new screens on 2026-12-23 (D84), a simpler a
 ## Current
 Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fixed or decided (DECISIONS D63-D74, pending the owner), and the Groq checks from 8B are run. The building work is finished. Then the Principal Engineering Review Panel (2026-12-22): docs/review/PANEL-REVIEW.md, 9 small fixes, D75-D78. Next: the owner's hand check (docs/HUMAN-CHECKS.md), the decisions table, then hosting and the deploy (Prompt 10).
 
+## PDFs of any layout (2026-12-28, D106)
+- [x] Highlighted text, turned pages, turned scans and wrong letter tables are read; a rule keeps its exception over a page break
+- [x] Staff see which pages could not be read, and why ("Reading check" on the document page)
+- [x] The calendar gives exactly the same pieces as before; the 52-page rulebook 282 instead of 533
+- [x] The three questions about the rulebook: answered on the new text in a trial that changed no stored data (real Groq). The last trial of the final code had no Groq answer: the daily limit was reached
+- [x] 60 earlier questions: no calendar question lost a passage that its answer had cited
+- [x] Tests: API 2,912 passed, 0 failed, 40 skipped; web 200 passed, 2 skipped. Playwright not run
+- [ ] Owner: the published rulebook still has its old text; an admin reads it again with "reprocess-published"
+- [ ] The 20-question calendar benchmark (17/20) was not run again after D106
+- [ ] Owner: approve D106
+
 ## Faster reading of PDFs with coloured text boxes (2026-12-28, D105)
 - [x] Paragraphs in coloured boxes are no longer read as tables: 37% less text to embed for the owner's 52-page rulebook
 - [x] The amended calendar gives exactly the same pieces as before

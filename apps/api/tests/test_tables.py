@@ -349,6 +349,9 @@ def test_a_frame_around_a_page_of_text_is_not_a_table(monkeypatch):
     monkeypatch.setattr(parsing, "_with_open_ends", lambda page, table: table)
 
     class Page:
+        def filter(self, keep):
+            return self
+
         def find_tables(self):
             return [frame, real]
 
