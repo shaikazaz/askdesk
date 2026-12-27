@@ -7,6 +7,13 @@ Exceptions, asked for by the owner: new screens on 2026-12-23 (D84), a simpler a
 ## Current
 Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fixed or decided (DECISIONS D63-D74, pending the owner), and the Groq checks from 8B are run. The building work is finished. Then the Principal Engineering Review Panel (2026-12-22): docs/review/PANEL-REVIEW.md, 9 small fixes, D75-D78. Next: the owner's hand check (docs/HUMAN-CHECKS.md), the decisions table, then hosting and the deploy (Prompt 10).
 
+## No right line is lost at the end (2026-12-27, D104)
+- [x] "Every entry marked tentative": 4 events and all 21 rows of the labelled table, with date and page (real Groq)
+- [x] Events of a department from August to December: 5 of 5, no event that starts in January (real Groq)
+- [x] Comparison of two semesters: both result dates (a saved reply of Groq through the new code; the free limit of the day ended before a live run)
+- [x] Tests: API 2,871 passed, 0 failed, 40 skipped. Web tests not run (no web file changed)
+- [ ] Owner: approve D104
+
 ## Python does the exact work on tables (2026-12-27, D103)
 - [x] Rows are chosen by exact days, months, group, quoted word or printed label ("(Tentative)"), also over many pages and in the title of a table
 - [x] A list is compared with the table: forgotten rows are added, or the answer says that it is not complete

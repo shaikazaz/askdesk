@@ -58,6 +58,10 @@ _DAY_RANGE = re.compile(
     re.I,
 )
 _MONTH_FIRST = re.compile(rf"\b{_MONTH_NAME}\s+{_DAY}(?!\d)", re.I)
+# "events of December even if they continue into January": January is no month asked for
+_ONLY_AN_END = re.compile(
+    r"\b(?:into|(?:continu|extend|end|finish|last|run)\w*\s+(?:in|on|to|until|till))\s+$", re.I
+)
 _ACADEMIC_YEAR = re.compile(r"\b20\d\d\s*[-\u2013/]\s*(?:20)?\d\d\b")
 
 _QUOTED = re.compile('["\u201c]([^"\u201c\u201d]{3,60})["\u201d]')
@@ -243,9 +247,10 @@ def months_asked(question: str, years: Iterable[int] = ()) -> list[Period]:
             start = int(year1) if year1 else year - (first > last)
             out.append((_whole(first, start)[0], _whole(last, year)[1]))
     text = _MONTH_RANGE.sub(" ", text)
-    for m in _MONTH.finditer(text):
-        if _is_month(m, text):
-            out += [_whole(_month(m[1]), y) for y in ([int(m[2])] if m[2] else years)]
+    single = [m for m in _MONTH.finditer(text) if _is_month(m, text)]
+    starts = [m for m in single if not _ONLY_AN_END.search(text[: m.start()])]
+    for m in starts if out or starts else single:
+        out += [_whole(_month(m[1]), y) for y in ([int(m[2])] if m[2] else years)]
     return out
 
 
@@ -264,7 +269,7 @@ class Chosen:
     wanted: set[uuid.UUID] = field(default_factory=set)  # rows the AI must read
     left_out: set[uuid.UUID] = field(default_factory=set)  # the other rows of those tables
     fits: list[Record] = field(default_factory=list)  # rows that meet every condition
-    around: list[Record] = field(default_factory=list)  # they only overlap the days asked for
+    around: list[Record] = field(default_factory=list)  # they started before the period
     whole_tables: list[str] = field(default_factory=list)  # their title carries the label
     names: list[str] = field(default_factory=list)  # the conditions, for the note to the AI
     is_list: bool = False  # the question asks for all rows and names no other condition
@@ -297,6 +302,13 @@ def _groups(asked: str, columns: Sequence[str], rows: Sequence[Record]) -> set[s
     return out
 
 
+def _quoting(rows: Sequence[Record], quoted: Sequence[str]) -> list[Record]:
+    """The rows with a quoted word: in the name, else anywhere ("Office of Dean-Research" is no
+    event with "Research" in its title)."""
+    named = [r for r in rows if any(q[:-1] in plain(r.name) for q in quoted)]
+    return named or [r for r in rows if any(q[:-1] in plain(r.text) for q in quoted)]
+
+
 def _labels(text: str, asked: str) -> set[str]:
     """The labels in brackets that the question names too."""
     found = (m[1] for m in _LABEL.finditer(text) if not _ONLY_WEEKDAYS.fullmatch(m[1]))
@@ -308,9 +320,9 @@ def _in(record: Record, periods: Sequence[Period]) -> bool:
     return own is not None and any(own[0] <= last and first <= own[1] for first, last in periods)
 
 
-def _inside(record: Record, periods: Sequence[Period]) -> bool:
-    first, last = record.period or (dt.date.max, dt.date.min)
-    return any(a <= first and last <= b for a, b in periods)
+def _starts_in(record: Record, periods: Sequence[Period]) -> bool:
+    """An event belongs to the period in which it starts, also when it ends later."""
+    return record.period is not None and any(a <= record.period[0] <= b for a, b in periods)
 
 
 def _stems(text: str) -> set[str]:
@@ -338,7 +350,7 @@ def choose_rows(question: str, records: Sequence[Record], title: str = "") -> Ch
         on_rows = {label for r in rows for label in _labels(r.text, asked)}
         conditions = [
             [r for r in rows if groups & set(r.cells)],
-            [r for r in rows if any(q[:-1] in plain(c) for q in quoted for c in r.cells)],
+            _quoting(rows, quoted),
             rows if on_table else [r for r in rows if _labels(r.text, asked)],
         ]
         met = [c for c in conditions if c]
@@ -366,8 +378,8 @@ def choose_rows(question: str, records: Sequence[Record], title: str = "") -> Ch
             left_out = {r.id for key in chosen_tables for r in tables[key]} - ids
         out.fits = by_name
         out.names.append("the dates in the question")
-    if days:
-        out.around = [r for r in out.fits if not _inside(r, days)]
+    if periods:
+        out.around = [r for r in out.fits if not _starts_in(r, periods)]
     out.wanted = {r.id for r in by_name}
     out.left_out = left_out - out.wanted
     out.is_list = wants_all and bool(out.fits) and not _narrower(question, out, title)

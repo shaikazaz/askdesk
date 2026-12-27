@@ -57,6 +57,7 @@ from app.services.citations import (
     check_citations,
     looks_not_found,
     new_valid_citations,
+    with_brackets,
 )
 from app.services.clarify import clarify_message, closest_documents, is_vague
 from app.services.context import Context, Source, add_catalog
@@ -78,8 +79,8 @@ from app.services.table_answers import (
     date_problems,
     duration,
     forgotten_duration,
-    missing_rows,
     row_list,
+    with_missing_rows,
 )
 
 __all__ = ["AskContext", "Event", "Outcome", "Viewer", "answer_events", "message_origin"]
@@ -364,6 +365,7 @@ def check_draft(draft: Draft, found: Found) -> tuple[Grounded | None, str]:
     """The supported part of the draft, or None and the reason why there is none."""
     sources = found.context.by_number()
     text = finished_part(draft.text) if draft.cut else draft.text
+    text = with_brackets(text, {n: s.content for n, s in sources.items()}, found.question)
     cited = check_citations(text, set(sources))
     if looks_not_found(text) or not cited.text:
         return None, "model_not_found"
@@ -403,12 +405,11 @@ async def checked_answer(ctx: AskContext, found: Found, draft: Draft) -> Outcome
 
     sources = found.context.by_number()
     text = fill_in(grounded.text)
-    added, complete = missing_rows(text, found.reading)
-    parts = [text, added, forgotten_duration(found.question, text)]
-    text = "\n\n".join(part for part in parts if part)
+    text, added, complete = with_missing_rows(text, found.reading)
+    text = "\n\n".join(x for x in (text, forgotten_duration(found.question, text)) if x)
     cut = draft.cut and not complete
     if added:
-        checks["rows_added"] = added.count("\n- ")
+        checks["rows_added"] = added
     valid = check_citations(text, set(sources)).valid
     cited = [sources[n] for n in valid]
     contents = [source.content for source in cited]
@@ -440,7 +441,7 @@ async def checked_answer(ctx: AskContext, found: Found, draft: Draft) -> Outcome
         citations=citations,
         checks=checks,
         backup_provider=[(c.provider, c.model) for c in first] != [(draft.provider, draft.model)],
-        partial=bool(missing) or cut or bool(added and not complete),
+        partial=bool(missing) or cut or complete is False,
         offer_coordinator=bool(missing),
         **saved,
     )

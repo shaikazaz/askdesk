@@ -1565,3 +1565,15 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Tests:** test_row_filter.py, test_table_answers.py, test_grounding.py (all with invented documents), test_real_calendar.py, test_calendar_regression.py.
 **Interview Q1:** *How do you know that a list is complete?* I don't trust the AI for that. Python picks the rows with a filter first. After the AI has written, Python looks for each row in the answer and adds the ones that are missing. If they are too many, the answer says that it is not complete.
 **Interview Q2:** *Why does the app not correct a wrong date?* The document is the official source, and AskDesk can't know which value is right. The date may be wrong, or the weekday. So it shows the printed value, says what the calendar says, and sends the reader to the office.
+
+## No right line is lost at the end (D104, 2026-12-27)
+**Feature/why:** in the third test the AI wrote right lines and our own checks removed them. Rows that Python found stood in a block below the answer, so the answer itself looked incomplete.
+**How it works:**
+- `services/citations.py`: `with_brackets` turns "S3" into "[S3]" when it can only be a source.
+- `services/grounding.py`: `_other_heading` ignores words that stand in the row itself.
+- `services/row_filter.py`: `months_asked` skips a month that is only an end ("continue into January"). `_starts_in` puts an event in the period where it starts. `_quoting` looks in the names first.
+- `services/table_answers.py`: `with_missing_rows` finds the place of a forgotten row (`_place`, `_insert`). Rows of a table with a labelled title come as a list of their own.
+**Limits:** a wrong page number still removes the line; the row then comes back from the table.
+**Tests:** test_table_answers.py, test_row_filter.py, test_grounding.py.
+**Interview Q1:** *How did you find the cause?* I kept the raw reply of the AI and compared it with the final answer. The missing line was in the raw reply. So the search and the AI were right, and our check was wrong.
+**Interview Q2:** *Why not make the check less strict?* It protects students from invented dates. I only told it two things it did not know: a marker can come without brackets, and a word from the row itself is no claim about another table. Wrong dates and wrong departments are still refused, and tests prove it.

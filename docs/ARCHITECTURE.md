@@ -70,7 +70,7 @@ question -> search -> what the AI reads -> ONE AI call -> Python: calculate, che
 8. **Check** (`citations.py`, `grounding.py`, `datecheck.py`): a sentence leaves when its source does
    not exist, or does not have its numbers and dates, or when it joins a date with a department or
    semester of another row. A wrong weekday in a document gets a note. When the question asks for a
-   list, Python adds the rows that the AI forgot, or says how many are missing.
+   list, Python puts the rows that the AI forgot into it, or says how many are missing.
 9. **Save** (`answer_record.py`): the answer, its sources and the checks. Nothing left: "not found" with
    the closest documents and the advice to ask the department office.
 

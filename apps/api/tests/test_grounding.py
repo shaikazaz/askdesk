@@ -367,3 +367,15 @@ def test_a_calculation_takes_the_source_of_the_sentence_before():
     fact = "The break is from 01.06.2031 to 30.06.2031 [S1]."
     assert check(f"{fact}\nTotal: {{{{days: 2031-06-01, 2031-06-30}}}}", table).kept == 2
     assert check(f"{fact}\nTotal: {{{{days: 2031-06-01, 2031-07-30}}}}", table).kept == 1
+
+
+def test_a_bare_source_name_becomes_a_marker_only_when_it_is_one():
+    from app.services.citations import with_brackets
+
+    sources = {1: "The fair is on 3 March.", 3: "The result is on 6 May."}
+    assert (
+        with_brackets("6 May \u2013 S3, page 1 [S1]", sources) == "6 May \u2013 [S3], page 1 [S1]"
+    )
+    assert with_brackets("in S7 and [S1][S3]", sources) == "in S7 and [S1][S3]"
+    rooms = {**sources, 1: "The exam is in room S3."}
+    assert with_brackets("The exam is in room S3 [S1].", rooms) == "The exam is in room S3 [S1]."

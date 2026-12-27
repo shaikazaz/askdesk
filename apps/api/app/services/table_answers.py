@@ -1,7 +1,7 @@
 """What Python adds to an answer, or answers alone (DECISIONS D103).
 
-    missing_rows    a list the AI wrote is compared with the rows code chose; what it forgot
-                    is added below it
+    with_missing_rows   a list the AI wrote is compared with the rows code chose; a row it
+                    forgot is put in its place in the list
     row_list        the same rows, when there is no usable answer of the AI
     date_problems   "find wrong dates or weekdays": the calendar decides, no AI call
     duration        "how many days is it from ... to ...": Python counts
@@ -18,11 +18,11 @@ from app.services.date_audit import audit
 from app.services.datecheck import find_dates
 from app.services.grounding import facts_of
 from app.services.reading import Reading
-from app.services.row_filter import Chosen, Record, days_asked, from_to, plain
+from app.services.row_filter import Record, days_asked, from_to, plain
 from app.services.rows import Row, rows_of
 from app.services.search import SearchHit
 
-MOST_ADDED = 15  # more rows than this are counted, not listed
+MOST_ADDED = 40  # more rows than this are counted, not listed
 _MARKER = re.compile(r"\[S(\d+)\]")
 _WRONG = r"(?:wrong|incorrect|invalid|impossible|error|mistake|typo|misprint)\w*"
 _PRINTED = r"(?:dates|weekdays|days|totals|calendar|timetable|schedule)"
@@ -49,87 +49,103 @@ def _source_of(record: Record, context: Context) -> int | None:
     return next((s.n for s in context.sources if record.text in s.content), None)
 
 
-def _is_said(record: Record, lines: Sequence[str]) -> bool:
-    """Is the row in the answer: its name and its date in that line or the next two? A short
-    name ("QAIC 2026") is enough beside all the dates of the row."""
+def _place(record: Record, lines: Sequence[str]) -> int | None:
+    """The line of the answer that has the row: its name and its date in that line or the next
+    two. A short name ("QAIC 2026") is enough beside all the dates of the row."""
     name = set(plain(record.name).split())
     said = facts_of(record.text).day_months
     for i, line in enumerate(lines):
         words = set(plain(line).split())
         shared = {w for w in name & words if len(w) >= 4 and not w.isdigit()}
         if shared and said and said <= facts_of(line).day_months:
-            return True
+            return i
         if len(name & words) < 0.7 * len(name):
             continue
         if not said or said & facts_of(" \n ".join(lines[i : i + 3])).day_months:
-            return True
-    return False
+            return i
+    return None
 
 
-def _as_line(record: Record, n: int) -> str:
-    return f"- {' \u2013 '.join(record.facts)} [S{n}]"
+def _as_line(record: Record, n: int, late: bool = False) -> str:
+    page = [f"page {record.page}"] if record.page else []
+    note = " (started before this period)" if late else ""
+    return f"- {' \u2013 '.join([*record.facts, *page])}{note} [S{n}]"
 
 
-def _whole_table(title: str, rows: Sequence[Record], n: int) -> str:
-    days = [day for r in rows if r.period for day in r.period]
-    span = f", {min(days):%d.%m.%Y} to {max(days):%d.%m.%Y}" if days else ""
-    return f"- {title}: the whole table, {len(rows)} rows{span} [S{n}]"
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip())
 
 
-def _lines(chosen: Chosen, context: Context, said: Sequence[str] = ()) -> tuple[list[str], int]:
-    """(a line for each row that `said` does not have, how many rows have no source here)."""
-    lines, unseen = [], 0
-    for title in dict.fromkeys(chosen.whole_tables):
-        rows = [r for r in chosen.fits if r.table == title]
-        name = " ".join(plain(re.sub(r"\([^)]*\)|\b\d.*", " ", title)).split())
-        n = next((found for r in rows if (found := _source_of(r, context))), None)
-        if n is None:
-            unseen += len(rows)
-        elif not name or not any(name in plain(line) for line in said):
-            lines.append(_whole_table(title, rows, n))
-    late_last = sorted(chosen.fits, key=lambda r: r in chosen.around)
-    for record in late_last:
-        if record.table in chosen.whole_tables or _is_said(record, said):
-            continue
-        if n := _source_of(record, context):
-            late = " (not only on these days)" if record in chosen.around else ""
-            lines.append(_as_line(record, n) + late)
-        else:
-            unseen += 1
-    return lines, unseen
+def _is_grouped(lines: Sequence[str], rows: Sequence[Record]) -> bool:
+    """Does the answer put its rows under headings such as "**Department of Physics**"?"""
+    cells = {plain(cell) for r in rows for cell in r.facts[1:]}
+    return any(plain(_MARKER.sub(" ", line)) in cells for line in lines)
 
 
-def missing_rows(answer: str, reading: Reading) -> tuple[str, bool]:
-    """(the text to add below the answer of the AI, is the list complete now?)."""
+def _insert(lines: list[str], record: Record, new: str, rows: Sequence[Record]) -> None:
+    """Puts a forgotten row where it belongs: below the row that stands before it in the
+    document, or above the one that follows it."""
+    at = rows.index(record)
+    before = (_place(r, lines) for r in reversed(rows[:at]))
+    after = (_place(r, lines) for r in rows[at + 1 :])
+    if (i := next((x for x in before if x is not None), None)) is not None:
+        indent, i = _indent(lines[i]), i + 1
+        while i < len(lines) and lines[i].strip() and _indent(lines[i]) > indent:
+            i += 1  # below the details of that row
+    elif (i := next((x for x in after if x is not None), None)) is not None:
+        indent = _indent(lines[i])
+    else:
+        indent, i = 0, len(lines)
+    lines.insert(i, " " * indent + new)
+
+
+def with_missing_rows(answer: str, reading: Reading) -> tuple[str, int, bool | None]:
+    """(the answer with every chosen row in it, how many were added, is the list complete?).
+    None: the question asks for no list that code can check."""
     chosen, context = reading.chosen, reading.context
     if not chosen.is_list:
-        return "", False
-    documents = {s.document_id for r in chosen.fits for s in context.sources if r.text in s.content}
+        return answer, 0, None
+    source = {r.id: _source_of(r, context) for r in chosen.fits}
+    documents = {s.document_id for s in context.sources if s.n in source.values()}
     cited = {int(n) for n in _MARKER.findall(answer)}
-    if not documents & {s.document_id for s in context.sources if s.n in cited}:
-        return "", False  # the answer comes from another document
-    lines, unseen = _lines(chosen, context, answer.splitlines())
-    if len(lines) > MOST_ADDED or unseen:
-        number = len(lines) + unseen
+    if answer and not documents & {s.document_id for s in context.sources if s.n in cited}:
+        return answer, 0, None  # the answer comes from another document
+
+    lines = answer.splitlines()
+    missing = [r for r in chosen.fits if _place(r, lines) is None]
+    unseen = sum(source[r.id] is None for r in missing)
+    if unseen or len(missing) > MOST_ADDED:
         note = (
-            f"This list is not complete: {number} of {len(chosen.fits)} rows of the document that "
-            "fit are not shown. Open the source to see all of them."
+            f"This list is not complete: {len(missing)} of {len(chosen.fits)} rows of the document "
+            "that fit are not shown. Open the source to see all of them."
         )
-        return note, False
-    if not lines:
-        return "", True
-    return "Also in the document for this question (found by code):\n" + "\n".join(lines), True
+        return f"{answer}\n\n{note}".strip(), 0, False
+
+    in_tables = [r for r in missing if r.table in chosen.whole_tables]
+    late = [r for r in missing if r in chosen.around and r not in in_tables]
+    single = [r for r in missing if r not in in_tables and r not in late]
+    rows = [r for r in chosen.fits if r.table not in chosen.whole_tables and r not in late]
+    at_the_end = [_as_line(r, source[r.id], late=True) for r in late]
+    if _is_grouped(lines, chosen.fits):  # a line says its group itself
+        at_the_end = [_as_line(r, source[r.id]) for r in single] + at_the_end
+    else:
+        for record in single:
+            _insert(lines, record, _as_line(record, source[record.id]), rows)
+    text = "\n".join(lines)
+    blocks = ["\n".join(at_the_end)]
+    for title in dict.fromkeys(r.table for r in in_tables):
+        own = [r for r in in_tables if r.table == title]
+        lead = f"**{title}** \u2013 this title holds for each of these entries:"
+        blocks.append("\n".join([lead, *(_as_line(r, source[r.id]) for r in own)]))
+    return "\n\n".join(b for b in (text, *blocks) if b), len(missing), True
 
 
 def row_list(reading: Reading) -> str:
     """The chosen rows as an answer of its own; "" when they can't be shown completely."""
-    chosen = reading.chosen
-    if not chosen.is_list:
+    text, added, complete = with_missing_rows("", reading)
+    if not complete or not added:
         return ""
-    lines, unseen = _lines(chosen, reading.context)
-    if not lines or unseen or len(lines) > 2 * MOST_ADDED:
-        return ""
-    return "These entries of the document fit your question (chosen by code):\n" + "\n".join(lines)
+    return f"These entries of the document fit your question (chosen by code):\n{text}"
 
 
 # --- wrong dates, weekdays and totals ---------------------------------------------------------

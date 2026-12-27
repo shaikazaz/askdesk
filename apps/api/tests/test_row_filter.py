@@ -68,6 +68,9 @@ def test_months_take_the_year_of_the_question_or_of_the_table():
     assert months_asked("November to February 2031") == [
         (dt.date(2030, 11, 1), dt.date(2031, 2, 28))
     ]
+    until = "from August to December 2031, also when they continue into January 2032"
+    assert months_asked(until) == [(dt.date(2031, 8, 1), dt.date(2031, 12, 31))]
+    assert len(months_asked("What runs into January 2032?")) == 1
     assert months_asked("Students may apply in 2031", {2031}) == []
 
 
@@ -85,7 +88,7 @@ def test_every_event_between_two_days():
     chosen = choose_rows("Which events are between 3 and 10 March 2031?", table() + HOLIDAYS)
     # not the holiday: the question says "events", and that is the other table
     assert names(chosen.fits) == ["Robot Fair", "Poster Day", "Guest Talk", "Reading Month"]
-    assert names(chosen.around) == ["Robot Fair", "Reading Month"]  # not only on these days
+    assert names(chosen.around) == ["Robot Fair", "Reading Month"]  # started earlier
     assert chosen.is_list
 
 
@@ -135,3 +138,11 @@ def test_a_longer_name_is_one_thing_and_not_a_group():
     records = table("Events", ("No.", "Event", "Date"), rows)
     assert not choose_rows("When is the Winter School on Robots?", records).left_out
     assert len(choose_rows("List every Winter School", records).fits) == 2
+
+
+def test_a_quoted_word_is_looked_for_in_the_names_first():
+    rows = [("1", "Research Day", "Office of Sports"), ("2", "Sports Day", "Office of Research"),
+            ("3", "Open Day", "Office of Research")]  # fmt: skip
+    records = table("Events", ("No.", "Event", "Office"), rows)
+    assert names(choose_rows('Find every event with "Research"', records).fits) == ["Research Day"]
+    assert len(choose_rows('Find every event of the "Office of Research"', records).fits) == 2

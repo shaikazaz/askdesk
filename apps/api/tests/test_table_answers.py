@@ -20,6 +20,14 @@ Event: Old Coin Show, Department: Department of History, Date: 20.05.2031 10.05.
 Event: Alumni Walk, Department: Department of History, Date: 31.06.2031
 Event: Hill Camp, Department: Department of History, Date: July 2031 (Provisional)
 Event: Summer Break, Department: Office of the Dean, Date: 01.06.2031 30.06.2031"""
+EVENTS += """
+Event: Tree Walk (Provisional), Department: Department of History, Date: 07.08.2031, Day: Thursday
+Event: Stone Fair, Department: Department of Geology, Date: 09.09.2031, Day: Tuesday
+Event: Winter Expo, Department: Department of Geology, Date: 30.12.2031 02.01.2032
+Event: Ice Talk, Department: Department of Geology, Date: 20.01.2032, Day: Tuesday"""
+COUNCIL = """Meeting: First Council Meeting, Date: 02.02.2031, Day: Sunday
+Meeting: Second Council Meeting, Date: 09.02.2031, Day: Sunday
+Meeting: Third Council Meeting, Date: 16.02.2031, Day: Sunday"""
 DAYS = """Day: Mon, May-31: 3, June-31: 4, Total Days: 7
 Day: Tue, May-31: 4, June-31: 4, Total Days: 8
 Day: Total, May-31: 6, June-31: 8, Total Days: 15"""
@@ -39,8 +47,10 @@ async def student(app, db_client, db_session, settings):
     plan = await make_document(
         db_session, workspace, title="Year plan", status="published", doc_date=dt.date(2031, 1, 5)
     )
-    await add_table(db_session, plan, 1, 4, "Events", "Event, Department, Date, Day", EVENTS)
+    await add_table(db_session, plan, 1, 4, "Events 2031", "Event, Department, Date, Day", EVENTS)
     await add_table(db_session, plan, 2, 9, "Days", "Day, May-31, June-31, Total Days", DAYS)
+    title = "Council Meetings (Provisional) 2031"
+    await add_table(db_session, plan, 3, 12, title, "Meeting, Date, Day", COUNCIL)
     await db_session.flush()
     await log_in(db_client, db_session, settings, await make_active_user(db_session, workspace))
 
@@ -52,7 +62,11 @@ async def test_an_event_the_ai_forgot_is_added(app, db_client, student):
     use_llm(app, "- Robot Fair: 3 to 4 March 2031 [S1]\n- Guest Talk: 5 to 6 March 2031 [S1]")
     _, events = await ask(db_client, BETWEEN)
     text = last(events)["content"]
-    assert "Poster Day \u2013 Department of Botany \u2013 05.03.2031 [S1]" in text
+    lines = text.splitlines()  # in its place, between the other two, with its page
+    assert (
+        lines[1] == "- Poster Day \u2013 Department of Botany \u2013 05.03.2031 \u2013 page 4 [S1]"
+    )
+    assert len(lines) == 3
     assert text.count("Robot Fair") == text.count("Guest Talk") == 1
     assert "Music Night" not in text
 
@@ -118,7 +132,7 @@ async def test_days_between_two_dates_without_the_ai(app, db_client, student):
     question = "Calculate the duration of the summer break from 1 June 2031 to 30 June 2031."
     text = last((await ask(db_client, question))[1])["content"]
     assert llm.calls == []
-    assert "Summer Break \u2013 Office of the Dean \u2013 01.06.2031 to 30.06.2031 [S1]" in text
+    assert "Summer Break \u2013 Office of the Dean \u2013 01.06.2031 to 30.06.2031" in text
     assert "Calculated by AskDesk" in text and "30 calendar days, counting both dates" in text
 
 
@@ -136,7 +150,51 @@ async def test_a_duration_the_ai_forgot_or_wrote_without_a_source(app, db_client
 async def test_entries_with_a_label_and_their_pages(app, db_client, student):
     use_llm(app, "- Hill Camp: July 2031, page 4 [S1]")
     done = last((await ask(db_client, "Find all entries of the year plan marked provisional"))[1])
-    assert done["content"] == "- Hill Camp: July 2031, page 4 [S1]"
+    text = done["content"]
+    assert "- Hill Camp: July 2031, page 4 [S1]" in text and text.count("Hill Camp") == 1
+
+
+async def test_a_label_in_a_title_gives_every_row_of_that_table(app, db_client, student):
+    """D104: the AI names the table once; code writes its rows, each with date and page."""
+    use_llm(
+        app,
+        "- Hill Camp (Provisional): July 2031, page 4 [S1]\n"
+        '- The whole table "Council Meetings (Provisional)" [S2]',
+    )
+    question = "Find every entry of the year plan marked provisional"
+    text = last((await ask(db_client, question))[1])["content"]
+    for name, day in (("First", "02.02.2031"), ("Second", "09.02.2031"), ("Third", "16.02.2031")):
+        line = f"- {name} Council Meeting \u2013 {day} \u2013 page 12"
+        assert text.count(line) == 1
+    assert text.count("Hill Camp") == 1 and "Robot Fair" not in text
+    assert "**Council Meetings (Provisional) 2031**" in text
+
+
+async def test_a_labelled_event_beside_a_labelled_table_is_kept(app, db_client, student):
+    """D104: "(Provisional)" in the line is no claim about "Council Meetings (Provisional)"."""
+    line = "- Tree Walk (Provisional) \u2013 07.08.2031, page 4 [S1]"
+    use_llm(app, line)
+    question = "Find every entry of the year plan marked provisional"
+    done = last((await ask(db_client, question))[1])
+    assert line in done["content"] and done["checks"]["dropped_ungrounded"] == 0
+
+
+async def test_an_event_belongs_to_the_month_it_starts_in(app, db_client, student):
+    use_llm(app, "- Winter Expo: 30 December 2031 to 2 January 2032 [S1]")
+    question = (
+        "List all Department of Geology events from August through December 2031. Include events "
+        "that begin in December even if they continue into January 2032."
+    )
+    text = last((await ask(db_client, question))[1])["content"]
+    assert "Stone Fair" in text and "Winter Expo" in text and "Ice Talk" not in text
+    assert text.index("Stone Fair") < text.index("Winter Expo")
+
+
+async def test_a_source_without_brackets_loses_no_line(app, db_client, student):
+    use_llm(app, "- Robot Fair: 3 March 2031 \u2013 S1\n- Music Night: 12 April 2031 (S1)")
+    done = last((await ask(db_client, "When are the Robot Fair and the Music Night?"))[1])
+    assert "Robot Fair: 3 March 2031" in done["content"] and "Music Night" in done["content"]
+    assert done["checks"]["dropped_uncited"] == 0
 
 
 def test_which_questions_ask_for_a_number_of_days():

@@ -321,7 +321,7 @@ class Checker:
         for date in as_texts((), said.dates, said.day_months):
             found = [r for r in rows if date in r.shows]
             dated += found
-            if found and all(self._other_heading(plain, r.heading) for r in found):
+            if found and all(self._other_heading(plain, r) for r in found):
                 wrong.append(found[0].heading)
         # several rows can have the same day: the one whose name the sentence says
         by_name = [r for r in dated if r.name and r.name.lower() in plain.lower()]
@@ -417,10 +417,12 @@ class Checker:
                 return True
         return False
 
-    def _other_heading(self, plain: str, heading: str) -> bool:
+    def _other_heading(self, plain: str, row: TableRow) -> bool:
         """The sentence says "odd semester" and the row stands under "Even Semester", in a
-        document that also has a table "Odd Semester"."""
-        said, own = _heading_words(plain), self.headings[heading]
+        document that also has a table "Odd Semester". A word that the row has itself says
+        nothing about another table: "(Tentative)" in the name of an event."""
+        said = _heading_words(plain) - _heading_words(" ".join(row.cells))
+        own = self.headings[row.heading]
         return any(
             (other - own) & said and own - other and not (own - other) & said
             for other in self.headings.values()

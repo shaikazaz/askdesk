@@ -259,11 +259,13 @@ def rows_notes(exact: Chosen, read: Context) -> list[str]:
     notes = [f"every table row for {names} is in the sources ({len(exact.fits)} rows): "
              "look at each one"] if names else []  # fmt: skip
     for title in exact.whole_tables:
-        notes.append(f"the label stands in the title {title!r}: it holds for that whole table, "
-                     "name the table once instead of its rows")  # fmt: skip
+        notes.append(
+            f"the label stands in the title {title!r}: it holds for every row of that "
+            "table. Name the table once; AskDesk writes its rows below your answer"
+        )
     if exact.around:
         rows = "; ".join(r.name for r in exact.around)
-        notes.append(f"these start before or end after the days asked for, name them last: {rows}")
+        notes.append(f"these started before the period asked for, name them last: {rows}")
     return notes
 
 

@@ -9,6 +9,7 @@
 """
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from app.services.calculate import fill_in
@@ -111,6 +112,23 @@ def _decide(text: str) -> bool | None:
             return None  # the next character decides
         return not rest[0].isalpha()
     return False
+
+
+_BARE_MARKER = re.compile(r"(?<![\[\w])\(?S(\d{1,2})\)?(?![\]\w])")
+
+
+def with_brackets(text: str, sources: Mapping[int, str], question: str = "") -> str:
+    """ "6 February 2027 - S3" -> "... [S3]" (D104): the AI sometimes forgets the brackets of a
+    marker. Not when a source or the question says "S3" (a semester, a room): it may be a fact."""
+    own = {
+        int(n) for content in [*sources.values(), question] for n in _BARE_MARKER.findall(content)
+    }
+
+    def marker(m: re.Match[str]) -> str:
+        n = int(m[1])
+        return f"[S{n}]" if n in sources and n not in own else m[0]
+
+    return _BARE_MARKER.sub(marker, text)
 
 
 # D99: "No FOUND [S1]" was shown to a student as the answer
