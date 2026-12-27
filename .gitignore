@@ -31,3 +31,15 @@ infra/certs/*.pem
 
 # Random test PDFs (app/evals/anypdf.py): made again from a seed
 evals/anypdf/*/
+
+# Database dumps and local databases
+*.dump
+*.sqlite
+*.sqlite3
+
+# Tool caches and editor/OS files
+.ruff_cache/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
