@@ -3,7 +3,8 @@
 The pipeline, one step after the other:
 
  1. fixed replies     the student's own records: no search, no AI
- 2. standalone        a follow-up ("and when?") becomes a full question (only with a history)
+ 2. standalone        a follow-up ("and when?") becomes a full question; a question that is
+                      complete already skips this AI call
  3. verified answers  a near-identical question that staff approved before
  4. find_evidence     hybrid search through the one permission filter, then what the AI reads
  5. stop early        nothing close enough, or the rules differ by branch: no AI call
@@ -69,7 +70,7 @@ from app.services.prompts import answer_messages, format_today, today_in_kolkata
 from app.services.query_rewrite import rewrite_for_search
 from app.services.reading import Reading, read_documents
 from app.services.retrieve import Retrieval, retrieve
-from app.services.rewrite import rewrite_question
+from app.services.rewrite import rewrite_question, stands_alone
 from app.services.search import SearchHit
 
 __all__ = ["AskContext", "Event", "Outcome", "Viewer", "answer_events", "message_origin"]
@@ -153,6 +154,7 @@ async def find_evidence(
         budget=max(budget, s.CONTEXT_TOKEN_BUDGET // 3),
         per_document=found.per_document or s.CONTEXT_MAX_CHUNKS_PER_DOC,
         preview_drafts=ctx.preview_drafts,
+        meanings=[meaning for _, meaning in found.glossary],
     )
     context = reading.context
     if catalog:  # D13: "which circulars came this month?" also sees the list of documents
@@ -259,7 +261,8 @@ async def stream_draft(
     """Sends the answer to the reader while the AI writes it, and fills in `draft`."""
     s = ctx.settings
     about_the_asker = [language_note(found.question), profiles.profile_note(found.asker)]
-    notes = question_notes(found.retrieval) + [n for n in about_the_asker if n]
+    notes = question_notes(found.retrieval) + found.reading.notes
+    notes += [n for n in about_the_asker if n]
     draft.messages = answer_messages(
         workspace_name=ctx.workspace.name,
         question=found.question,
@@ -535,8 +538,8 @@ async def _answer(ctx: AskContext) -> AsyncIterator[Event]:
         yield await finish(ctx, Outcome(kind, personal_reply(kind), offer_coordinator=offer))
         return
 
-    # 2. a follow-up becomes a standalone question
-    history = [] if ctx.verified_only else ctx.history
+    # 2. a follow-up becomes a standalone question; a complete one needs no AI call for that
+    history = [] if ctx.verified_only or stands_alone(question) else ctx.history
     if history and not await use_llm(ctx):
         ctx.verified_only, history = True, []  # the cap was reached just now
     rewrite = await rewrite_question(

@@ -100,7 +100,7 @@ _RULES: list[tuple[re.Pattern, str]] = [
     # "is 25th a holiday?" (no month) = the next 25th
     (
         re.compile(
-            rf"\b(\d{{1,2}})(?:st|nd|rd|th)\b(?!\s*(?:of\s+)?(?:{_MONTH_WORDS}))(?!\s+(?:{_NOT_A_DAY}))",
+            rf"\b(\d{{1,2}})(?:st|nd|rd|th)\b(?!\s*(?:of\s+)?(?:{_MONTH_WORDS}))(?![\s-]+(?:{_NOT_A_DAY}))",
             re.I,
         ),
         "day_number",

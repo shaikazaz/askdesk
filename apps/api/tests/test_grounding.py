@@ -265,3 +265,82 @@ def test_abbreviations_do_not_split_sentences():
         "The B.Sc. Mathematics course ends [S2].",
         "The B. Tech starts [S1].",
     ]
+
+
+# --- D102: rows of several sources, groups of another row, conclusions ------------------------
+
+ODD = "Odd Term\nTable columns: No. | Details | Date\n4. | Start of Classes | 03.08.2026"
+ODD_2 = "Odd Term\nTable columns: No. | Details | Date\n17. | Last Day of Teaching | 30.11.2026"
+EVEN = "Even Term\nTable columns: No. | Details | Date\n18. | Last Day of Teaching | 20.05.2027"
+FAIR = (
+    "Events\nTable columns: Event | Office | Date\n"
+    "Robot Day | Department of Physics | 17.12.2026 to 18.12.2026\n"
+    "Quiz Night | Department of Physics | 04.01.2027\n"
+    "Book Fair | Central Library Office | 05.01.2027\n"
+    "Poem Day | Central Library Office | 09.01.2027"
+)
+
+
+def test_a_sentence_with_rows_of_two_sources_gets_both_markers():
+    text = "In the odd term classes start on 3 August 2026 and the last teaching day is {} [S1]."
+    good = check(text.format("30 November 2026"), ODD, ODD_2, EVEN)
+    assert good.text.endswith("30 November 2026 [S1][S2].")
+    # the date of the other term is printed too, but under "Even Term"
+    assert check(text.format("20 May 2027"), ODD, ODD_2, EVEN).kept == 0
+    assert check(text.format("21 May 2027"), ODD, ODD_2, EVEN).kept == 0
+
+
+def test_a_date_of_the_other_table_is_refused_also_with_its_own_marker():
+    text = "The last day of teaching of the {} term is 20 May 2027 [S2]."
+    assert check(text.format("even"), ODD_2, EVEN).kept == 1
+    assert reasons(check(text.format("odd"), ODD_2, EVEN)) == [("not_in_source", ["Even Term"])]
+    # a table with another kind of heading says nothing about the term
+    other = EVEN.replace("Even Term", "Holidays")
+    assert check(text.format("odd"), ODD_2, other).kept == 1
+
+
+def test_a_source_is_only_added_for_a_row_that_the_sentence_names():
+    text = "The odd term has a sports week from 3 August 2026 to 30 November 2026 [S1]."
+    assert check(text, ODD, ODD_2).kept == 0
+
+
+def test_a_group_of_another_row_is_refused():
+    right = "- Robot Day, Department of Physics, 17 December 2026 [S1]"
+    wrong = "- Robot Day, Central Library Office, 17 December 2026 [S1]"
+    assert check(right, FAIR).kept == 1
+    assert reasons(check(wrong, FAIR)) == [("not_in_source", ["Central Library Office"])]
+    denied = "No, the Central Library Office has no event on 17 December 2026 [S1]."
+    assert check(denied, FAIR).kept == 1
+    # without a date there is no row to compare with
+    assert check("The Central Library Office has two events [S1].", FAIR).kept == 1
+
+
+CUP = "Table columns: Event | Date\nStaff Cup | 31.12.2026 to 01.01.2026"
+
+
+@pytest.mark.parametrize("gap", [" ", "\n", "\n\n"])
+def test_a_conclusion_takes_the_source_of_the_sentence_before_it(gap):
+    text = f"The Staff Cup is from 31.12.2026 to 01.01.2026 [S1].{gap}"
+    asked = "Does the date range of the Staff Cup make chronological sense?"
+    out = check(text + "No, the range is not chronological.", CUP, question=asked)
+    assert out.text.endswith("No, the range is not chronological [S1].")
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "So the hostel warden pays more.",  # a new topic
+        "The staff range.",  # compares nothing
+        "So the range is 45 days longer.",  # a new number
+        "So the range ends before 5 January 2027.",  # a new date
+    ],
+)
+def test_a_conclusion_with_something_new_is_dropped(claim):
+    text = "The Staff Cup is from 31.12.2026 to 01.01.2026 [S1]. "
+    out = check(text + claim, CUP, question="Is the date range right?")
+    assert (out.kept, out.dropped_uncited) == (1, 1)
+
+
+def test_a_conclusion_after_a_dropped_sentence_goes_too():
+    out = check("The Staff Cup costs 900 [S1]. So the range is not right.", CUP, question="range")
+    assert out.kept == 0

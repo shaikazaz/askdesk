@@ -27,6 +27,7 @@ from app.api import (
     verified_answers,
 )
 from app.core.cache import NoStoreMiddleware
+from app.core.code_version import CodeCheck
 from app.core.config import Settings, get_settings
 from app.core.csrf import CSRFMiddleware
 from app.core.errors import register_error_handlers
@@ -78,6 +79,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url=None if is_prod else "/openapi.json",
     )
     app.state.settings = settings
+    app.state.code_check = CodeCheck() if settings.ENV == "development" else None
     # The engine connects lazily: creating it here opens no connection.
     app.state.engine = make_engine(settings.DATABASE_URL)
     app.state.sessionmaker = make_sessionmaker(app.state.engine)

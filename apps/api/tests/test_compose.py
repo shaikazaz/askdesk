@@ -93,3 +93,12 @@ def test_real_email_is_opt_in() -> None:
     for name in ("api-e2e", "worker-e2e"):
         env = services[name]["environment"]
         assert (env["EMAIL_PROVIDER"], env["BREVO_API_KEY"]) == ("smtp", ""), name
+
+
+def test_the_api_ends_when_its_file_watcher_dies() -> None:
+    """D102: `uvicorn --reload` went on without its watcher, on old code. watchfiles is the
+    main process, so its end is the end of the container, and Docker starts it again."""
+    api = _services()["api"]
+    assert "exec watchfiles --filter python" in api["command"]
+    assert "--reload" not in api["command"]
+    assert api["restart"] == "unless-stopped"

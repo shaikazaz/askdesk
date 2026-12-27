@@ -3,12 +3,18 @@
 The AI's answer is read sentence by sentence (a list line counts as one sentence):
 
 1. It needs a citation, its own or the one that closes its paragraph. When the AI forgot it and
-   one source has every number and date of the sentence, code adds that source. Else it goes.
+   one source has every number and date of the sentence, code adds that source. A conclusion
+   ("the end is before the start") right after a kept sentence takes that sentence's source,
+   when it says nothing new. Else it goes.
 2. Every number and every date must stand in a cited source, and a number of days or weeks as
    such ("4" somewhere is no proof for "4 days"). When another source that the AI
-   was given has them, the citation is moved there. Otherwise the sentence goes.
+   was given has them, the citation is moved there. When the sentence joins rows of several
+   sources, the missing sources are added, each only for a row that the sentence names.
+   Otherwise the sentence goes.
 3. A sum the AI wrote itself ("500 - 200 = 300") is worked out again by Python.
 4. It must share words with its source: some when it has a checked number, more when not.
+5. What a sentence joins with a date must stand in a table row with that date: a group ("Robot
+   Day, Department of Physics, 17 December") and the heading ("odd" or "even semester").
 
 A number from the student's question ("40 classes") needs no source, but it proves nothing on
 its own: "Yes, 65% is enough [S1]" is dropped when S1 does not say so.
@@ -16,6 +22,7 @@ No fact is ever added or corrected here. When no sentence is left, the student g
 """
 
 import re
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
@@ -72,6 +79,18 @@ _DAY_MONTH = re.compile(rf"{_DAY}(?:{_TO}(\d{{1,2}})(?:st|nd|rd|th)?)?\s+(?:of\s
 _MONTH_DAY = re.compile(
     rf"\b{_MONTH}\s+(\d{{1,2}})(?:st|nd|rd|th)?(?:{_TO}(\d{{1,2}}))?(?!\d)", re.I
 )
+
+_COLUMNS = "Table columns: "  # services/reading.py writes a table so, one row a line below
+_LOGIC_WORDS = (  # they compare facts, they are no facts
+    "before after earlier later longer shorter more less fewer higher lower greater smaller than "
+    "same equal different difference both because since therefore thus hence so not no yes "
+    "cannot start starts end ends begins comes falls while whereas means only"
+)
+_LOGIC = frozenset(_LOGIC_WORDS.split())
+_DAY_WORDS = frozenset(
+    w[:4] for w in ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+)
+_SMALL_WORDS = frozenset(("the", "for", "and", "not", "with", "from"))
 
 MIN_SHARED_WORDS = 0.3  # of a sentence without numbers
 MIN_SHARED_RUN = 4  # words in a row that show where a sentence was copied from
@@ -175,6 +194,48 @@ def _has_date(day, facts: Facts) -> bool:
     return (day.day, day.month) in facts.day_months and same_year and not printed_with_a_year
 
 
+@dataclass(frozen=True)
+class TableRow:
+    """One line of a table in a source, under its heading."""
+
+    heading: str
+    cells: tuple[str, ...]
+    columns: tuple[str, ...]
+    shows: frozenset[str]  # its numbers and dates, as `as_texts` writes them
+
+    @property
+    def name(self) -> str:
+        """The first cell with words: "Last Day of Teaching"."""
+        return next((c for c in self.cells if _words(c) - _DAY_WORDS), "")
+
+
+def as_texts(numbers: Iterable[float], dates: Iterable, day_months: Iterable) -> list[str]:
+    return (
+        [f"{n:.2f}".removesuffix(".00") for n in sorted(numbers)]
+        + [d.isoformat() for d in sorted(dates)]
+        + [f"{d}.{m}." for d, m in sorted(day_months)]
+    )
+
+
+def table_rows(content: str) -> list[TableRow]:
+    rows: list[TableRow] = []
+    before, heading, columns = "", "", ()
+    for line in content.splitlines():
+        if line.startswith(_COLUMNS):
+            heading, columns = before, tuple(line.removeprefix(_COLUMNS).split(" | "))
+        elif columns and line.count(" | ") == len(columns) - 1:
+            facts = facts_of(line.replace("|", " "))
+            shows = frozenset(as_texts(facts.numbers, facts.dates, facts.day_months))
+            rows.append(TableRow(heading, tuple(line.split(" | ")), columns, shows))
+        else:
+            before, columns = line.strip(), ()
+    return rows
+
+
+def _heading_words(text: str) -> set[str]:
+    return {w for w in _ANY_WORD.findall(text.lower()) if len(w) > 2} - _SMALL_WORDS
+
+
 class Checker:
     """The sources of one answer, read once, and the questions asked about each sentence."""
 
@@ -183,6 +244,20 @@ class Checker:
         self.facts = {n: _source_facts(s) for n, s in sources.items()}
         self.issued = {n: facts_of(s.doc_date or "") for n, s in sources.items()}
         self.words = {n: _words(f"{s.label} {s.content}") for n, s in sources.items()}
+        self.rows = {n: table_rows(s.content) for n, s in sources.items()}
+        self.headings = {
+            r.heading: _heading_words(r.heading) for x in self.rows.values() for r in x
+        }
+        # cells that stand in several rows of a column: a department, an office, a category
+        seen = Counter(
+            (column, cell)
+            for rows in self.rows.values()
+            for row in rows
+            for column, cell in zip(row.columns, row.cells, strict=True)
+        )
+        self.groups = {
+            cell for (_, cell), times in seen.items() if times > 1 and len(_words(cell)) > 1
+        }
         self.question = facts_of(question)
         self.question_words = _words(question)
         self.trusted = facts_of(trusted)  # today's date and "tomorrow = ...", from AskDesk
@@ -207,11 +282,28 @@ class Checker:
 
         missing = Facts(frozenset(numbers), frozenset(dates), frozenset(days))
         missing = self._without_the_students_own(missing, said, plain)
-        return (
-            [f"{n:.2f}".removesuffix(".00") for n in sorted(missing.numbers)]
-            + [d.isoformat() for d in sorted(missing.dates)]
-            + [f"{d}.{m}." for d, m in sorted(missing.day_months)]
+        return as_texts(missing.numbers, missing.dates, missing.day_months) + (
+            self._of_another_row(plain, cited)
         )
+
+    def _of_another_row(self, plain: str, cited: Iterable[int]) -> list[str]:
+        """What the sentence joins with a date although no row has both: a group ("Department
+        of Physics"), or the heading of a similar table ("Odd Semester", "Even Semester").
+        "The library has no event on 17 December" is no such claim."""
+        if _NEGATION.search(plain):
+            return []
+        said = facts_of(plain)
+        rows = [r for n in cited for r in self.rows[n]]
+        wrong, dated = [], []
+        for date in as_texts((), said.dates, said.day_months):
+            found = [r for r in rows if date in r.shows]
+            dated += found
+            if found and all(self._other_heading(plain, r.heading) for r in found):
+                wrong.append(found[0].heading)
+        texts = [" | ".join(r.cells).lower() for r in dated]
+        named = [g for g in self.groups if g.lower() in plain.lower()]
+        wrong += [g for g in named if texts and not any(g.lower() in t for t in texts)]
+        return list(dict.fromkeys(wrong))
 
     def _without_the_students_own(self, missing: Facts, said: Facts, plain: str) -> Facts:
         """A number from the question may stand beside a fact ("65% is below 75%"). A date from
@@ -264,7 +356,7 @@ class Checker:
 
     def right_citation(self, sentence: str, cited: list[int]) -> list[int] | None:
         """The sources that support the sentence: the cited ones, else one other source, else
-        the cited ones and one more ("the break runs from ... [S2] to ... [S7]")."""
+        the cited ones and more ("classes start on ... [S1] and end on ... [S2]")."""
         if self.supports(sentence, cited):
             copied = self._copied_from(sentence, cited)
             return [copied] if copied else cited
@@ -275,7 +367,50 @@ class Checker:
         for n in others:
             if self.supports(sentence, [*cited, n]) and self._is_about(sentence, n):
                 return [*cited, n]
-        return None
+        return self._completed(sentence, cited)
+
+    def _completed(self, sentence: str, cited: list[int]) -> list[int] | None:
+        """The cited sources and those with the table rows of the missing numbers and dates."""
+        found = list(cited)
+        while missing := self.unsupported(sentence, found):
+            more = (n for n in self.sources if n not in found)
+            n = next((n for n in more if self._has_named_row(sentence, n, missing)), None)
+            if n is None:
+                return None
+            found.append(n)
+        return found if self.shares_words(sentence, found) else None
+
+    def _has_named_row(self, sentence: str, n: int, missing: Sequence[str]) -> bool:
+        """Does source n have a row with a missing fact whose name the sentence says?"""
+        said = _words(_MARKER.sub(" ", sentence))
+        for row in self.rows[n]:
+            name = _words(row.name)
+            if not name or not row.shows & set(missing):
+                continue
+            if len(name & said) >= 0.5 * len(name):
+                return True
+        return False
+
+    def _other_heading(self, plain: str, heading: str) -> bool:
+        """The sentence says "odd semester" and the row stands under "Even Semester", in a
+        document that also has a table "Odd Semester"."""
+        said, own = _heading_words(plain), self.headings[heading]
+        return any(
+            (other - own) & said and own - other and not (own - other) & said
+            for other in self.headings.values()
+            if 2 * len(own & other) >= min(len(own), len(other))  # two similar headings
+        )
+
+    def conclusion(self, sentence: str, before: list[int]) -> list[int] | None:
+        """The source of a sentence without a marker that only draws a conclusion from the
+        sentence before it: it compares or explains, and has no fact and no topic of its own."""
+        words = _ANY_WORD.findall(sentence.lower())
+        topics = _words(" ".join(w for w in words if w not in _LOGIC))
+        if not before or not _LOGIC & set(words):
+            return None
+        known = self.question_words.union(*(self.words[n] for n in before))
+        is_known = 2 * len(topics & known) > len(topics)
+        return before if is_known and self.supports(sentence, before) else None
 
     def forgotten_citation(self, sentence: str) -> list[int] | None:
         """The source of a sentence without a marker, only when it has numbers or dates."""
@@ -401,9 +536,12 @@ def ground_answer(
     result = Grounded("")
     blocks: list[str] = []
     heading = ""  # waits until a sentence below it is kept
+    before: list[int] = []  # the sources of the sentence before this one, when it was kept
 
     def drop(sentence: str, reason: str, missing: Sequence[str] = ()) -> None:
         numbers = [int(float(m)) for m in missing if re.fullmatch(r"[\d.]*\d", m)]
+        nonlocal before
+        before = []
         result.dropped.append(
             {"text": sentence, "reason": reason, "numbers": numbers, "missing": list(missing)}
         )
@@ -432,8 +570,10 @@ def ground_answer(
                     continue
                 calculated = can_calculate(unit)
                 if not cited and not (calculated and checker.forgotten_citation(unit)):
-                    drop(unit, "no_citation")
-                    continue
+                    cited = checker.conclusion(unit, before) if calculated else None
+                    if not cited:
+                        drop(unit, "no_citation")
+                        continue
                 right = checker.right_citation(unit, cited) if calculated else None
                 if right is None:
                     drop(unit, "not_in_source", checker.unsupported(unit, cited))
@@ -442,6 +582,7 @@ def ground_answer(
                 if right != _cited(unit, sources):  # moved, or taken from the end of the paragraph
                     unit = _with_citation(unit, right)
                 result.kept += 1
+                before = right
                 if heading:
                     kept_lines.append(heading)
                     heading = ""

@@ -6,7 +6,13 @@ import pytest
 
 from app.providers.chain import DataScope, LLMChain
 from app.providers.fakes import FakeLLM
-from app.services.rewrite import Turn, clean_reply, format_history, rewrite_question
+from app.services.rewrite import (
+    Turn,
+    clean_reply,
+    format_history,
+    rewrite_question,
+    stands_alone,
+)
 
 PRIVATE = DataScope(workspace_id=uuid.uuid4(), is_public_demo=False)
 HISTORY = [
@@ -150,3 +156,22 @@ async def test_a_question_that_stands_alone_keeps_the_students_own_words():
         chain(FakeLLM([reply], provider="ollama")), PRIVATE, HISTORY, question
     )
     assert (result.question, result.rewritten) == (question, False)
+
+
+@pytest.mark.parametrize(
+    ("question", "alone"),
+    [
+        ("When do the odd semester classes start and when is their last day?", True),
+        ("List all events of the Department of Physics in October 2026", True),
+        ("What is the fine for a lost library book?", True),
+        ("and the lab exam dates for second year students?", False),
+        ("What about the exam dates for second year students?", False),
+        ("Is it the same for second year lab exam students?", False),
+        ("Who signs it?", False),
+        ("When is the last day?", False),  # of what?
+        ("Why?", False),
+        ("", False),
+    ],
+)
+def test_a_complete_question_needs_no_rewrite(question, alone):
+    assert stands_alone(question) is alone

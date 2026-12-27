@@ -11,7 +11,7 @@ import pytest
 from pydantic import SecretStr
 
 from app.core.config import Settings
-from app.providers.base import LLMBusy, LLMError
+from app.providers.base import LLMBusy, LLMCut, LLMError
 from app.providers.chain import (
     AllProvidersFailed,
     DataScope,
@@ -342,3 +342,43 @@ async def test_after_a_reply_cut_by_thinking_the_next_attempt_thinks_less():
     c = chain(Thinker(["ok"], provider="groq"), retries=1)
     out = [p async for p in c.stream(MESSAGES, scope=PRIVATE)]
     assert seen == [None, "none"] and out[-1] == "ok"
+
+
+class CutAfterBusy(Busy):
+    """D102, 27 Dec 2026: the limit per minute, then a reply that thinking used up."""
+
+    def _next_reply(self, messages):
+        if not self.times and not getattr(self, "was_cut", False):
+            self.was_cut = True
+            self.calls.append(list(messages))
+            raise LLMCut("cut before any text")
+        return super()._next_reply(messages)
+
+
+@pytest.mark.parametrize(("retries", "answered"), [(1, True), (0, False)])
+async def test_a_wait_for_the_limit_is_not_a_failed_try(retries, answered):
+    async def sleep(seconds):
+        pass
+
+    llm = CutAfterBusy("good", wait=12, provider="groq", model="a")
+    llms = LLMChain([llm], retries=retries, busy_max_wait=60, sleep=sleep)
+    if answered:
+        assert (await llms.complete(MESSAGES, scope=PRIVATE)).text == "good"
+        assert len(llm.calls) == 3
+    else:
+        with pytest.raises(AllProvidersFailed):
+            await llms.complete(MESSAGES, scope=PRIVATE)
+        assert len(llm.calls) == 1
+
+
+async def test_a_limit_that_never_ends_stops_after_the_extra_try():
+    async def sleep(seconds):
+        pass
+
+    llm = Busy("never", wait=12, times=99, provider="groq", model="a")
+    with pytest.raises(AllProvidersFailed) as failed:
+        await LLMChain([llm], retries=1, busy_max_wait=60, sleep=sleep).complete(
+            MESSAGES, scope=PRIVATE
+        )
+    assert len(llm.calls) == 3
+    assert (failed.value.reason, failed.value.wait) == ("rate_limited", 12)

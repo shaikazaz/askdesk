@@ -2197,9 +2197,9 @@ export interface components {
         HealthOut: {
             /**
              * Status
-             * @constant
+             * @enum {string}
              */
-            status: "ok";
+            status: "ok" | "old_code";
         };
         /** InsightsOut */
         InsightsOut: {

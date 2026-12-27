@@ -1,9 +1,10 @@
 """Follow-up rewrite (SPEC D3): "and the lab exam?" -> "When is the DBMS lab exam?".
 
-Only runs when the conversation has earlier messages. Any failure (all providers down, an
-empty, too long or odd reply) falls back to the original question, so a rewrite problem
-never blocks an answer. The privacy rule still applies: the chain is called with the
-workspace's DataScope. A PrivacyRuleViolation is a bug and is never swallowed.
+Only runs when the conversation has earlier messages and the question may point back at them
+(services/answer.py asks `stands_alone` first): a complete question costs no AI call.
+Any failure (all providers down, an empty, too long or odd reply) falls back to the original
+question, so a rewrite problem never blocks an answer. The privacy rule still applies: the chain
+is called with the workspace's DataScope. A PrivacyRuleViolation is a bug and is never swallowed.
 
 D91: a rewrite may only ADD what the follow-up points at. On 24 Dec 2026 a small model returned
 the PREVIOUS question instead, and the student got the previous answer again. So the reply is
@@ -58,6 +59,33 @@ def _topic(text: str) -> set[str]:
     """The words that carry the topic, by their first letters: "dates" and "date" are one."""
     words = re.findall(r"\w+", text.lower().replace("'", "").replace("\u2019", ""))
     return {w if w.isdigit() else w[:5] for w in words if w not in _EMPTY}
+
+
+# words that point at something said before
+_POINTS_BACK_WORDS = (
+    "it its they them their he him his she her this that these those same above previous earlier "
+    "former latter other others another else one ones there then too also instead "
+    "uska uske uski iska iske iski unka unke woh wahi yeh"
+)
+_POINTS_BACK = frozenset(_POINTS_BACK_WORDS.split())
+_GOES_ON = re.compile(
+    r"^\W*(?:and|also|but|or|so|then|what about|how about|what if|why|aur|toh)\b", re.I
+)
+COMPLETE = 4  # topic words that make a question complete
+
+
+def stands_alone(question: str) -> bool:
+    """Is the question complete without the chat? It has enough topic words of its own before
+    any word that could point back: in "when do the odd semester classes start and when is
+    their last day", "their" means the classes. When unsure, the answer is no."""
+    if _GOES_ON.match(question):
+        return False
+    before = []
+    for word in re.findall(r"\w+", question.lower()):
+        if word in _POINTS_BACK:
+            break
+        before.append(word)
+    return len(_topic(" ".join(before))) >= COMPLETE
 
 
 def keeps_the_question(question: str, rewritten: str, earlier: Sequence[str]) -> bool:

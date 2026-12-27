@@ -221,7 +221,12 @@ def test_a_day_number_without_a_month_is_the_next_one():
     assert hints.days == [dt.date(2026, 12, 25)]
     assert "say this date in the answer" in hints.notes[0]
     assert resolve_dates("is 5th a holiday?", dt.date(2026, 12, 17)).days == [dt.date(2027, 1, 5)]
-    for not_a_day in ("When is the 6th convocation?", "3rd semester fee", "25th December"):
+    for not_a_day in (
+        "When is the 6th convocation?",
+        "3rd semester fee",
+        "8th-semester fee",
+        "25th December",
+    ):
         assert not any("the next" in n for n in resolve_dates(not_a_day, MON).notes)
 
 

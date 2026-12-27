@@ -84,7 +84,7 @@ async def test_answer_streams_meta_tokens_citations_done(app, db_client, member)
     assert (done["provider"], done["model"], done["prompt_version"]) == (
         "ollama",
         "qwen-fake",
-        "answer-v9",
+        "answer-v10",
     )
 
 
@@ -105,7 +105,7 @@ async def test_the_answer_and_question_are_saved(app, db_client, db_session, mem
     assert (answer.provider, answer.model, answer.prompt_version) == (
         "ollama",
         "qwen-fake",
-        "answer-v9",
+        "answer-v10",
     )
     conversation = await db_session.get(Conversation, uuid.UUID(done["conversation_id"]))
     assert conversation.user_id == member.id
@@ -192,6 +192,18 @@ async def test_follow_up_is_rewritten_and_searched(app, db_client, db_session, m
     assert [m.role for m in saved] == ["user", "assistant", "user", "assistant"]
     assert saved[2].content == "and the lab one?"
     assert saved[2].standalone_question == "When is the DBMS lab exam?"
+
+
+async def test_a_complete_question_in_a_chat_is_one_ai_call(app, db_client, member):
+    """D102: only a question that points back at the chat pays for the follow-up rewrite."""
+    use_llm(app, ANSWER)
+    _, first = await ask(db_client, "When is the DBMS exam?")
+    llm = use_llm(app, ANSWER)
+    question = "When is the DBMS lab exam for second year students?"
+    _, events = await ask(db_client, question, conversation_id=last(first)["conversation_id"])
+    assert events[0][1]["standalone_question"] == question
+    assert last(events)["answer_type"] == "answer"
+    assert len(llm.calls) == 1
 
 
 async def test_rewrite_failure_uses_the_original_question(app, db_client, member):

@@ -72,10 +72,14 @@ services:
       FIXTURES_DIR: /fixtures
       # Fictional public demo documents, loaded by `python -m app.seed_demo`.
       DEMO_DOCS_DIR: /demo_docs
+    # watchfiles starts the server again when Python files change, as for the worker. When the
+    # watcher itself dies, the container ends and Docker starts it again. `uvicorn --reload` left
+    # the server running without a watcher, on old code (DECISIONS D102).
     command: >-
       sh -c "alembic upgrade head &&
-      uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --no-access-log
-      --reload --reload-dir app --reload-dir migrations"
+      exec watchfiles --filter python
+      'uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --no-access-log'
+      app migrations"
     volumes:
       - ./apps/api:/app
       - uploads:/data/uploads

@@ -49,3 +49,23 @@ async def test_log_lines_are_json_with_request_id(settings, capsys):
     assert access[0]["request_id"] == request_id
     assert access[0]["status"] == 200
     assert access[0]["path"] == "/health"
+
+
+async def test_health_says_when_the_process_runs_old_code(settings, tmp_path):
+    import os
+
+    from httpx import ASGITransport, AsyncClient
+
+    from app.core.code_version import CodeCheck
+
+    module = tmp_path / "a.py"
+    module.write_text("x = 1\n", encoding="utf-8")
+    app = create_app(settings)
+    assert app.state.code_check is None  # only in development
+    app.state.code_check = CodeCheck(tmp_path)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c:
+        assert (await c.get("/health")).json() == {"status": "ok"}
+        later = module.stat().st_mtime + 5
+        os.utime(module, (later, later))
+        response = await c.get("/health")
+    assert (response.status_code, response.json()) == (503, {"status": "old_code"})

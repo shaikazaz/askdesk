@@ -51,20 +51,22 @@ question -> search -> what the AI reads -> ONE AI call -> Python: calculate, che
 1. **Fixed replies**: questions about one's own marks or fees get a fixed reply without AI
    (`personal_records.py`). Personal data in the question is masked.
 2. **Follow-up**: "and when?" becomes a full question (`rewrite.py`). Only this step can cost a second
-   small AI call, and only inside a running chat.
+   small AI call, and only when the question points back at the chat (`stands_alone`).
 3. An approved **verified answer** that matches is shown first (`verified.py`).
 4. **Search** (`retrieve.py`, `search.py`): by meaning (pgvector) and by words (full text), joined by
    rank, through the one permission filter. Relative dates are resolved in code (`dates.py`).
    An older edition leaves when the amended one is published too (`editions.py`).
 5. **What the AI reads** (`reading.py`): short documents completely; of long ones the closest pieces and
-   table rows, and every row of a month the question names. Tables are written short: the column
-   names once, then the values. About 4,000 tokens.
-6. **The AI call** (`prompts/answer_v9.txt`): it understands the question, chooses the facts, handles
+   table rows, best first, then rows of the months it names. When the question names a group of a
+   table ("Department of Physics") or a "quoted word", Python picks exactly those rows. Tables are
+   written short: the column names once, then the values. At most about 4,000 tokens.
+6. **The AI call** (`prompts/answer_v10.txt`): it understands the question, chooses the facts, handles
    conditions and conflicts, and marks every sentence with its source [S1]. It never calculates: it
    writes a tag such as `{{days: 2026-08-03, 2026-11-30}}`.
 7. **Calculate** (`calculate.py`): Python puts the result in the place of the tag.
 8. **Check** (`citations.py`, `grounding.py`, `datecheck.py`): a sentence leaves when its source does
-   not exist, or does not have its numbers and dates. A wrong weekday in a document gets a note.
+   not exist, or does not have its numbers and dates, or when it joins a date with a department or
+   semester of another row. A wrong weekday in a document gets a note.
 9. **Save** (`answer_record.py`): the answer, its sources and the checks. Nothing left: "not found" with
    the closest documents and the advice to ask the department office.
 

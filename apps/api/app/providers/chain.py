@@ -9,7 +9,8 @@ provider has failed. Two independent checks:
      never turned into a fallback) if a public-demo-only client is about to be used.
 
 Order of work for one request: provider 1 (1 + LLM_RETRIES tries, with backoff) ->
-provider 2 -> ... -> AllProvidersFailed. When the free limit per minute is used up, the next
+provider 2 -> ... -> AllProvidersFailed. A wait for the limit per minute is no failed try: it
+gives one more (D102). When the free limit per minute is used up, the next
 cloud model is tried at once; when only the slow local model is left, the chain waits as long
 as the provider asks (LLM_BUSY_MAX_WAIT_SECONDS): that is faster than the local model, and its
 answers are much better (D86). A stream that fails after it has sent text is
@@ -189,9 +190,13 @@ class LLMChain:
         return exc.wait + 0.5
 
     def _attempts(self, scope: DataScope):
+        """Every try, and one more that `_is_over` lets through only after a wait."""
         for client in self.clients_for(scope):
-            for attempt in range(self.retries + 1):
+            for attempt in range(self.retries + 2):
                 yield client, attempt
+
+    def _is_over(self, client: LLMClient, attempt: int, waited: set[int]) -> bool:
+        return attempt > self.retries + (id(client) in waited)
 
     async def complete(
         self, messages: Sequence[ChatMessage], *, scope: DataScope, **options
@@ -199,8 +204,9 @@ class LLMChain:
         failures = _Failures([])
         busy: float = 0
         skip: set[int] = set()  # clients that said "don't try me again" (9C2 AN4)
+        waited: set[int] = set()  # clients that asked for a wait
         for client, attempt in self._attempts(scope):
-            if id(client) in skip:
+            if id(client) in skip or self._is_over(client, attempt, waited):
                 continue
             if attempt:
                 await self._wait(attempt - 1, busy)
@@ -213,12 +219,20 @@ class LLMChain:
                 return await client.complete(messages, **options)
             except LLMError as exc:
                 failures.add(exc)
-                log.warning("llm_call_failed", provider=client.provider, attempt=attempt + 1)
+                log.warning(
+                    "llm_call_failed",
+                    provider=client.provider,
+                    attempt=attempt + 1,
+                    error=type(exc).__name__,
+                    asked_to_wait=getattr(exc, "wait", None),
+                )
                 if isinstance(exc, LLMNoRetry):
                     skip.add(id(client))
                     await self._no_retry(client, exc)
                 wait = self._wait_for(client, exc, scope)
                 busy = wait or 0
+                if busy and self.retries:
+                    waited.add(id(client))
                 if wait is None:
                     skip.add(id(client))
         raise failures.error()
@@ -243,8 +257,9 @@ class LLMChain:
         failures = _Failures([])
         busy: float = 0
         skip: set[int] = set()
+        waited: set[int] = set()
         for client, attempt in self._attempts(scope):
-            if id(client) in skip:
+            if id(client) in skip or self._is_over(client, attempt, waited):
                 continue
             if attempt:
                 await self._wait(attempt - 1, busy)
@@ -267,6 +282,8 @@ class LLMChain:
                     provider=client.provider,
                     attempt=attempt + 1,
                     after_text=sent_text,
+                    error=type(exc).__name__,
+                    asked_to_wait=getattr(exc, "wait", None),
                 )
                 if sent_text and not (still_hidden is not None and still_hidden()):
                     raise StreamBroken(str(exc)) from exc
@@ -279,6 +296,8 @@ class LLMChain:
                     await self._no_retry(client, exc)
                 wait = self._wait_for(client, exc, scope)
                 busy = wait or 0
+                if busy and self.retries:
+                    waited.add(id(client))
                 if wait is None:
                     skip.add(id(client))
                 continue

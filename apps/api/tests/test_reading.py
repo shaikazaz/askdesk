@@ -9,7 +9,7 @@ import pytest
 from app.core.config import get_settings
 from app.models import Chunk, Document, Workspace
 from app.services.permissions import Viewer
-from app.services.reading import is_summary_question, read_documents, row_values
+from app.services.reading import is_summary_question, months_in, read_documents, row_values
 from app.services.search import SearchHit
 
 SETTINGS = get_settings().model_copy(update={"READ_WHOLE_DOCUMENTS": True})
@@ -106,10 +106,11 @@ async def test_a_summary_of_a_long_document_sees_every_part(db_session, ws):
     assert hits[0].chunk.content == text(0)  # the stored text itself is never cut
 
 
-async def with_rows(db, ws, months) -> list[SearchHit]:
+async def with_rows(db, ws, months, offices=None) -> list[SearchHit]:
     """A long document with one table; every row is also a chunk of its own, as ingest makes it."""
+    offices = offices or {n: f"Office {n}" for n in range(3)}
     rows = [
-        f"Event: Meeting {m:02}-{d:02}, Office: Office {d % 3}, Date: {d:02}.{m:02}.2026"
+        f"Event: Meeting {m:02}-{d:02}, Office: {offices[d % 3]}, Date: {d:02}.{m:02}.2026"
         for m in months
         for d in range(1, 29)
     ]
@@ -179,3 +180,79 @@ def test_summary_questions():
     yes = ["Summarise the handbook", "give me an overview of it", "What is this document about?"]
     no = ["What is the notice period?", "Which report says 5?"]
     assert all(map(is_summary_question, yes)) and not any(map(is_summary_question, no))
+
+
+# --- D102: rows that the question names, month ranges, best matches first ---------------------
+
+
+@pytest.mark.parametrize(
+    ("question", "months"),
+    [
+        ("events between August and December 2026", {8, 9, 10, 11, 12}),
+        ("from November 2026 to February 2027", {11, 12, 1, 2}),
+        ("Sept - Oct", {9, 10}),
+        ("in August and December", {8, 12}),
+        ("from 3 August 2026 to 30 November 2026", {8, 11}),
+    ],
+)
+def test_months_of_a_range(question, months):
+    assert months_in(question) == months
+
+
+async def test_the_best_match_comes_before_the_rows_of_a_named_month(db_session, ws):
+    hits = await with_rows(db_session, ws, [8, 9, 10])
+    best = hits[40]  # in September; the question also names August
+    question = "What is on in August, and when is Meeting 09-13?"
+    reading = await read(db_session, ws, question, [hits[0], hits[1], hits[2], hits[3], best])
+    assert "Meeting 09-13" in reading.context.text
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "List all meetings of Office North Wing",
+        "Which meetings does the north wing hold?",  # without the word of the column
+    ],
+)
+async def test_the_rows_of_a_named_group_are_complete_and_alone(db_session, ws, question):
+    names = {0: "Office North Wing", 1: "Office South Wing", 2: "Office of Sports"}
+    hits = await with_rows(db_session, ws, [8, 9, 10], offices=names)
+    reading = await read(db_session, ws, question, [hits[1]], budget=700)
+    text = reading.context.text
+    wanted = [h.chunk.content for h in hits if "North" in h.chunk.content]
+    assert text.count("Office North Wing") == len(wanted) > 10
+    assert "South Wing" not in text and "Office of Sports" not in text
+    assert f"({len(wanted)} rows)" in reading.notes[0]
+
+
+async def test_rows_with_a_quoted_term(db_session, ws):
+    hits = await with_rows(db_session, ws, [8, 9, 10])
+    reading = await read(
+        db_session, ws, 'Which events have "09-2" in the name?', [hits[0]], budget=700
+    )
+    assert reading.context.text.count("Meeting 09-2") == 9  # 09-20 to 09-28
+    assert "Meeting 08" not in reading.context.text
+
+
+async def test_one_named_row_hides_no_other_row(db_session, ws):
+    hits = await with_rows(db_session, ws, [8])
+    question = 'What comes after "Meeting 08-07"?'
+    reading = await read(db_session, ws, question, hits[6:9], budget=600)
+    assert "Meeting 08-07" in reading.context.text and "Meeting 08-08" in reading.context.text
+    assert reading.notes == []
+
+
+async def test_no_note_when_not_every_row_fits(db_session, ws):
+    names = dict.fromkeys(range(3), "Office North Wing")
+    hits = await with_rows(db_session, ws, [8, 9, 10], offices=names)
+    reading = await read(db_session, ws, "all of Office North Wing", [hits[0]], budget=400)
+    assert reading.notes == []
+
+
+async def test_a_large_group_gives_its_rows_of_the_named_month_first(db_session, ws):
+    names = dict.fromkeys(range(2), "Office North Wing") | {2: "Office of Sports"}
+    hits = await with_rows(db_session, ws, [8, 9, 10, 11], offices=names)
+    question = "Office North Wing events in November"
+    reading = await read(db_session, ws, question, [hits[0]], budget=500)
+    wanted = [h for h in hits if "North" in h.chunk.content and "Meeting 11" in h.chunk.content]
+    assert reading.context.text.count("Meeting 11-") == len(wanted) > 10

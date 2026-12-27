@@ -109,9 +109,9 @@ class Settings(BaseSettings):
     LLM_TEMPERATURE: float = 0.1
     LLM_RETRIES: int = Field(default=1, ge=0, le=3)  # extra tries per provider, then fallback
     LLM_RETRY_BACKOFF_SECONDS: float = 1.0
-    # D86: the free limit per minute is used up: wait this long at most for the better model
-    # before the slow local one answers. 0 = never wait.
-    LLM_BUSY_MAX_WAIT_SECONDS: float = Field(default=45, ge=0, le=90)
+    # D86, D102: the free limit per minute is used up: wait this long at most and ask again. A
+    # limit per minute never asks for more than 60 seconds. 0 = never wait.
+    LLM_BUSY_MAX_WAIT_SECONDS: float = Field(default=60, ge=0, le=90)
 
     # Search and context (SPEC D2-D4, E3)
     SEARCH_VECTOR_TOP_K: int = 40
@@ -195,7 +195,7 @@ class Settings(BaseSettings):
     # measured against v4 on local Ollama before it can become the default (DECISIONS D46).
     # answer-v7 (D80): every part of the question, documents that disagree, day counts.
     # answer-v8 (D81): any kind of document: tables, sums, summaries, amendments.
-    ANSWER_PROMPT_VERSION: str = Field(default="answer-v9", pattern=r"^answer-v\d+$")
+    ANSWER_PROMPT_VERSION: str = Field(default="answer-v10", pattern=r"^answer-v\d+$")
     REWRITE_HISTORY_MESSAGES: int = 6  # earlier messages shown to the follow-up rewrite
 
     # Question limits (SPEC E5). Days are counted in Asia/Kolkata.

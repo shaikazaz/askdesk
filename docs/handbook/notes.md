@@ -1539,3 +1539,17 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Tests:** test_ask_api.py (one stored question, another student's id, six reasons), test_groq_models.py, Chat.test.tsx (stop, limits, scrolling), auth.test.tsx (login page, menu), ErrorBoundary.test.tsx.
 **Interview Q1:** *How do you stop "Try again" from saving a question twice?* The browser gives each question an id and sends the same id again. The server uses it as the primary key, so the database itself refuses a second row. This is called an idempotency key.
 **Interview Q2:** *What happens on the server when a student presses Stop?* The browser closes the request. FastAPI notices it, our generator ends, and that closes the connection to the AI service. The answer is saved as "stopped", so Past chats shows it.
+
+## The weak joints of the pipeline (D102, 2026-12-27)
+**Feature/why:** the owner's test showed right answers that were refused, events of the wrong department, and a named row that was never read. The pipeline stayed the same; its joints were weak.
+**How it works:**
+- `services/rewrite.py`: `stands_alone` counts the topic words before any word like "it" or "their". A complete question skips the extra AI call.
+- `services/reading.py`: `exact_rows` finds the rows of a group that the question names ("Department of Physics") or of a quoted word. The values come from the table, so it works for every PDF. `months_in` understands "between August and December". `closest_parts` takes the best matches first. `rows_note` tells the AI that the rows are complete.
+- `services/grounding.py`: `_completed` adds the missing source when a sentence joins two rows. `_of_another_row` refuses a department or a semester of another row. `conclusion` keeps "so the end is before the start" when it says nothing new.
+- `prompts/answer_v10.txt`: one source number after each fact.
+- `providers/chain.py`: waiting for Groq's limit per minute is not a failed try. The log says how long Groq asked to wait.
+- `core/code_version.py` and `api/health.py`: in development `/health` says "old_code" when the files are newer than the running program. `docker-compose.yml`: when the file watcher dies, the container starts again.
+**Limits:** a group is found only by its words, as printed or through the glossary. A table of a short document is given complete, so there the AI still filters. The check cannot see that the AI forgot a row.
+**Tests:** test_reading.py, test_grounding.py, test_rewrite.py, test_llm_chain.py, test_health.py, test_compose.py, test_ask_api.py (a complete question in a chat is one AI call).
+**Interview Q1:** *Why does Python filter the rows and not the AI?* The AI got 60 rows and had to keep five. It forgot some and added others. A filter is exact work: compare one cell with one name. Python does it the same way every time, and the prompt gets shorter too.
+**Interview Q2:** *You changed the source check. How do you know it is not weaker now?* It accepts more only when a row proves the fact, and it refuses more: a date of the even semester in a sentence about the odd one got through before. Each new rule has a test with a wrong answer that must be refused.

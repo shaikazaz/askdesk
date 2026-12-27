@@ -7,6 +7,18 @@ Exceptions, asked for by the owner: new screens on 2026-12-23 (D84), a simpler a
 ## Current
 Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fixed or decided (DECISIONS D63-D74, pending the owner), and the Groq checks from 8B are run. The building work is finished. Then the Principal Engineering Review Panel (2026-12-22): docs/review/PANEL-REVIEW.md, 9 small fixes, D75-D78. Next: the owner's hand check (docs/HUMAN-CHECKS.md), the decisions table, then hosting and the deploy (Prompt 10).
 
+## The weak joints of the pipeline (2026-12-27, D102)
+- [x] A complete question in a chat costs one AI call, not two
+- [x] Rows that the question names (a department, a quoted word) are picked by Python, in any PDF; best matches before month rows; month ranges
+- [x] Source check: adds a missing source only for a named row; refuses a department or semester of another row; keeps a conclusion that says nothing new
+- [x] Prompt answer-v10; waits up to 60 seconds for Groq's limit per minute, and the wait is no failed try
+- [x] The API can no longer run old code unnoticed: checked by changing a file and by stopping the file watcher
+- [x] Offline, no AI: the needed facts reach the AI for 17 of 18 calendar questions (before: 16); two sets about other PDFs unchanged, 35 of 37. This is not answer accuracy
+- [x] Tests: API 2,835 passed, 0 failed, 40 skipped; web 199 passed, 2 skipped. Playwright not run (no screen changed)
+- [ ] Not measured with Groq yet: no accuracy number for this version
+- [ ] Known: the spelling fixer turns a right word that no document has into a similar one ("section" to "selection") for a part of the search; the words of the student are always searched too
+- [ ] Owner: approve D102
+
 ## One small app (2026-12-27, D101)
 - [x] Screens: login at `/`; the menu is Ask, Past chats, Documents, Account and Log out for everybody. 13 screens removed; their APIs, tables and tests stay
 - [x] Chat: a question is saved at once and shown in Past chats without its answer; "Try again" stores it once; Stop; the page no longer jumps while an answer is written
