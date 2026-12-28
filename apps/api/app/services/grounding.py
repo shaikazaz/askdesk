@@ -15,13 +15,17 @@ The AI's answer is read sentence by sentence (a list line counts as one sentence
 4. It must share words with its source: some when it has a checked number, more when not.
    A number that stands only in a table must come from the row the sentence names (D106):
    "Category II: 54 credits" is wrong when 54 is in the row of Category I.
+   A code in capitals ("DX", "UGAPEC") must stand in its source as well (D107).
 5. What a sentence joins with a date must stand in a table row with that date: a group ("Robot
    Day, Department of Physics, 17 December") and the heading ("odd" or "even semester"). A line
    of the answer that only names a group counts for the list below it.
 
 A number from the student's question ("40 classes") needs no source, but it proves nothing on
 its own: "Yes, 65% is enough [S1]" is dropped when S1 does not say so.
-No fact is ever added or corrected here. When no sentence is left, the student gets "not found".
+When the source changes a rule in its very next sentence ("However, ...") and the answer leaves
+that out, the sentence is quoted below the answer (`left_out_conditions`, D107).
+No other fact is ever added or corrected here. When no sentence is left, the student gets
+"not found".
 """
 
 import re
@@ -35,7 +39,8 @@ from app.services.context import Source
 from app.services.datecheck import find_dates
 
 _MARKER = re.compile(r"\[S(\d+)\]")
-_MARKERS_AFTER_STOP = re.compile(r"([.!?])((?:\s*\[S\d+\])+)")
+_MARKERS_AFTER_STOP = re.compile(r"([.!?])((?:[\s,]*\[S\d+\])+)")
+_ONLY_MARKERS = re.compile(r"(?:[\s,;]*\[S\d+\])+")
 _SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9(\"'*{" + "\u201c\u2018" + "])")
 _ABBREVIATION_END = re.compile(
     r"\b(?:e\.g|i\.e|etc|vs|dr|mr|mrs|ms|prof|no|nos|rs|st|dept|sec|approx|sc|b|m|ph|a|p)\.$", re.I
@@ -256,6 +261,28 @@ def labels_of(text: str) -> dict[str, set[str]]:
     return found
 
 
+_CODE = re.compile(r"\b[A-Z]{2,6}\b")
+
+
+def _codes_not_in(plain: str, texts: Sequence[str]) -> list[str]:
+    """D107: codes such as a grade "DX" or an office "UGAPEC" that none of the texts has.
+    "HOD" is fine beside "Head of the Department": the letters start its words."""
+    codes = dict.fromkeys(_CODE.findall(plain))
+    if not codes or plain.upper() == plain:  # a line in capitals has no codes
+        return []
+    words = [w for t in texts for w in re.findall(r"[A-Za-z]+", t)]
+    known = {w.lower() for w in words} | _COMMON_CODES
+    starts = " ".join(  # the first letters, also without the small words
+        "".join(w[0] for w in words if w.lower() not in left).lower()
+        for left in ((), ("the",), _LINKS)
+    )
+    return [c for c in codes if c.lower() not in known and not (len(c) > 2 and c.lower() in starts)]
+
+
+_COMMON_CODES = frozenset(["am", "pm", "ist", "ok", "pdf", "id", "ay", "fy", "rs", "inr"])
+_LINKS = frozenset(["of", "the", "and", "for", "in", "to"])
+
+
 def _outside_tables(content: str) -> str:
     """The normal text of a source."""
     out, columns = [], 0
@@ -294,6 +321,7 @@ class Checker:
         self.groups = {
             cell for (_, cell), times in seen.items() if times > 1 and len(_words(cell)) > 1
         }
+        self.given_words = f"{question} {trusted}"
         self.under = ""  # the group that heads this part of the answer
         self.question = facts_of(question)
         self.question_words = _words(question)
@@ -324,6 +352,11 @@ class Checker:
             as_texts(missing.numbers, missing.dates, missing.day_months)
             + self._of_another_row(plain, cited)
             + self._of_another_label(plain, said, cited)
+            + _codes_not_in(
+                TAG.sub(" ", plain),
+                [self.given_words]
+                + [f"{self.sources[n].label} {self.sources[n].content}" for n in cited],
+            )
         )
 
     def _of_another_label(self, plain: str, said: Facts, cited: Iterable[int]) -> list[str]:
@@ -584,6 +617,27 @@ def _with_citation(sentence: str, cited: list[int]) -> str:
     return f"{text[: len(text) - len(end)].rstrip()} {markers}{end}"
 
 
+def _by_sentence(checker: Checker, line: str, cited: list[int]) -> tuple[str, list[int], list[str]]:
+    """D107: a line of a list can hold several sentences. When the line as a whole fails, each
+    sentence is checked on its own: (the good ones, their sources, the failed ones)."""
+    mark = m[0] if (m := _LIST_ITEM.match(line)) else ""
+    sentences = split_sentences(line[len(mark) :])
+    if len(sentences) < 2:
+        return line, [], [line]
+    good: list[str] = []
+    sources: list[int] = []
+    failed: list[str] = []
+    for sentence in sentences:
+        own = _cited(sentence, checker.sources) or cited
+        right = checker.right_citation(sentence, own) if can_calculate(sentence) else None
+        if right is None:
+            failed.append(sentence)
+            continue
+        good.append(_with_citation(sentence, right))
+        sources += [n for n in right if n not in sources]
+    return mark + " ".join(good), sources, failed
+
+
 def _with_real_pages(unit: str, cited: list[int], sources: Mapping[int, Source]) -> str:
     """D106: the AI sometimes writes the number of a source as its page: "page 5 [S5]" for a
     source on page 21. Code knows the page, so it is written correctly; before, the 5 counted
@@ -634,8 +688,10 @@ def _tables_as_lists(text: str) -> str:
             if not names:
                 names = cells
                 continue
-            named = [f"{n}: {c}" for n, c in zip(names[1:], cells[1:], strict=False) if c]
-            out.append(f"- {cells[0]}: {', '.join(named)}")
+            rest = [(n, c) for n, c in zip(names[1:], cells[1:], strict=False) if c]
+            named = [f"{n}: {c}" for n, c in rest if not _ONLY_MARKERS.fullmatch(c)]
+            markers = "".join(f" {c}" for _, c in rest if _ONLY_MARKERS.fullmatch(c))
+            out.append(f"- {cells[0]}: {', '.join(named)}{markers}")  # a column "Source"
     return "\n".join(out)
 
 
@@ -648,6 +704,35 @@ def missing_parts(answer: str) -> list[str]:
             if part:
                 parts.append(f"{name}: {part}" if name else part)
     return parts
+
+
+_CHANGES_THE_RULE = re.compile(
+    r"\W*(?:however|except|provided|unless|notwithstanding|but\b|if,? however|"
+    r"this (?:rule |limit |condition )?(?:does|is|shall|will) not)",
+    re.I,
+)
+_LONGEST_CONDITION = 60  # words
+_MOST_CONDITIONS = 2
+
+
+def left_out_conditions(text: str, sources: Mapping[int, Source]) -> list[str]:
+    """D107: the answer gives a rule and leaves out the next sentence of its source, which
+    changes it. That sentence is quoted, with its source; nothing is put in other words."""
+    units = [u for line in text.splitlines() for u in split_sentences(line)]
+    said = _words(text)
+    out: list[str] = []
+    for n in _cited(text, sources):
+        own = [_words(u) for u in units if n in _cited(u, sources)]
+        for rule, change in pairwise(split_sentences(" ".join(sources[n].content.split()))):
+            if not _CHANGES_THE_RULE.match(change) or len(change.split()) > _LONGEST_CONDITION:
+                continue
+            of_rule, of_change = _words(rule), _words(change)
+            is_given = len(of_rule) >= 4 and any(
+                len(u & of_rule) >= 0.6 * len(of_rule) for u in own
+            )
+            if is_given and len(said & of_change) < 0.5 * len(of_change):
+                out.append(f'The document adds: "{change.strip()}" [S{n}]')
+    return list(dict.fromkeys(out))[:_MOST_CONDITIONS]
 
 
 def ground_answer(
@@ -711,8 +796,11 @@ def ground_answer(
                 unit = _with_real_pages(unit, cited, sources)
                 right = checker.right_citation(unit, cited) if calculated else None
                 if right is None:
-                    drop(unit, "not_in_source", checker.unsupported(unit, cited))
-                    continue
+                    unit, right, failed = _by_sentence(checker, unit, cited)
+                    for sentence in failed:
+                        drop(sentence, "not_in_source", checker.unsupported(sentence, cited))
+                    if not right:
+                        continue
                 result.moved_citations += right != cited
                 if right != _cited(unit, sources):  # moved, or taken from the end of the paragraph
                     unit = _with_citation(unit, right)

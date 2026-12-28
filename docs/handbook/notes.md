@@ -1600,3 +1600,17 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Tests:** test_pdf_reliability.py (made-up files only), StaffDocuments.test.tsx.
 **Interview Q1:** *How do you know a coloured box is not a table?* A real line is thin or has a border. A highlighter mark is a filled area as high as a line of text, without a border. I looked at the drawings in 19 PDFs before I chose this rule.
 **Interview Q2:** *How did you avoid breaking the first document?* I read it with the old and the new code and compared every piece: they were the same. For 60 earlier questions I checked that the passages their answers had cited still reach the AI.
+
+## Whole words, codes, and saying what was not read (D107, 2026-12-28)
+**Feature/why:** four general gaps were left after D106. Words cut at a line end ("engi-neering") were not found by the search. An answer could name a grade that no source has. A rule could be given without its "However, ...". And nobody told the student when a page or a part of a document had not been read.
+**How it works:**
+- `ingest/parsing.py`, `_whole_words`: the document itself decides how a cut word is written. If "engineering" stands somewhere else in it, the two halves are joined; if "end-semester" does, the hyphen stays.
+- `services/grounding.py`: `_codes_not_in` wants every code in capitals ("DX") in the cited source. `left_out_conditions` quotes the next sentence of the source when it changes the rule and the answer left it out.
+- `services/reading.py`, `about_the_question`: a document saved on the website stores "for everyone" as empty lists. The filter took that for a branch, so calendar pages came into answers about the rulebook. Now it asks `applies_of(...).everyone`.
+- `services/grounding.py`, `_by_sentence`: a list line with several sentences is checked sentence by sentence when it fails as a whole, so one weak sentence does not take a right one with it.
+- `services/coverage.py`: the notes about pages that could not be read, and about long documents of which only parts were read. For "every mention of X", `services/reading.py` looks for X in every piece of the document, and the answer names the pages it does not cite: also a page that the AI had read and forgotten.
+- `services/ingest.py`: when a document is read again, a piece that did not change keeps its id and its vector. Old citations still open, and only new text is embedded.
+**Limits:** a cut word that stands nowhere else stays cut inside a table cell. A right code beside a wrong explanation can still pass. The next sentence is only looked for inside the same piece.
+**Tests:** test_coverage.py, test_table_rows.py.
+**Interview Q1:** *How did you know that the new checks do no harm?* I ran them on 135 saved answers. They changed one answer, and that one really had a wrong grade in it.
+**Interview Q2:** *Why does code quote the exception, and not the AI?* The AI had already forgotten it once. A quote from the source can't be a new mistake.

@@ -168,6 +168,25 @@ async def run(session, storage, settings, doc_id, embedder=None, **kw):
     )
 
 
+async def test_unchanged_pieces_keep_their_id_and_are_not_embedded_again(
+    admin_client, db_session, storage, settings, ws
+):
+    """D107: a citation of an old answer still opens after the document is read again."""
+    doc = await published_doc(admin_client, db_session, storage, settings, ws)
+    assert await run(db_session, storage, settings, doc.id) == "swapped"
+    before = {c.id: c.content for c in await chunks_of(db_session, doc.id)}
+    asked: list[str] = []
+
+    class Counting(FakeEmbedder):
+        async def embed(self, texts):
+            asked.extend(texts)
+            return await super().embed(texts)
+
+    assert await run(db_session, storage, settings, doc.id, embedder=Counting()) == "swapped"
+    assert {c.id: c.content for c in await chunks_of(db_session, doc.id)} == before
+    assert len(asked) == 1  # only the check that the model is still the same
+
+
 async def test_new_chunks_swap_in_and_the_document_stays_published(
     admin_client, db_session, storage, settings, ws
 ):

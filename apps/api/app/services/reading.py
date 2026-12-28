@@ -23,10 +23,12 @@ from types import SimpleNamespace
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.ingest.chunking import count_tokens
+from app.ingest.chunking import count_tokens, split_sentences
 from app.models import Chunk
 from app.services.context import Context, build_context
+from app.services.coverage import word_to_find
 from app.services.permissions import Viewer, visible_chunks
+from app.services.profiles import applies_of
 from app.services.row_filter import (
     Chosen,
     Record,
@@ -35,6 +37,7 @@ from app.services.row_filter import (
     in_months,
     is_row,
     months_in,
+    plain,
     records_of,
     row_values,
     table_title,
@@ -67,6 +70,8 @@ class Reading:
     notes: list[str] = field(default_factory=list)  # what code already did, told to the AI
     pieces: list["Piece"] = field(default_factory=list)  # all of the best document
     chosen: Chosen = field(default_factory=Chosen)  # its rows that the question asks for
+    whole: bool = True  # was the best document read completely?
+    word_on: list[int] = field(default_factory=list)  # every page with the word asked for
 
     @property
     def records(self) -> list[Record]:
@@ -206,10 +211,12 @@ def closest_parts(
     budget: int,
     slots: int,
     exact: Chosen | None = None,
+    holding: Sequence[uuid.UUID] = (),
 ) -> list[SearchHit]:
     """The parts of a long document that fit the budget: the rows the question names exactly,
     the best of `ranked` (chunk ids of pieces and of single rows), the rows of the months it
-    names, then the rest. The text before and after the best piece comes along: a rule often
+    names, then the rest. holding: the pieces with the word whose every mention is asked for;
+    they come first. The text before and after the best piece comes along: a rule often
     goes on there."""
     exact = exact or Chosen()
     home = {row.id: p for p in pieces for row in p.rows.values()}
@@ -224,7 +231,7 @@ def closest_parts(
     beside = [] if at is None else order[max(0, at - 1) : at] + order[at + 1 : at + 2]
     wanted = [row.id for p in pieces for row in p.rows.values() if row.id in exact.wanted]
     wanted.sort(key=lambda one: one not in named)  # its rows of a named month first
-    best = [*wanted, *ranked[:3], *beside, *ranked[:BEST_FIRST]]
+    best = [*wanted, *holding, *ranked[:3], *beside, *ranked[:BEST_FIRST]]
     for one in dict.fromkeys([*best, *named, *ranked]):
         piece = home.get(one) or whole.get(one)
         if piece is None or one in exact.left_out:
@@ -292,10 +299,21 @@ def about_the_question(hits: Sequence[SearchHit], named: Sequence[str]) -> list[
         related = first.id == getattr(document, "amends_id", None) or (
             document.id == getattr(first, "amends_id", None)
         )
-        for_some = getattr(document, "applies_to", None) or getattr(first, "applies_to", None)
-        return related or bool(for_some) or closest.get(first.id, 0.0) - near <= OTHER_TOPIC
+        # the website stores "everyone" as {"programmes": [], ...}: that is no branch (D107)
+        for_some = any(
+            not applies_of(getattr(d, "applies_to", None)).everyone for d in (document, first)
+        )
+        return related or for_some or closest.get(first.id, 0.0) - near <= OTHER_TOPIC
 
     return [h for h in hits if stays(h.document)]
+
+
+def _was_read(piece: Piece, word: str, context: Context) -> bool:
+    """Is every sentence of the piece that has the word in front of the AI? Pieces overlap, so
+    another piece can have it."""
+    read = plain(context.text)
+    said = split_sentences(piece.text())
+    return all(plain(s) in read for s in said if word in plain(s))
 
 
 async def read_documents(
@@ -327,6 +345,8 @@ async def read_documents(
     hits: list[SearchHit] = []
     filters: list[Chosen] = []
     first: tuple[list[Piece], Chosen] = [], Chosen()  # of the best document
+    whole, word = True, plain(word_to_find(question))
+    holding: list[Piece] = []  # D107: "every mention of ...": the pieces of it with that word
     left = budget
     for n, (document_id, document) in enumerate(documents.items()):
         own = [h for h in chosen if h.document.id == document_id]
@@ -349,6 +369,8 @@ async def read_documents(
             exact = choose_rows(" ; ".join([question, *meanings]), records, document.title)
             if n == 0:
                 first = pieces, exact
+                if word.strip():
+                    holding = [p for p in pieces if word in plain(p.chunk.content)]
             own = [p.hit(document) for p in pieces]
             if sum(map(cost, own)) > left or len(own) > slots:
                 found = await search_in_document(
@@ -361,6 +383,7 @@ async def read_documents(
                     single_rows=True,
                 )
                 size = room
+                whole = whole and n > 0
                 if exact.is_list:  # a shorter prompt leaves the AI more room for its answer
                     rows = sum(count_tokens(r.text) for r in records if r.id in exact.wanted)
                     size = min(room, rows + BESIDE_A_LIST)
@@ -372,6 +395,7 @@ async def read_documents(
                     budget=size,
                     slots=slots,
                     exact=exact,
+                    holding=[p.chunk.id for p in holding] if n == 0 else [],
                 )
             else:
                 room = left
@@ -384,4 +408,9 @@ async def read_documents(
     context = build_context(hits, budget=budget + MAX_SOURCES * LABEL_TOKENS)
     used = {s.chunk_id for s in context.sources}
     notes = [note for exact in filters for note in rows_notes(exact, context)]
-    return Reading(context, best, [h for h in hits if h.chunk.id in used], notes, *first)
+    unread = [p for p in holding if not _was_read(p, word, context)]
+    word_on = sorted({p.chunk.page for p in holding if p.chunk.page})
+    if holding and not unread:
+        notes.append(f"every passage of the document with {word.strip()!r} is in the sources")
+    read = [h for h in hits if h.chunk.id in used]
+    return Reading(context, best, read, notes, *first, whole, word_on)

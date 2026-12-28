@@ -347,7 +347,8 @@ def test_an_unrelated_document_takes_no_place_from_the_best_one():
         return SimpleNamespace(document=document, similarity=similarity)
 
     best = found("Rules", 0.66)
-    near, far = found("Circular", 0.59), found("Calendar", 0.50)
+    everyone = {"programmes": [], "years": [], "levels": []}  # as the website stores it
+    near, far = found("Circular", 0.59), found("Calendar", 0.50, applies_to=everyone)
     change = found("Change of the rules", 0.50, amends_id=best.document.id)
     by_words = found("Fees", None)
     branch = found("Lab exams", 0.50, applies_to={"programmes": ["ME"]})

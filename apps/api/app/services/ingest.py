@@ -12,6 +12,7 @@ time limit interrupt it (a background thread could not be interrupted).
 """
 
 import datetime as dt
+import math
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -353,6 +354,35 @@ async def _note_reprocess(session: AsyncSession, document_id: uuid.UUID, result:
     await session.commit()
 
 
+async def _unchanged_pieces(
+    session: AsyncSession, document_id: uuid.UUID, prepared: Prepared
+) -> dict[int, tuple[uuid.UUID, Any]]:
+    """{place in the new list: (id, vector)} of the stored pieces with the same text, page and
+    title line. Every stored piece is used once."""
+    stored = await session.execute(
+        select(Chunk.id, Chunk.embedding, Chunk.content, Chunk.embed_text, Chunk.page)
+        .where(Chunk.document_id == document_id, Chunk.embedding.is_not(None))
+        .order_by(Chunk.chunk_index)
+    )
+    free: dict[tuple, list] = {}
+    for chunk_id, vector, *same in stored:
+        free.setdefault(tuple(same), []).append((chunk_id, vector))
+    kept = {}
+    for i, (c, text) in enumerate(zip(prepared.chunks, prepared.embed_texts, strict=True)):
+        if found := free.get((c.content, text, c.page)):
+            kept[i] = found.pop(0)
+    return kept
+
+
+async def _same_model(embedder: Embedder, prepared: Prepared, kept: dict) -> bool:
+    """Were the stored vectors made by today's embedding model? One of them is made again."""
+    i, (_, old) = next(iter(kept.items()))
+    (now,) = await embedder.embed([prepared.embed_texts[i]])
+    dot = sum(float(a) * float(b) for a, b in zip(old, now, strict=True))
+    size = math.hypot(*map(float, old)) * math.hypot(*map(float, now))
+    return size > 0 and dot / size > 0.99
+
+
 async def reingest_published(
     session: AsyncSession,
     *,
@@ -396,8 +426,15 @@ async def reingest_published(
         log.warning("reprocess_published_failed", reason=type(exc).__name__, **log_ctx)
         await _note_reprocess(session, document_id, "failed")
         return "failed"
+    # D107: a piece that did not change keeps its id and its vector: citations of old answers
+    # still open, and nothing is embedded twice
+    kept = await _unchanged_pieces(session, document_id, prepared)
+    await session.commit()
     try:
-        vectors = await embedder.embed(prepared.embed_texts)
+        if kept and not await _same_model(embedder, prepared, kept):
+            kept = {i: (chunk_id, None) for i, (chunk_id, _) in kept.items()}
+        new = [i for i in range(len(prepared.chunks)) if i not in kept or kept[i][1] is None]
+        embedded = await embedder.embed([prepared.embed_texts[i] for i in new]) if new else []
     except EmbeddingUnavailable as exc:
         raise TransientIngestError(str(exc)) from exc
     except EmbeddingError:
@@ -428,9 +465,14 @@ async def reingest_published(
     old = await session.scalar(
         select(func.count()).select_from(Chunk).where(Chunk.document_id == doc.id)
     )
+    pieces = kept | {
+        i: (kept[i][0] if i in kept else uuid.uuid4(), vector)
+        for i, vector in zip(new, embedded, strict=True)
+    }
     await session.execute(delete(Chunk).where(Chunk.document_id == doc.id))
     session.add_all(
         Chunk(
+            id=pieces[i][0],
             workspace_id=doc.workspace_id,
             document_id=doc.id,
             chunk_index=i,
@@ -440,11 +482,9 @@ async def reingest_published(
             section=c.section,
             token_count=c.token_count,
             is_ocr=c.is_ocr,
-            embedding=vector,
+            embedding=pieces[i][1],
         )
-        for i, (c, text, vector) in enumerate(
-            zip(prepared.chunks, prepared.embed_texts, vectors, strict=True)
-        )
+        for i, (c, text) in enumerate(zip(prepared.chunks, prepared.embed_texts, strict=True))
     )
     doc.page_count = prepared.page_count
     doc.extraction = prepared.extraction
@@ -456,7 +496,12 @@ async def reingest_published(
         action="reprocess_published_result",
         target_type="document",
         target_id=doc.id,
-        details={"result": "swapped", "old_chunks": old, "chunks": len(prepared.chunks)},
+        details={
+            "result": "swapped",
+            "old_chunks": old,
+            "chunks": len(prepared.chunks),
+            "unchanged": len(kept),
+        },
     )
     await session.flush()
     await refresh_vocabulary(session, doc.workspace_id)  # SPEC D7

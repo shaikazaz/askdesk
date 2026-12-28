@@ -61,9 +61,17 @@ from app.services.citations import (
 )
 from app.services.clarify import clarify_message, closest_documents, is_vague
 from app.services.context import Context, Source, add_catalog
+from app.services.coverage import (
+    PARTS_ONLY,
+    asks_for_every,
+    doubtful_note,
+    missed_note,
+    unread_note,
+    word_to_find,
+)
 from app.services.datecheck import date_warnings, with_right_weekdays
 from app.services.freshness import annotate_citations
-from app.services.grounding import Grounded, ground_answer, missing_parts
+from app.services.grounding import Grounded, ground_answer, left_out_conditions, missing_parts
 from app.services.language import language_note
 from app.services.permissions import Viewer
 from app.services.personal_records import classify as classify_personal
@@ -380,6 +388,33 @@ def check_draft(draft: Draft, found: Found) -> tuple[Grounded | None, str]:
     return grounded, ""
 
 
+def not_covered(found: Found, cited: Sequence[Source]) -> list[int]:
+    """The pages with the word whose every mention is asked for that the answer does not cite.
+    Not read, or read and forgotten by the AI: the student can't see the difference."""
+    if not found.reading.pieces:
+        return []
+    ids = {p.chunk.document_id for p in found.reading.pieces}
+    shown = {s.page for s in cited if s.document_id in ids}
+    return [page for page in found.reading.word_on if page not in shown]
+
+
+def gaps(found: Found, cited: Sequence[Source], *, listed: bool, missing: bool) -> list[str]:
+    """D107: what was not read for this answer. listed: code checked the list against every row
+    of the document. missing: the answer says itself that a part is not in the documents."""
+    documents = {h.document.id: h.document for h in found.reading.hits}
+    used = {s.document_id: documents[s.document_id] for s in cited if s.document_id in documents}
+    every = asks_for_every(found.question)
+    notes = [doubtful_note((used[s.document_id], s.page) for s in cited if s.document_id in used)]
+    if every or missing:
+        notes.append(unread_note(used.values()))
+    word = word_to_find(found.question)
+    if missed := not_covered(found, cited):
+        notes.append(missed_note(word, missed))
+    elif every and not listed and not word and not found.reading.whole:
+        notes.append(PARTS_ONLY)
+    return [n for n in notes if n]
+
+
 async def checked_answer(ctx: AskContext, found: Found, draft: Draft) -> Outcome:
     """The draft after every check, or an honest "not found"."""
     s = ctx.settings
@@ -408,6 +443,7 @@ async def checked_answer(ctx: AskContext, found: Found, draft: Draft) -> Outcome
     text = fill_in(grounded.text)
     text, added, complete = with_missing_rows(text, found.reading)
     text = "\n\n".join(x for x in (text, forgotten_duration(found.question, text)) if x)
+    text = "\n\n".join([text, *left_out_conditions(text, sources)])
     cut = draft.cut and not complete
     if added:
         checks["rows_added"] = added
@@ -425,6 +461,8 @@ async def checked_answer(ctx: AskContext, found: Found, draft: Draft) -> Outcome
         extra.append(CUT_MESSAGE)
     if for_whom := audience_notes(cited, found.asker, shown):
         extra.append("\n".join(for_whom))
+    missing = missing_parts(grounded.text)
+    extra += gaps(found, cited, listed=complete is True, missing=bool(missing))
     text = "\n\n".join([text, *extra])
     citations = await annotate_citations(
         ctx.session,
@@ -433,7 +471,6 @@ async def checked_answer(ctx: AskContext, found: Found, draft: Draft) -> Outcome
         [source.citation() | {"shown": shown[source.n]} for source in cited],
         preview=ctx.preview_drafts,
     )
-    missing = missing_parts(grounded.text)
     first = ctx.chain.clients_for(DataScope.of(ctx.workspace))[:1]
     note_route(ctx, "ai")
     return Outcome(
@@ -442,7 +479,7 @@ async def checked_answer(ctx: AskContext, found: Found, draft: Draft) -> Outcome
         citations=citations,
         checks=checks,
         backup_provider=[(c.provider, c.model) for c in first] != [(draft.provider, draft.model)],
-        partial=bool(missing) or cut or complete is False,
+        partial=bool(missing or not_covered(found, cited)) or cut or complete is False,
         offer_coordinator=bool(missing),
         **saved,
     )
@@ -487,6 +524,9 @@ async def nothing_found(
         kind, message = "not_found", CHECK_REMOVED_MESSAGE
     else:
         kind, message = "not_found", f"{NOT_FOUND_MESSAGE} {await searched_note(ctx)}"
+        read = {h.document.id: h.document for h in found.reading.hits}
+        if reason == "model_not_found" and (unread := unread_note(read.values())):
+            message += f"\n\n{unread}"  # D107: the answer may stand on a page nobody could read
     return Outcome(kind, message, checks=checks, suggestions=suggestions, **saved)
 
 

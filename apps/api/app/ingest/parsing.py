@@ -1123,6 +1123,7 @@ def parse_pdf(data: bytes, *, ocr: OcrEngine | None = None) -> ParsedDocument:
         _flush(blocks, buffer, number, section, page.is_ocr, junk_words)
     if waiting is not None:
         blocks.append(Block(waiting[0].text, waiting[1], section))
+    blocks = _whole_words(blocks)
     return ParsedDocument(
         blocks=blocks,
         page_count=len(pages),
@@ -1131,6 +1132,48 @@ def parse_pdf(data: bytes, *, ocr: OcrEngine | None = None) -> ParsedDocument:
         ocr_attempted=any(p.is_ocr for p in pages),
         reports=_reports(pages, blocks),
     )
+
+
+_BROKEN_WORD = re.compile(r"\b([A-Za-z]+)-(\s+)([a-z]+)\b")
+_WORD_OR_PAIR = re.compile(r"[A-Za-z]+(?:-[A-Za-z]+)*")
+_OWN_HYPHEN = re.compile(r"non|pre|co|self|semi|ex|post|multi|inter|sub|anti|mid", re.I)
+# "mid- and end-semester" is no broken word
+_AFTER_A_DASH = re.compile(r"and|or|to|the|of|an?|in|on|for|with|is|are")
+
+
+def _whole_words(blocks: list[Block]) -> list[Block]:
+    """D107: a word broken at the end of a line is written whole again ("engi-" + "neering"):
+    the search looks for whole words. The document itself decides: "engineering" stands
+    somewhere else in it, or "end-semester" does. A word it has nowhere else is joined only at a
+    real line end, and "pre-registration" keeps its hyphen."""
+    seen: Counter[str] = Counter()
+    for b in blocks:
+        seen.update(w.lower() for w in _WORD_OR_PAIR.findall(_BROKEN_WORD.sub(" ", b.text)))
+
+    def whole(m: re.Match[str]) -> str:
+        first, gap, rest = m.groups()
+        joined, pair = first + rest, f"{first}-{rest}"
+        if _AFTER_A_DASH.fullmatch(rest):
+            return m[0]
+        if seen[joined.lower()] or seen[pair.lower()]:
+            return joined if seen[joined.lower()] >= seen[pair.lower()] else pair
+        if "\n" not in gap:
+            return m[0]  # inside a table cell or a heading it can be a dash
+        return pair if _OWN_HYPHEN.fullmatch(first) else joined
+
+    def fixed(text: str | None) -> str | None:
+        return _BROKEN_WORD.sub(whole, text) if text else text
+
+    return [
+        replace(
+            b,
+            text=fixed(b.text),
+            section=fixed(b.section),
+            table_header=fixed(b.table_header),  # the same change as in its rows
+            table_title=fixed(b.table_title),
+        )
+        for b in blocks
+    ]
 
 
 def _reports(pages: list[_Page], blocks: list[Block]) -> list[quality.PageReport]:

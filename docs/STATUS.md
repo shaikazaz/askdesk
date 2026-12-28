@@ -7,6 +7,17 @@ Exceptions, asked for by the owner: new screens on 2026-12-23 (D84), a simpler a
 ## Current
 Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fixed or decided (DECISIONS D63-D74, pending the owner), and the Groq checks from 8B are run. The building work is finished. Then the Principal Engineering Review Panel (2026-12-22): docs/review/PANEL-REVIEW.md, 9 small fixes, D75-D78. Next: the owner's hand check (docs/HUMAN-CHECKS.md), the decisions table, then hosting and the deploy (Prompt 10).
 
+## General accuracy (2026-12-28, D107)
+- [x] Words cut at a line end are whole again; codes such as grades must stand in the cited source; a left-out "However, ..." is quoted
+- [x] Fixed: calendar pages came into answers about the rulebook (an empty audience counted as a branch)
+- [x] The answer says what was not read, and for "every mention of X" which pages it does not cover
+- [x] The published rulebook was read again: 585 -> 282 pieces, 114 kept their id; the old pieces are in `private/backups`
+- [x] Eight real questions with Groq: grades, categories, attendance, a project table, every mention of a word, a question without an answer, tentative entries, days between two dates
+- [x] 100 earlier questions: no document that an answer had cited was left out
+- [x] Tests: API 2,939 passed, 0 failed, 40 skipped. The web app did not change; its tests and Playwright were not run
+- [ ] The 20-question calendar benchmark (17/20) was not run again after D106 and D107
+- [ ] Owner: approve D107
+
 ## PDFs of any layout (2026-12-28, D106)
 - [x] Highlighted text, turned pages, turned scans and wrong letter tables are read; a rule keeps its exception over a page break
 - [x] Staff see which pages could not be read, and why ("Reading check" on the document page)
@@ -14,7 +25,7 @@ Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fi
 - [x] The three questions about the rulebook: answered on the new text in a trial that changed no stored data (real Groq). The last trial of the final code had no Groq answer: the daily limit was reached
 - [x] 60 earlier questions: no calendar question lost a passage that its answer had cited
 - [x] Tests: API 2,912 passed, 0 failed, 40 skipped; web 200 passed, 2 skipped. Playwright not run
-- [ ] Owner: the published rulebook still has its old text; an admin reads it again with "reprocess-published"
+- [x] The published rulebook was read again with the new code (D107)
 - [ ] The 20-question calendar benchmark (17/20) was not run again after D106
 - [ ] Owner: approve D106
 
