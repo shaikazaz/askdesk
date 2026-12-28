@@ -157,6 +157,21 @@ def pieces_of(chunks: Sequence[Chunk]) -> list[Piece]:
     return pieces
 
 
+_PAGE_COLUMN = re.compile(r"page(?:s| no\.?| number)?", re.I)
+_CONTENTS_LINE = re.compile(r"\.{4,}\s*\d+\s*$")
+_ASKS_CONTENTS = re.compile(r"\b(?:index|table of contents|which (?:page|section|chapter))\b", re.I)
+
+
+def is_contents(piece: Piece) -> bool:
+    """D108: a part of the table of contents. It names every topic and says nothing about it, so
+    in a long document it only takes places from the pages it points at."""
+    lines = [x for x in piece.chunk.content.splitlines() if x.strip()]
+    if len(piece.rows) >= 3:
+        last = [(columns_of(row)[-1], line) for line, row in piece.rows.items()]
+        return all(_PAGE_COLUMN.fullmatch(c) and re.search(r"\d\s*$", x) for c, x in last)
+    return len(lines) >= 5 and sum(bool(_CONTENTS_LINE.search(x)) for x in lines) > len(lines) / 2
+
+
 def records_in(pieces: Sequence[Piece]) -> list[Record]:
     """Every table row of these pieces, in reading order."""
     rows = [x for p in pieces for x in p.rows.items()]
@@ -384,11 +399,13 @@ async def read_documents(
                 )
                 size = room
                 whole = whole and n > 0
-                if exact.is_list:  # a shorter prompt leaves the AI more room for its answer
+                # one question, one list: a shorter prompt leaves the AI more room to answer
+                if exact.is_list and len(asked) == 1:
                     rows = sum(count_tokens(r.text) for r in records if r.id in exact.wanted)
                     size = min(room, rows + BESIDE_A_LIST)
+                contents = not _ASKS_CONTENTS.search(question)
                 own = closest_parts(
-                    pieces,
+                    [p for p in pieces if not (contents and is_contents(p))],
                     [h.chunk.id for h in found],
                     document,
                     months=months_in(question),

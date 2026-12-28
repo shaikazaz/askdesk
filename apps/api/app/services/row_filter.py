@@ -66,6 +66,8 @@ _ACADEMIC_YEAR = re.compile(r"\b20\d\d\s*[-\u2013/]\s*(?:20)?\d\d\b")
 
 _QUOTED = re.compile('["\u201c]([^"\u201c\u201d]{3,60})["\u201d]')
 _LABEL = re.compile(r"\(([^\W\d_]{4,20}(?:\s[^\W\d_]{2,20})?)\)")
+# D108: "final-semester students" does not name the label "(Final)" of another table
+_JOINED_WORDS = re.compile(r"\b\w+(?:-\w+)+\b")
 _BRACKETS = re.compile(r"\([^()]*\)")
 _SMALL_WORDS = frozenset(("of", "and", "the", "for", "in", "a", "an", "to", "or"))
 _IN_EVERY_TABLE = frozenset(("name", "date", "day", "number", "title"))  # say nothing about it
@@ -333,6 +335,7 @@ def choose_rows(question: str, records: Sequence[Record], title: str = "") -> Ch
     """The rows of one document that the question asks for. title: of the document."""
     out = Chosen()
     asked, wants_all = plain(question), asks_for_all(question)
+    label_words = plain(_JOINED_WORDS.sub(" ", question))
     quoted = [plain(q) for q in _QUOTED.findall(question)]
     years = {day.year for r in records if r.period for day in r.period}
     days = days_asked(question, years)
@@ -344,14 +347,16 @@ def choose_rows(question: str, records: Sequence[Record], title: str = "") -> Ch
     by_name: list[Record] = []  # rows that a group, a quote or a label names
     dated: list[Record] = []  # rows that only the period names
     left_out: set[uuid.UUID] = set()
+    labels: set[str] = set()
     for (heading, columns), rows in tables.items():
         groups = _groups(asked, columns, rows)
-        on_table = _labels(heading, asked)
-        on_rows = {label for r in rows for label in _labels(r.text, asked)}
+        on_table = _labels(heading, label_words)
+        on_rows = {label for r in rows for label in _labels(r.text, label_words)}
+        labels |= on_table | on_rows
         conditions = [
             [r for r in rows if groups & set(r.cells)],
             _quoting(rows, quoted),
-            rows if on_table else [r for r in rows if _labels(r.text, asked)],
+            rows if on_table else [r for r in rows if _labels(r.text, label_words)],
         ]
         met = [c for c in conditions if c]
         found = [r for r in rows if all(r in c for c in met)] or [r for c in met for r in c]
@@ -383,6 +388,10 @@ def choose_rows(question: str, records: Sequence[Record], title: str = "") -> Ch
     out.wanted = {r.id for r in by_name}
     out.left_out = left_out - out.wanted
     out.is_list = wants_all and bool(out.fits) and not _narrower(question, out, title)
+    if len(out.fits) == 1 and labels.issuperset(out.names):
+        # D108: one row with the label "(Final)" is no list of "final" things: it is read, but
+        # it takes no room from the rest and code does not add it to the answer
+        out.is_list, out.left_out = False, set()
     return out
 
 

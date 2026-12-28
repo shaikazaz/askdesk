@@ -23,9 +23,10 @@ The AI's answer is read sentence by sentence (a list line counts as one sentence
 A number from the student's question ("40 classes") needs no source, but it proves nothing on
 its own: "Yes, 65% is enough [S1]" is dropped when S1 does not say so.
 When the source changes a rule in its very next sentence ("However, ...") and the answer leaves
-that out, the sentence is quoted below the answer (`left_out_conditions`, D107).
-No other fact is ever added or corrected here. When no sentence is left, the student gets
-"not found".
+that out, the sentence is quoted behind the rule (`left_out_conditions`, D107).
+A sentence that fails can be replaced by the sentence of the source it tried to say, as a quote
+(`_own_words`, D108). No other fact is ever added or corrected here. When no sentence is left,
+the student gets "not found".
 """
 
 import re
@@ -51,7 +52,17 @@ _HEADING = re.compile(r"^\s*(?:#{1,6}\s+.+|\*\*[^*]*[^*.!?]\*\*\s*:?|.+:)\s*$")
 _PAGES = re.compile(
     r"\b(?:pages?|pp?\.|pg\.?)\s*((?:\d+(?:\s*(?:-|\u2013|,|and|&|to)\s*)?)+)", re.I
 )
-_SOURCE_LINE = re.compile(r"^\W*sources?\W*(?:\[S\d+\]\W*)+$", re.I)
+# "Source: [S1]", "*Page citations: S4 (categories), page 21 [S7]*": names sources, says nothing
+_SOURCE_LINE = re.compile(
+    r"^\W*sources?\W*(?:\[S\d+\]\W*)+$"
+    r"|^[\s*_(]*(?:sources?|(?:page )?citations?|references?)\W*:.*$",
+    re.I,
+)
+_ASKS_TABLE = re.compile(
+    r"\b(?:in|as|into|with|make|draw|create|give|show|present|need|want)\s+(?:me\s+)?(?:an?|one|the)?"
+    r"\s*(?:[\w-]+\s+){0,2}?table\b(?!\s+of\b)|\btabular\b|\btable (?:format|form)\b",
+    re.I,
+)
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 _FULL_HOUR = re.compile(r"(?<=\d)[:.]00(?=\s*(?:[ap]\.?m|noon|hrs|hours))", re.I)
 _THOUSANDS = re.compile(r"(?<=\d),(?=\d)")
@@ -477,9 +488,13 @@ class Checker:
             copied = self._copied_from(sentence, cited) or self._much_closer(sentence, cited)
             return [copied] if copied else cited
         others = [n for n in self.sources if n not in cited]
-        for n in others:
-            if self._proves(sentence, n):
-                return [n]
+        # D108: the source closest to the sentence, not the first one with its numbers. When the
+        # cited one is closer still, it stays: the other one only has a missing number
+        if proving := [n for n in others if self._proves(sentence, n)]:
+            best = max(proving, key=lambda n: self._closeness(sentence, n))
+            if self._share(sentence, cited) <= self._share(sentence, [best]):
+                return [best]
+            return [*cited, best]
         for n in others:
             if self.supports(sentence, [*cited, n]) and self._is_about(sentence, n):
                 return [*cited, n]
@@ -541,6 +556,24 @@ class Checker:
     def _proves(self, sentence: str, n: int) -> bool:
         return self.supports(sentence, [n]) and self._is_about(sentence, n)
 
+    def _share(self, sentence: str, cited: Iterable[int]) -> float:
+        """The part of the sentence's words that these sources have."""
+        words = _words(_MARKER.sub(" ", TAG.sub(" ", sentence)))
+        known = set().union(*(self.words[n] for n in cited))
+        return len(words & known) / len(words) if words else 0.0
+
+    def _closeness(self, sentence: str, n: int) -> int:
+        """How many words and codes of the sentence stand close together in source n: in a long
+        page they can be scattered over a table and other rules."""
+
+        def parts(text: str) -> set[str]:
+            return _words(text) | set(_CODE.findall(text))
+
+        said = parts(_MARKER.sub(" ", TAG.sub(" ", sentence)))
+        words = self.sources[n].content.split()
+        starts = range(0, max(1, len(words) - _NEAR + 1), 5)
+        return max(len(said & parts(" ".join(words[i : i + _NEAR]))) for i in starts)
+
     def _is_about(self, sentence: str, n: int) -> bool:
         """A stray "15" somewhere is not enough to move a citation: most words must fit too."""
         words = _words(_MARKER.sub(" ", TAG.sub(" ", sentence)))
@@ -572,6 +605,7 @@ class Checker:
 
 
 MIN_WORDS_TO_COMPARE = 10
+_NEAR = 40  # words, two or three sentences
 
 
 def _own_sums(plain: str, known: Iterable[float]) -> tuple[set[float], set[float]]:
@@ -638,6 +672,48 @@ def _by_sentence(checker: Checker, line: str, cited: list[int]) -> tuple[str, li
     return mark + " ".join(good), sources, failed
 
 
+@dataclass(frozen=True)
+class AnswerRow:
+    """One row of a table that the AI wrote."""
+
+    names: tuple[str, ...]
+    cells: tuple[str, ...]
+
+    def cell_sentences(self) -> list[str]:
+        """What each cell says: "Stage I: Registration: January"."""
+        return [
+            f"{self.cells[0]}: {n}: {c}"
+            for n, c in zip(self.names[1:], self.cells[1:], strict=True)
+        ]
+
+    def as_table(self, cited: Sequence[int]) -> str:
+        cells = [_MARKER.sub("", c).strip() for c in self.cells]
+        return f"| {' | '.join(cells)} {''.join(f'[S{n}]' for n in cited)} |"
+
+    @property
+    def header(self) -> list[str]:
+        return [f"| {' | '.join(self.names)} |", "|" + "---|" * len(self.names)]
+
+
+NOT_CONFIRMED = "not confirmed"
+
+
+def _by_cell(
+    checker: Checker, row: AnswerRow, cited: list[int]
+) -> tuple[AnswerRow, list[int], list[str]]:
+    """D108: a table row that fails as a whole keeps its good cells; a cell that no source
+    supports says so, and the columns stay in their places."""
+    cells, sources, failed = [row.cells[0]], [], []
+    for cell, sentence in zip(row.cells[1:], row.cell_sentences(), strict=True):
+        own = _cited(sentence, checker.sources) or cited
+        right = checker.right_citation(sentence, own) if cell and can_calculate(sentence) else None
+        if cell and right is None:
+            failed.append(sentence)
+        cells.append(cell if right or not cell else NOT_CONFIRMED)
+        sources += [n for n in right or [] if n not in sources]
+    return AnswerRow(row.names, tuple(cells)), sources, failed
+
+
 def _with_real_pages(unit: str, cited: list[int], sources: Mapping[int, Source]) -> str:
     """D106: the AI sometimes writes the number of a source as its page: "page 5 [S5]" for a
     source on page 21. Code knows the page, so it is written correctly; before, the 5 counted
@@ -664,6 +740,25 @@ def _covering(units: list[str], at: int, sources: Mapping[int, Source]) -> list[
     return _cited(first, sources) if _MARKER.sub("", first).rstrip().endswith(":") else []
 
 
+def with_left_out_conditions(text: str, sources: Mapping[int, Source]) -> str:
+    """D108: each left-out condition right behind the rule it changes; below a table."""
+    out, at_the_end = [], []
+    already: set[str] = set()
+    whole = set(left_out_conditions(text, sources))
+    for line in text.splitlines():
+        own = [x for x in left_out_conditions(line, sources) if x in whole and x not in already]
+        already.update(own)
+        if line.lstrip().startswith("|"):
+            at_the_end += own
+            own = []
+        out.append(" ".join([line.rstrip(), *own]) if own else line)
+    return "\n\n".join(["\n".join(out), *at_the_end])
+
+
+def text_of(blocks: Sequence[str], kept: Sequence[str]) -> str:
+    return "\n".join([*blocks, *kept])
+
+
 def _heads_a_list(line: str, following: str | None) -> bool:
     """Does this line stand above a list? "- Christmas [S1]" in a list of names does not."""
     if following is None or not _LIST_ITEM.match(following):
@@ -672,9 +767,10 @@ def _heads_a_list(line: str, following: str | None) -> bool:
     return deeper or not _LIST_ITEM.match(line)
 
 
-def _tables_as_lists(text: str) -> str:
+def _tables_as_lists(text: str, tables: dict[str, AnswerRow]) -> str:
     """ "| Regular | 4 January |" below "| Type | Start |" -> "- Regular: Start: 4 January":
-    each row can be checked, and shown, on its own."""
+    each row can be checked on its own. tables: gets every row, to write the table again when
+    the question asked for one."""
     out: list[str] = []
     names: list[str] = []
     for line in text.splitlines():
@@ -688,11 +784,22 @@ def _tables_as_lists(text: str) -> str:
             if not names:
                 names = cells
                 continue
-            rest = [(n, c) for n, c in zip(names[1:], cells[1:], strict=False) if c]
+            rest = [(n, c) for n, c in rest_of(names, cells) if c]
             named = [f"{n}: {c}" for n, c in rest if not _ONLY_MARKERS.fullmatch(c)]
             markers = "".join(f" {c}" for _, c in rest if _ONLY_MARKERS.fullmatch(c))
-            out.append(f"- {cells[0]}: {', '.join(named)}{markers}")  # a column "Source"
+            line = f"- {cells[0]}: {', '.join(named)}{markers}"  # a column "Source"
+            kept = [(n, c) for n, c in rest_of(names, cells) if not _ONLY_MARKERS.fullmatch(c)]
+            tables[line] = AnswerRow(
+                (names[0], *(n for n, _ in kept)), (cells[0], *(c for _, c in kept))
+            )
+            out.append(line)
     return "\n".join(out)
+
+
+def rest_of(names: Sequence[str], cells: Sequence[str]) -> list[tuple[str, str]]:
+    """(column, cell) of a row without its first cell; a missing last cell is empty."""
+    filled = [*cells, *[""] * (len(names) - len(cells))]
+    return list(zip(names[1:], filled[1:], strict=False))
 
 
 def missing_parts(answer: str) -> list[str]:
@@ -708,7 +815,8 @@ def missing_parts(answer: str) -> list[str]:
 
 _CHANGES_THE_RULE = re.compile(
     r"\W*(?:however|except|provided|unless|notwithstanding|but\b|if,? however|"
-    r"this (?:rule |limit |condition )?(?:does|is|shall|will) not)",
+    r"this (?:rule |limit |condition )?(?:does|is|shall|will) not|"
+    r"in (?:all |any |such |the )?(?:other )?cases?\b|otherwise)",
     re.I,
 )
 _LONGEST_CONDITION = 60  # words
@@ -719,29 +827,71 @@ def left_out_conditions(text: str, sources: Mapping[int, Source]) -> list[str]:
     """D107: the answer gives a rule and leaves out the next sentence of its source, which
     changes it. That sentence is quoted, with its source; nothing is put in other words."""
     units = [u for line in text.splitlines() for u in split_sentences(line)]
-    said = _words(text)
     out: list[str] = []
+
+    def is_said(change: str) -> bool:
+        words, codes = _words(change), set(_CODE.findall(change))
+        return any(
+            len(_words(u) & words) >= 0.5 * len(words) and codes <= set(_CODE.findall(u))
+            for u in units
+        )
+
     for n in _cited(text, sources):
         own = [_words(u) for u in units if n in _cited(u, sources)]
         for rule, change in pairwise(split_sentences(" ".join(sources[n].content.split()))):
             if not _CHANGES_THE_RULE.match(change) or len(change.split()) > _LONGEST_CONDITION:
                 continue
-            of_rule, of_change = _words(rule), _words(change)
+            of_rule = _words(rule)
             is_given = len(of_rule) >= 4 and any(
                 len(u & of_rule) >= 0.6 * len(of_rule) for u in own
             )
-            if is_given and len(said & of_change) < 0.5 * len(of_change):
+            if is_given and not is_said(change):
                 out.append(f'The document adds: "{change.strip()}" [S{n}]')
     return list(dict.fromkeys(out))[:_MOST_CONDITIONS]
 
 
+def _own_words(sentence: str, sources: Mapping[int, Source]) -> str:
+    """D108: the sentence of a source that a failed sentence of the AI tried to say, as a quote:
+    a misspelled office or one wrong number should not hide the rule. Both must have most of
+    their words in common; "" when no sentence is that close."""
+    said = _words(_MARKER.sub(" ", TAG.sub(" ", sentence)))
+    best, closest = "", 0.0
+    for n, source in sources.items():
+        whole = split_sentences(" ".join(_outside_tables(source.content).split()))
+        for own in (part for x in whole for part in _AFTER_A_REFERENCE.split(x)):
+            words = _words(own)
+            if min(len(said), len(words)) < _MIN_WORDS_TO_QUOTE:
+                continue
+            if len(own.split()) > _LONGEST_CONDITION:
+                continue
+            near = len(said & words) / max(len(said), len(words))
+            if near >= 0.6 and near > closest:
+                best, closest = f'The document says: "{own.strip()}" [S{n}]', near
+    return best
+
+
+_MIN_WORDS_TO_QUOTE = 6
+# "... of the PIC (ARP) (Ref: 261st Meeting) In such cases the ...": a new sentence without a stop
+_AFTER_A_REFERENCE = re.compile(r"(?<=\))\s+(?=[A-Z][a-z]+\s+[a-z])")
+
+
 def ground_answer(
-    text: str, sources: Mapping[int, Source], *, question: str = "", trusted: str = ""
+    text: str,
+    sources: Mapping[int, Source],
+    *,
+    question: str = "",
+    trusted: str = "",
+    quote: bool = False,
 ) -> Grounded:
     """The answer with only its supported sentences. trusted: dates that AskDesk worked out
-    from "tomorrow" or "next week"."""
+    from "tomorrow" or "next week". quote: in the place of a failed sentence stands the sentence
+    of the source that it tried to say, when there is one."""
     checker = Checker(sources, question, trusted)
-    text = _MARKERS_AFTER_STOP.sub(r"\2\1", _tables_as_lists(text.strip()))
+    tables: dict[str, AnswerRow] = {}
+    text = _tables_as_lists(_MARKERS_AFTER_STOP.sub(r"\2\1", text.strip()), tables)
+    if not _ASKS_TABLE.search(question):
+        tables = {}
+    names: tuple[str, ...] = ()  # the columns of the table that is being written
     text = re.sub(r"\n\s*\n(?=\W*sources?\W*\[S\d)", "\n", text, flags=re.I)  # "Source: [S1]"
     result = Grounded("")
     blocks: list[str] = []
@@ -795,10 +945,22 @@ def ground_answer(
                         continue
                 unit = _with_real_pages(unit, cited, sources)
                 right = checker.right_citation(unit, cited) if calculated else None
+                table_row = tables.get(unit)
+                if right is None and table_row:
+                    table_row, right, failed = _by_cell(checker, table_row, cited)
+                    for cell in failed:
+                        drop(cell, "not_in_source", checker.unsupported(cell, cited))
+                    if not right:
+                        continue
                 if right is None:
                     unit, right, failed = _by_sentence(checker, unit, cited)
                     for sentence in failed:
                         drop(sentence, "not_in_source", checker.unsupported(sentence, cited))
+                    said = [_own_words(x, sources) for x in failed] if quote else []
+                    said = [x for x in dict.fromkeys(said) if x and x not in text_of(blocks, kept)]
+                    if said:
+                        unit = " ".join([unit, *said] if right else said)
+                        right = _cited(unit, sources)
                     if not right:
                         continue
                 result.moved_citations += right != cited
@@ -809,10 +971,18 @@ def ground_answer(
                 if heading:
                     kept_lines.append(heading)
                     heading = ""
+                if table_row:
+                    if table_row.names != names:
+                        kept_lines += ["", *table_row.header]
+                    names, unit = table_row.names, table_row.as_table(right)
+                elif names:
+                    kept_lines.append("")  # Markdown: an empty line ends the table
+                    names = ()
                 kept.append(unit)
             if kept:
                 kept_lines.append(" ".join(kept))
         if kept_lines:
-            blocks.append("\n".join(kept_lines))
+            blocks.append("\n".join(kept_lines).strip("\n"))
+            names = ()
     result.text = "\n\n".join(blocks)
     return result

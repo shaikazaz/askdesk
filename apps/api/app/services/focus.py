@@ -155,8 +155,9 @@ _MIN_PART_WORDS = 3
 _LISTED = re.compile(r"\s*[,;]\s*(?:(?:and|or|also)\b\s*)?", re.I)
 _SENTENCE = re.compile(r"(?<=[.?!])\s+(?=[A-Z])")
 _HOW_TO_ANSWER = re.compile(
-    r"(?:please\s+)?(?:include|return|show|give|provide|cite|mention|use|answer|preserve|treat|"
-    r"count|do not|don't|also|only|for each|if)\b",
+    # "Also include the page" says how to answer; "Also explain the limit" asks (D108)
+    r"(?:(?:please|also)\s+)*(?:include|return|show|give|provide|cite|mention|use|answer|"
+    r"preserve|present|treat|count|do not|don't|only|for each|if)\b",
     re.I,
 )
 MAX_LISTED = 5

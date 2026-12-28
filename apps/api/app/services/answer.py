@@ -71,7 +71,7 @@ from app.services.coverage import (
 )
 from app.services.datecheck import date_warnings, with_right_weekdays
 from app.services.freshness import annotate_citations
-from app.services.grounding import Grounded, ground_answer, left_out_conditions, missing_parts
+from app.services.grounding import Grounded, ground_answer, missing_parts, with_left_out_conditions
 from app.services.language import language_note
 from app.services.permissions import Viewer
 from app.services.personal_records import classify as classify_personal
@@ -380,7 +380,9 @@ def check_draft(draft: Draft, found: Found) -> tuple[Grounded | None, str]:
         return None, "model_not_found"
     notes = found.retrieval.date_notes  # "tomorrow = ...": only then today needs no source
     trusted = " ".join([format_today(found.today), *notes]) if notes else ""
-    grounded = ground_answer(cited.text, sources, question=found.question, trusted=trusted)
+    grounded = ground_answer(
+        cited.text, sources, question=found.question, trusted=trusted, quote=True
+    )
     if grounded.kept == 0:
         if not grounded.dropped:  # the AI only named what is missing
             return grounded, "model_not_found"
@@ -443,7 +445,7 @@ async def checked_answer(ctx: AskContext, found: Found, draft: Draft) -> Outcome
     text = fill_in(grounded.text)
     text, added, complete = with_missing_rows(text, found.reading)
     text = "\n\n".join(x for x in (text, forgotten_duration(found.question, text)) if x)
-    text = "\n\n".join([text, *left_out_conditions(text, sources)])
+    text = with_left_out_conditions(text, sources)
     cut = draft.cut and not complete
     if added:
         checks["rows_added"] = added

@@ -1614,3 +1614,18 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Tests:** test_coverage.py, test_table_rows.py.
 **Interview Q1:** *How did you know that the new checks do no harm?* I ran them on 135 saved answers. They changed one answer, and that one really had a wrong grade in it.
 **Interview Q2:** *Why does code quote the exception, and not the AI?* The AI had already forgotten it once. A quote from the source can't be a new mistake.
+
+## The right evidence for this question (D108, 2026-12-28)
+**Feature/why:** an answer about credit limits ended with a line about project stages, and rules for a repeat exam were missing. It looked as if the chat had leaked into the next question. It had not: the saved standalone question was unchanged, and the answer model never sees earlier answers.
+**What really happened:**
+- A table row had the label "(Final)", and the question said "final-semester". Code took the row for a requested list, added it to the answer, and cut the context for the rest. So an exception was lost too.
+- "Also explain the limit" was read like "also include the page": an instruction, not a question. That part was never searched.
+**How it works now:**
+- `services/row_filter.py`: a joined word names no label, and one row with a label is no list. `services/reading.py`: only a question with a single part gets the short list context; the table of contents takes no place in a long document (`is_contents`).
+- `services/focus.py`: "also" alone is no instruction any more.
+- `services/grounding.py`: a moved citation goes to the source where the words stand close together (`_closeness`). When a sentence fails the check, the sentence of the source that it tried to say is quoted (`_own_words`). A left-out "In case ..." or "In all other cases ..." stands right behind its rule.
+- Tables: when the question asks for one, every row is checked and written as a table again (`AnswerRow`); a cell without proof says "not confirmed". `AnswerMarkdown.tsx` shows it without a new package. Prompt answer-v11.
+**Limits:** the checks compare words, numbers and codes, not meaning. Groq can still add a loose remark ("any number of credits") that has no number to check.
+**Tests:** test_connected_rules.py, AnswerMarkdown.test.tsx.
+**Interview Q1:** *How did you find out that the chat was not the reason?* I looked at the saved data before I changed code: the question that was searched, and the exact format of the wrong line. Only our own list code writes lines like that.
+**Interview Q2:** *A check removed a right sentence because of one misspelled word. Why not make the check softer?* Then wrong grades could pass. I kept the check and show the words of the document instead: that can't be wrong.

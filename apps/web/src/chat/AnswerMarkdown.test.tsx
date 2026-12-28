@@ -44,6 +44,23 @@ describe('AnswerMarkdown', () => {
     expect(screen.getByText('Something [S7].')).toBeInTheDocument()
   })
 
+  it('shows a table with its columns and working source chips (D108)', async () => {
+    const onOpen = vi.fn()
+    const text = 'The stages:\n\n| Stage | Start |\n|---|---|\n| I | **January** [S1] |\n| II | <b>June</b> |\n\nAfter it.'
+    const { container } = render(<AnswerMarkdown text={text} citations={[CITE]} onOpen={onOpen} />)
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['Stage', 'Start'])
+    expect(screen.getAllByRole('row')).toHaveLength(3)
+    expect(screen.getByText('After it.')).toBeInTheDocument()
+    expect(container.querySelector('td b')).toBeNull()
+    await userEvent.click(within(screen.getByRole('table')).getByRole('button'))
+    expect(onOpen).toHaveBeenCalledWith(CITE)
+  })
+
+  it('a line with a bar in it is no table', () => {
+    render(<AnswerMarkdown text="Open 9 | 5 daily." citations={[]} onOpen={() => undefined} />)
+    expect(screen.queryByRole('table')).toBeNull()
+  })
+
   it('never renders raw HTML (XSS) or images', () => {
     const evil =
       'Hi <img src=x onerror="alert(1)"> <script>alert(2)</script> <b>bold</b>\n\n![tracker](https://evil.example/x.png)'

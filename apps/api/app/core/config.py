@@ -195,7 +195,7 @@ class Settings(BaseSettings):
     # measured against v4 on local Ollama before it can become the default (DECISIONS D46).
     # answer-v7 (D80): every part of the question, documents that disagree, day counts.
     # answer-v8 (D81): any kind of document: tables, sums, summaries, amendments.
-    ANSWER_PROMPT_VERSION: str = Field(default="answer-v10", pattern=r"^answer-v\d+$")
+    ANSWER_PROMPT_VERSION: str = Field(default="answer-v11", pattern=r"^answer-v\d+$")
     REWRITE_HISTORY_MESSAGES: int = 6  # earlier messages shown to the follow-up rewrite
 
     # Question limits (SPEC E5). Days are counted in Asia/Kolkata.
