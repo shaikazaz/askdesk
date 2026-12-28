@@ -1,9 +1,9 @@
 # Production stack for one small Linux server (SPEC J1-J3, Prompt 10 prep). Only the public
 # DEMO workspace goes online (9E E5: the app refuses private workspaces in production).
 #
-#   python3 apps/api/scripts/make_env.py --example infra/deploy/env.production.example
+#   python3 backend/scripts/make_env.py --example infrastructure/deployment/env.production.example
 #   (then fill in the real values yourself: docs/RUNBOOK.md, step 3)
-#   infra/deploy/deploy.sh v1.0.0
+#   infrastructure/deployment/deploy.sh v1.0.0
 #
 # What runs: Caddy (HTTPS, the web app, /api -> api), the API, one Celery worker with Beat,
 # PostgreSQL + pgvector, Redis (append-only file), Ollama for the bge-m3 embeddings only
@@ -77,11 +77,12 @@ services:
 
   api:
     build: &api_build
-      context: ./apps/api
+      context: ./backend
       dockerfile: Dockerfile.prod
       additional_contexts:
-        certs: ./infra/certs
-        demo: ./demo_docs
+        certs: ./infrastructure/certs
+        demo: ./database/seeds/demo_docs
+        migrations: ./database/migrations
     image: askdesk-api:${ASKDESK_VERSION:-local}
     restart: unless-stopped
     logging: *logging
@@ -124,11 +125,11 @@ services:
 
   web:
     build:
-      context: ./apps/web
+      context: ./frontend
       dockerfile: Dockerfile.prod
       additional_contexts:
-        certs: ./infra/certs
-        deploy: ./docs/deploy
+        certs: ./infrastructure/certs
+        deploy: ./infrastructure/deployment/caddy
     image: askdesk-web:${ASKDESK_VERSION:-local}
     restart: unless-stopped
     logging: *logging

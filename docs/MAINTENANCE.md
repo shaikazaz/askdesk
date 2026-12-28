@@ -31,16 +31,16 @@ The demo workspace answers as if today were `DEMO_TODAY` (17 Dec 2026), the date
 circulars are written around, so "is there class tomorrow?" and "upcoming holidays" stay right
 forever. The banner says "Demo date: 17 Dec 2026". Colleges always use the real date (India
 time). To move the demo to a new year, write new demo circulars
-(`apps/api/scripts/make_demo_circulars.py`), change `DEMO_TODAY`, and run the demo seed again.
+(`backend/scripts/make_demo_circulars.py`), change `DEMO_TODAY`, and run the demo seed again.
 
 ## Bring the demo back from zero (a new server)
 
 Follow docs/RUNBOOK.md, "First deploy", steps 1-7, with the production files only
-(`docker-compose.prod.yml`, `infra/deploy/`). Never start the dev `docker-compose.yml` on a
+(`docker-compose.prod.yml`, `infrastructure/deployment/`). Never start the dev `docker-compose.yml` on a
 server: it runs development servers with code reload and no HTTPS (review P-OPS2).
-In short: install Docker, clone, `python3 apps/api/scripts/make_env.py --example
-infra/deploy/env.production.example`, fill in `.env` (keep `ALLOW_PRIVATE_WORKSPACES=false`),
-`infra/deploy/deploy.sh <tag>`, then `infra/deploy/first-run.sh` (embedding model, the demo
+In short: install Docker, clone, `python3 backend/scripts/make_env.py --example
+infrastructure/deployment/env.production.example`, fill in `.env` (keep `ALLOW_PRIVATE_WORKSPACES=false`),
+`infrastructure/deployment/deploy.sh <tag>`, then `infrastructure/deployment/first-run.sh` (embedding model, the demo
 workspace with its 13 fictional documents and 8 Try-these answers, and a check that the demo
 answers).
 

@@ -35,7 +35,7 @@ jobs:
       e2e: ${{ steps.changes.outputs.e2e }}
     defaults:
       run:
-        working-directory: apps/api
+        working-directory: backend
     services:
       postgres:
         image: pgvector/pgvector:pg16@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
@@ -69,7 +69,9 @@ jobs:
         with:
           filters: |
             e2e:
-              - "apps/**"
+              - "backend/**"
+              - "frontend/**"
+              - "database/**"
               - "docker-compose.yml"
               - "**/Dockerfile"
               - "**/*.Dockerfile"
@@ -78,23 +80,22 @@ jobs:
               - "**/uv.lock"
               - ".github/workflows/ci.yml"
               # 9C2 QA1: the e2e stack also reads these
-              - "demo_docs/**"
               - ".env.example"
-              - "infra/certs/**"
+              - "infrastructure/certs/**"
               - "tests/**"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.6"
           enable-cache: true
-          cache-dependency-glob: apps/api/uv.lock
+          cache-dependency-glob: backend/uv.lock
       - name: Install dependencies
         run: uv sync --frozen
       - name: Install Tesseract OCR (SPEC C6; the OCR tests use the real program)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
       - name: Ruff lint
-        run: uv run ruff check .
+        run: uv run ruff check --config pyproject.toml . ../evaluation ../database
       - name: Ruff format check
-        run: uv run ruff format --check .
+        run: uv run ruff format --check --config pyproject.toml . ../evaluation ../database
       - name: Pytest
         run: uv run python -m pytest -q
 
@@ -104,14 +105,14 @@ jobs:
     timeout-minutes: 10
     defaults:
       run:
-        working-directory: apps/web
+        working-directory: frontend
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: apps/web/package-lock.json
+          cache-dependency-path: frontend/package-lock.json
       - name: Install dependencies
         run: npm ci
       - name: Typed API client is up to date with openapi.json
@@ -154,7 +155,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-screenshots
-          path: apps/web/e2e-screenshots
+          path: frontend/e2e-screenshots
           if-no-files-found: ignore
           retention-days: 14
       - name: Upload the Playwright report
@@ -163,8 +164,8 @@ jobs:
         with:
           name: playwright-report
           path: |
-            apps/web/playwright-report
-            apps/web/test-results
+            frontend/playwright-report
+            frontend/test-results
           retention-days: 7
 
   # 9F Part 4: a fresh clone follows the README's "Run it locally" commands (with offline fake
@@ -181,7 +182,7 @@ jobs:
         with:
           version: "0.13.6"
       - name: README step 2 (secrets into .env)
-        run: uv run --directory apps/api python scripts/make_env.py
+        run: uv run --directory backend python scripts/make_env.py
       - name: Offline providers instead of Ollama (CI has no Ollama)
         run: |
           printf '\nENV=development\nLLM_PROVIDERS=fake\nEMBED_PROVIDER=fake\nEMAIL_PROVIDER=fake\n' >> .env

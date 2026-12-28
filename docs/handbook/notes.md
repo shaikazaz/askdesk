@@ -1629,3 +1629,14 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Tests:** test_connected_rules.py, AnswerMarkdown.test.tsx.
 **Interview Q1:** *How did you find out that the chat was not the reason?* I looked at the saved data before I changed code: the question that was searched, and the exact format of the wrong line. Only our own list code writes lines like that.
 **Interview Q2:** *A check removed a right sentence because of one misspelled word. Why not make the check softer?* Then wrong grades could pass. I kept the check and show the words of the document instead: that can't be wrong.
+
+## Folders that say what is in them (D110, 2026-12-29)
+**Feature/why:** somebody who opens the project should find the frontend, the backend and the RAG code without asking. Before, about 60 service files stood in one folder. Paths in older notes are the old ones; `docs/CODEBASE_GUIDE.md` has the table.
+**How it works:** `backend/app/services/rag/` has one folder per stage, from `ingestion` to `citations`. `services/authentication/` and `services/documents/` hold the rest that belongs together. `evaluation/` imports the backend, never the other way round.
+**How it was moved:** `git mv`, so the history stays. A script read the imports with Python's `ast` module and rewrote them; paths in comments followed.
+**What needed care:**
+- Alembic finds the migrations with a relative path. In Docker the folder is mounted at `/database/migrations`, so the same path works there and on the laptop.
+- The repo root is one folder nearer now: every `parents[3]` in the tests had to change. A wrong one would only have skipped tests, so the tests that need the repo root were run on the laptop as if in CI, where such a skip fails.
+**Tests:** the same 2,956 as before the move. test_ci_files.py and test_prod_files.py check the new paths.
+**Interview Q1:** *How do you know that moving 400 files broke nothing?* The same number of tests passed before and after, the app started, and no test was removed or made weaker.
+**Interview Q2:** *Why one backend and not several services?* One developer, one small server, one database. Clear modules give the order; several services would only add network calls and deployments.

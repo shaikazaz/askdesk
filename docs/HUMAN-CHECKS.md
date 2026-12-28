@@ -90,7 +90,7 @@ and save it as `hostel.docx`.
   After a few seconds the page shows **Draft preview**.
 - [ ] It warns about personal data (**Phone numbers: 1**). Press
   **I checked it: OK to publish**, then **Publish** and confirm.
-- [ ] Also upload one fictional demo PDF from `D:\askdesk\demo_docs` (e.g.
+- [ ] Also upload one fictional demo PDF from `D:\askdesk\database\seeds\demo_docs` (e.g.
   `exam-rules-2026-revised.pdf`) and publish it. (These are made up, safe to use.)
 - [ ] Student window: ask `When does the hostel gate close?`. The answer cites the hostel
   notice and says who it is for. Ask `What time should I reach the exam hall?`: correct, with

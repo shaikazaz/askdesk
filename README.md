@@ -1,31 +1,46 @@
 # AskDesk: AI-Powered College Document Helpdesk
 
-AskDesk lets students ask questions in their own words and answers them from the college's
-published documents. Each answer shows the document, date and page it came from. When the
-documents don't hold the answer, AskDesk says so instead of guessing.
+**Ask a question about college rules and dates. Get an answer with the document and page it came from.**
+
+AskDesk is a RAG application (search first, then an AI writes the answer) for official college
+documents. It has a React frontend, a FastAPI backend, and PostgreSQL with pgvector. Python checks
+every sentence of the AI against its source. When the documents don't hold the answer, AskDesk is
+built to say so instead of guessing.
+
+It runs locally. There is no public demo, there are no real users yet, and it is not ready for
+production.
 
 ![An answer with its sources](docs/screenshots/answer.png)
 
 > All screenshots show the built-in demo. The demo college and its documents are fictional.
 
-**Contents:** [Problem](#the-problem) · [Features](#key-features) · [Stack](#technology-stack) ·
-[Architecture](#architecture) · [RAG workflow](#rag-workflow) · [Structure](#project-structure) ·
-[Run it](#run-it-locally) · [Settings](#environment-variables) · [Evaluation](#evaluation) ·
-[Limitations](#limitations)
+**Contents:** [Problem](#the-problem) · [Solution](#the-solution) · [Features](#key-features) ·
+[Stack](#technology-stack) · [Architecture](#architecture) · [RAG workflow](#rag-workflow) ·
+[Structure](#project-structure) · [Run it](#run-it-locally) · [Settings](#environment-variables) ·
+[API](#api) · [Evaluation](#evaluation) · [Security](#security) · [Limitations](#limitations) ·
+[Documentation](#documentation)
 
 ## The problem
 
 College information is spread over academic calendars, circulars, regulations and notices. A
 student who needs one date may have to open several long PDFs, read tables that run over many
 pages, and work out whether a later circular changed the rule. A general chatbot does not know
-these documents and can invent a date. AskDesk answers only from what the college published,
-and shows where to check it.
+these documents and can invent a date.
+
+## The solution
+
+1. Staff upload PDF or DOCX files. A worker reads them, cuts them into pieces and stores a vector
+   for each piece.
+2. A question is searched by meaning and by words.
+3. One AI call writes the answer from the best passages and marks its sources.
+4. Python calculates, checks every sentence, and removes what its source does not support.
 
 ## Key features
 
 - **Answers with sources.** Every source opens at the page it came from.
 - **Checked by code, not only by the AI.** Python removes sentences without a valid source, or
-  whose dates and numbers are not in the cited text. Python also does the calculations.
+  whose dates and numbers are not in the cited text. Python also does the calculations. The check
+  has [known weaknesses](#limitations).
 - **Tables handled as data.** Python picks the rows a question asks for (dates, department,
   printed label) and adds rows that the AI left out of a list.
 - **Version-aware.** A revised document replaces the old one when staff publish it. Answers
@@ -96,49 +111,72 @@ question first.
 
 ## RAG workflow
 
-| Stage | What it does | Code in `apps/api/app` |
-|---|---|---|
-| Ingestion | Checks the type, size and content of the file; the worker processes it | `api/documents.py`, `tasks/` |
-| Extraction | Reads text, columns and tables from PDF and DOCX; OCR for scans | `ingest/parsing.py`, `layout.py`, `ocr.py` |
-| Chunking | About 400 tokens a piece; a table row keeps its column names and table title | `ingest/chunking.py` |
-| Embeddings | `bge-m3`, 1,024 dimensions, stored in pgvector | `providers/` |
-| Retrieval | Vector and full-text results joined by Reciprocal Rank Fusion, through one permission filter | `services/search.py`, `retrieve.py` |
-| Context | Short documents whole; from long ones the best passages and matching rows | `services/reading.py`, `row_filter.py` |
-| Generation | One call that must mark sentences with `[S1]`-style sources | `services/answer.py`, `prompts/` |
-| Validation | Removes text that its source does not support; completes lists | `services/citations.py`, `grounding.py`, `table_answers.py` |
-| Abstention | Says "not found" and shows the closest documents | `services/answer.py` |
+```mermaid
+flowchart LR
+  F[PDF or DOCX] --> X[Extract<br/>text, tables, OCR]
+  X --> C[Chunk<br/>keep page and heading]
+  C --> E[Embed<br/>bge-m3]
+  E --> D[(PostgreSQL<br/>+ pgvector)]
+  Q[Question] --> S[Hybrid search]
+  D --> S
+  S --> G[Generate<br/>one AI call]
+  G --> V[Check<br/>every sentence]
+  V --> A[Answer<br/>with pages]
+```
 
-More detail: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Reasons for each choice:
-[docs/DECISIONS.md](docs/DECISIONS.md).
+| Stage | What it does | Code in `backend/app/services/rag/` |
+|---|---|---|
+| Ingestion | Runs the steps for one uploaded file | `ingestion/` |
+| Extraction | Reads text, columns and tables from PDF and DOCX; OCR for scans | `extraction/` |
+| Preprocessing | Finds and masks personal data | `preprocessing/` |
+| Chunking | About 400 tokens a piece; a table row keeps its column names and table title | `chunking/` |
+| Query | Follow-ups, relative dates, abbreviations, spelling | `query/` |
+| Retrieval | Vector and full-text results joined by Reciprocal Rank Fusion, through one permission filter | `retrieval/` |
+| Context | Short documents whole; from long ones the best passages and matching rows | `context/` |
+| Generation | One call that must mark sentences with `[S1]`-style sources; calculations | `generation/`, `prompts/` |
+| Grounding | Removes text that its source does not support | `grounding/` |
+| Citations | Reads the source markers; the page comes from the database | `citations/` |
+
+Embeddings (`bge-m3`, 1,024 numbers) are made by `backend/app/providers/`. Reranking by the AI exists in
+`reranking/`, but it is switched off. Every step with its input, output and limits:
+[docs/RAG_PIPELINE.md](docs/RAG_PIPELINE.md).
 
 ## Project structure
 
 ```text
 askdesk/
-├── apps/
-│   ├── api/                  Backend (FastAPI)
-│   │   ├── app/
-│   │   │   ├── api/          HTTP endpoints, one file per area
-│   │   │   ├── services/     Logic: search, answers, checks, accounts
-│   │   │   ├── ingest/       Parsing, OCR, chunking, personal data check
-│   │   │   ├── providers/    AI and embedding clients, fakes for tests
-│   │   │   ├── prompts/      Prompt files with version numbers
-│   │   │   ├── models/       Database tables
-│   │   │   ├── tasks/        Celery jobs
-│   │   │   └── evals/        Evaluation runner
-│   │   ├── migrations/       Alembic migrations
-│   │   └── tests/            API tests
-│   └── web/                  Frontend (React)
-│       ├── src/              Pages, chat, documents, components
-│       └── e2e/              Playwright tests
-├── demo_docs/                Fictional college documents for the demo
-├── docs/                     Architecture, decisions, security, runbook
-├── evals/                    Public evaluation questions and reports
-├── infra/                    Deployment scripts
+├── frontend/                 React + TypeScript
+│   ├── src/                  Pages, chat, documents, login, components, API client
+│   └── e2e/                  Browser tests (Playwright)
+├── backend/                  FastAPI and the Celery worker
+│   ├── app/
+│   │   ├── main.py           Start of the API
+│   │   ├── api/              HTTP endpoints, one file per area
+│   │   ├── core/             Settings, security, limits, errors
+│   │   ├── models/           Database tables (SQLAlchemy)
+│   │   ├── database/         Engine and session
+│   │   ├── services/
+│   │   │   ├── authentication/   Accounts, sessions, permission filter
+│   │   │   ├── documents/        Files, publishing, library
+│   │   │   └── rag/              The RAG pipeline
+│   │   ├── providers/        AI, embedding and email clients
+│   │   └── tasks/            Background jobs
+│   └── tests/                Backend tests
+├── database/                 Migrations and demo documents
+├── evaluation/               Question sets, scripts and reports
+├── infrastructure/           Server deployment
 ├── tests/fixtures/           Sample files for tests
+├── docs/                     Guides, decisions, security
 ├── docker-compose.yml        Development
 └── docker-compose.prod.yml   Production
 ```
+
+| Part | In short | Guide |
+|---|---|---|
+| Frontend | Grouped by feature. API types are generated from the backend. Answers arrive as a stream | [Frontend guide](docs/FRONTEND_GUIDE.md) |
+| Backend | One application in modules: endpoints, services, models. Slow jobs run in a worker | [Backend guide](docs/BACKEND_GUIDE.md) |
+| Database | PostgreSQL keeps documents, vectors and chats. Redis keeps limits and the job queue | [Database guide](docs/DATABASE.md) |
+| RAG | Ten small packages, one for each stage | [RAG pipeline](docs/RAG_PIPELINE.md) |
 
 ## Run it locally
 
@@ -148,7 +186,7 @@ You need Docker, [uv](https://docs.astral.sh/uv/) and [Ollama](https://ollama.co
 
 ```sh
 git clone https://github.com/shaikazaz/askdesk.git && cd askdesk
-uv run --directory apps/api python scripts/make_env.py
+uv run --directory backend python scripts/make_env.py
 ollama pull bge-m3 && ollama pull qwen2.5:3b
 docker compose up -d --build
 docker compose exec api sh -c "python -m app.seed --demo-only && python -m app.seed_demo"
@@ -181,17 +219,17 @@ Scanned PDFs also need Tesseract.
 ```sh
 docker compose up -d postgres redis mailpit
 
-# Backend: creates apps/api/.venv and installs the locked packages
-cd apps/api
+# Backend: creates backend/.venv and installs the locked packages
+cd backend
 uv sync
 uv run python -m alembic upgrade head
 uv run python -m uvicorn app.main:create_app --factory --port 8000
 
-# Worker, in a second terminal in apps/api (on Windows add --pool=solo)
+# Worker, in a second terminal in backend (on Windows add --pool=solo)
 uv run python -m celery -A app.worker.celery_app worker --loglevel=INFO
 
 # Frontend, in a third terminal
-cd apps/web
+cd frontend
 npm ci
 npm run dev
 ```
@@ -204,6 +242,12 @@ docker compose exec web npm test
 ```
 
 The tests use fake AI, embedding and email providers, so they need no API key.
+
+### VS Code
+
+Run `code .` in the project folder. **Terminal > Run Task** lists tasks that start and test each part.
+Details: [docs/LOCAL_SETUP.md](docs/LOCAL_SETUP.md). Problems:
+[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md).
 
 ## Environment variables
 
@@ -223,33 +267,48 @@ The tests use fake AI, embedding and email providers, so they need no API key.
 
 Never commit `.env`. Git ignores it.
 
+## API
+
+With the app running, http://localhost:8000/docs lists every endpoint and lets you try it. The same
+description is in [backend/openapi.json](backend/openapi.json). The most important ones:
+
+| Endpoint | What |
+|---|---|
+| `POST /ask` | Ask a question; the answer comes back as a stream of events |
+| `GET /search` | Search without an AI answer |
+| `GET /sources/{chunk_id}/page` | The page behind a source |
+| `POST /documents` | Upload a document (staff) |
+| `POST /documents/{document_id}/publish` | Publish it (staff) |
+
 ## Evaluation
 
-### Hand-scored questions on one academic calendar
+Each row is a separate run with other questions, and often another model and an earlier version of the
+code. Don't add them up. None of them is a general accuracy figure for AskDesk.
 
-| Evaluation | Score |
-|---|---|
-| Academic-calendar benchmark | 17/20 (85%) |
-| Targeted regression evaluation | 5/6 (83.3%) |
+| Date | Questions about | Correct | Kind |
+|---|---|---|---|
+| 2026-12-23 | Random fictional PDFs | 38 of 38 | Development sample, used while fixing |
+| 2026-12-23 | Random fictional PDFs | 23 of 24 | Unseen PDFs |
+| 2026-12-23 | Real college documents | 14 of 16 | Stopped early at the AI's daily limit |
+| 2026-12-27 | Two sets of new questions | 29 of 35 | First try |
+| December 2026 | One academic calendar | 17 of 20 | Scored by hand; not run again since |
 
-These are two separate evaluations, scored by the author on one specific academic-calendar
-document. They are small and are not a general accuracy figure for AskDesk or for RAG. The
-questions that failed in the benchmark led to fixes, and the full benchmark has not been
-scored again since. The document is not published here.
+Method, models, evidence and limits of every row: [docs/EVALUATION.md](docs/EVALUATION.md).
 
 ### Results of the automatic evaluations
 
 | What | Result | Source |
 |---|---|---|
-| Demo retrieval, 109 questions (88 scored) | hit@5 100%, MRR 0.954 | [report](evals/reports/demo-retrieval-9f-demo-retrieval.md) |
-| Demo answers, gpt-oss-120b (Groq), test split | 88.9% correct, 9 questions | [report](evals/reports/demo-answer-8b-test-new-v4-120b.md) |
-| Demo answers, small local model qwen2.5:3b, dev split | 55.1% correct, 69 questions | [report](evals/reports/demo-answer-9g-after2-v4.md) |
+| Demo retrieval, 109 questions (88 scored) | hit@5 100%, MRR 0.954 | [report](evaluation/reports/demo-retrieval-9f-demo-retrieval.md) |
+| Demo answers, gpt-oss-120b (Groq), test split | 88.9% correct, 9 questions | [report](evaluation/reports/demo-answer-8b-test-new-v4-120b.md) |
+| Demo answers, small local model qwen2.5:3b, dev split | 55.1% correct, 69 questions | [report](evaluation/reports/demo-answer-9g-after2-v4.md) |
 
-These ran on the fictional demo documents with earlier versions of the pipeline. There are
-no real users yet.
+These ran on the fictional demo documents with earlier versions of the pipeline.
 
-The latest full run of the API tests had 2,871 passed, 0 failed and 40 skipped. See
-[docs/STATUS.md](docs/STATUS.md).
+### Software tests
+
+Last full run, 2026-12-29: backend 2,956 passed, 0 failed, 40 skipped (they need files outside the
+container; CI runs them). Frontend 204 passed. The browser tests (Playwright) were not run on this version.
 
 ## Security
 
@@ -260,6 +319,12 @@ workflow runs gitleaks, Bandit, pip-audit, npm audit, Semgrep and Trivy. Details
 
 ## Limitations
 
+- **The source check compares words, numbers and codes, not meaning.** A wrong statement that uses
+  the right words can pass.
+- **An answer can leave out a condition.** Some answers about the FF re-examination omitted its
+  weightage rule.
+- The full browser test matrix and the 20-question calendar benchmark have not been run on the
+  current version.
 - Quality depends on the document, on what the search finds and on how complex the question is.
   Poor scans and unusual table layouts are the hardest.
 - The same question can get a differently worded answer. Python completes lists, but it cannot
@@ -274,7 +339,20 @@ workflow runs gitleaks, Bandit, pip-audit, npm audit, Semgrep and Trivy. Details
 - Deploy the public demo.
 - Score the full benchmark again, and add documents from more colleges.
 - Check comparisons for missing fields, as lists are checked today.
+- Check that a reason or condition belongs to the rule it is given for.
+- Automatic database backups.
 - Show table questions as tables in the answer.
+
+## Documentation
+
+| Guide | About |
+|---|---|
+| [Codebase guide](docs/CODEBASE_GUIDE.md) | Where everything is; start here |
+| [Architecture](docs/ARCHITECTURE.md) | The parts, and one question from start to end |
+| [Frontend](docs/FRONTEND_GUIDE.md) · [Backend](docs/BACKEND_GUIDE.md) · [Database](docs/DATABASE.md) | How each part works and where to change it |
+| [RAG pipeline](docs/RAG_PIPELINE.md) · [Evaluation](docs/EVALUATION.md) | How answers are made and measured |
+| [Local setup](docs/LOCAL_SETUP.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) | Running it |
+| [Security](docs/SECURITY.md) · [Runbook](docs/RUNBOOK.md) · [Decisions](docs/DECISIONS.md) | Scans, deployment, reasons |
 
 ## Credits
 

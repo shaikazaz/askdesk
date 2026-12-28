@@ -2,7 +2,7 @@
 
 The look of the web app (Prompt 9D). Direction A "editorial notice board" is built; it is
 **pending owner approval** (docs/DECISIONS.md D47). The tokens live in one place:
-`apps/web/src/index.css` (`@theme`). Tailwind's own colours are switched off
+`frontend/src/index.css` (`@theme`). Tailwind's own colours are switched off
 (`--color-*: initial`): every colour class names an AskDesk token (`ink-*`, `seal-*`, `ok-*`,
 `warn-*`, `danger-*`, `verified-*`), so a change of look is a change of tokens, not of screens.
 `src/design-gate.test.ts` keeps the limits below true.
@@ -46,7 +46,7 @@ Text on paper meets WCAG AA (body 4.5:1, large text and field edges 3:1). Theme 
 - Two corner sizes: 4 px `rounded` (badges, chips, highlighted text) and 8 px `rounded-lg` (controls, cards, dialogs, bubbles). The busy spinner is a circle.
 - One shadow: `shadow-lg` on dialogs, over a dark scrim. Nothing else casts a shadow; no blur.
 
-## Components (`apps/web/src/components/ui.tsx`)
+## Components (`frontend/src/components/ui.tsx`)
 
 - **Button**: primary (ink green, white text), secondary (white, `ink-500` edge), ghost, danger. Min height 44px (`min-h-11`), colour and press-scale transitions only, visible `:focus-visible` outline in the accent, a `busy` state with a spinner that stops under reduced motion.
 - **Input / textarea / select**: white, `ink-500` edge, 16px text, focus outline in the accent, error text below and linked with `aria-describedby`.

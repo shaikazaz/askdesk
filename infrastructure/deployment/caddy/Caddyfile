@@ -1,0 +1,57 @@
+# AskDesk production Caddyfile (SPEC J1, Prompt 10 prep). Baked into the web image
+# (frontend/Dockerfile.prod) together with caddy-headers.snippet.
+#
+# ASKDESK_DOMAIN  the public name, e.g. askdesk.duckdns.org: Caddy gets the HTTPS
+#                 certificate itself (ports 80 and 443 must reach the server).
+#                 ":80" serves plain HTTP (only for the local smoke test).
+# CSP_MODE        report-only (first week) or enforce (DECISIONS D29).
+#
+# Caddy is the edge: it replaces any X-Forwarded-For a visitor sends with the real address,
+# and the API trusts that header only from Caddy (TRUSTED_PROXY_IPS, app/core/proxy.py).
+
+import /etc/caddy/caddy-headers.snippet
+
+{$ASKDESK_DOMAIN} {
+	encode zstd gzip
+	import askdesk_security_headers
+	import askdesk_csp_{$CSP_MODE:report-only}
+
+	# Uploads up to UPLOAD_MAX_MB (20) plus the form; every other request 1 MB.
+	@upload {
+		method POST
+		path_regexp ^/api/documents(/[0-9a-f-]+/versions)?$
+	}
+	request_body @upload {
+		max_size 21MB
+	}
+	@small not {
+		method POST
+		path_regexp ^/api/documents(/[0-9a-f-]+/versions)?$
+	}
+	request_body @small {
+		max_size 1MB
+	}
+
+	# The API without its /api prefix (like the Vite dev proxy, frontend/proxy.ts)
+	handle_path /api/* {
+		reverse_proxy api:8000 {
+			header_up X-Forwarded-For {remote_host}
+		}
+	}
+
+	# The web app: hashed files are cached for a year, the page itself never (SPEC K2)
+	handle {
+		root * /srv
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		@page not path /assets/*
+		header @page Cache-Control "no-store"
+		try_files {path} /index.html
+		file_server
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

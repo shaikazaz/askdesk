@@ -4,9 +4,9 @@ The public server runs only the **demo** workspace (fictional documents). The pi
 anything private never go online: the app refuses to start next to a private workspace when
 `ENV=production` (9E E5).
 
-Files: `docker-compose.prod.yml`, `apps/api/Dockerfile.prod`, `apps/web/Dockerfile.prod`,
-`docs/deploy/Caddyfile` (+ `caddy-headers.snippet`), `infra/deploy/` (scripts and the
-production `.env` example). Tested by `apps/api/tests/test_prod_files.py` and by a full local
+Files: `docker-compose.prod.yml`, `backend/Dockerfile.prod`, `frontend/Dockerfile.prod`,
+`infrastructure/deployment/caddy/Caddyfile` (+ `caddy-headers.snippet`), `infrastructure/deployment/` (scripts and the
+production `.env` example). Tested by `backend/tests/test_prod_files.py` and by a full local
 smoke run (2026-12-18): images built, migrations, demo seeded, the demo answered through Caddy
 in a browser, security headers, the 1 MB / 21 MB request limits and the visitor's IP checked.
 
@@ -46,7 +46,7 @@ Run these on the server (SSH), as a normal user that may use Docker.
    (The repo is private: use a GitHub deploy key or a fine-grained read-only token.)
 3. Make `.env` with fresh random secrets (never printed), then edit it:
    ```bash
-   python3 apps/api/scripts/make_env.py --example infra/deploy/env.production.example
+   python3 backend/scripts/make_env.py --example infrastructure/deployment/env.production.example
    nano .env
    ```
    Replace every `your-...` value: `ASKDESK_DOMAIN` and `APP_BASE_URL` (your DuckDNS name),
@@ -60,13 +60,13 @@ Run these on the server (SSH), as a normal user that may use Docker.
    ```
 5. On the server:
    ```bash
-   infra/deploy/deploy.sh v1.0.0
+   infrastructure/deployment/deploy.sh v1.0.0
    ```
    It builds the images on the server (10-20 minutes the first time), starts the database and
    Redis, runs the migrations, starts the app and checks `/health`.
 6. Once: the embedding model and the demo workspace (safe to run again):
    ```bash
-   infra/deploy/first-run.sh
+   infrastructure/deployment/first-run.sh
    ```
    It ends with `ok: the demo answered ...`.
 7. Open `https://<name>.duckdns.org`, press **Try the demo**, press a Try-these button, open a
@@ -74,7 +74,7 @@ Run these on the server (SSH), as a normal user that may use Docker.
 
 ## Update to a new version
 On the laptop: commit, wait for CI to be green, `git tag v1.0.1`, `git push origin v1.0.1`.
-On the server: `infra/deploy/deploy.sh v1.0.1`. If the new version is not healthy, the script
+On the server: `infrastructure/deployment/deploy.sh v1.0.1`. If the new version is not healthy, the script
 starts the previous one again by itself.
 
 Migration 0018 (library) only adds columns and fills the category from the titles; the older version
@@ -84,7 +84,7 @@ still runs with it. After an update that reads PDFs better (see docs/STATUS.md),
 ## Roll back by hand
 ```bash
 cat .deployed-version            # what runs now
-infra/deploy/rollback.sh v1.0.0  # start an earlier tag again
+infrastructure/deployment/rollback.sh v1.0.0  # start an earlier tag again
 ```
 The database is not rolled back: migrations only add columns and tables, so older code runs on
 the newer schema. A release that removes something must say so in its notes; then a rollback

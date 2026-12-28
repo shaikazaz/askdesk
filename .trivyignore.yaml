@@ -39,9 +39,9 @@ vulnerabilities:
 misconfigurations:
   - id: DS-0002
     paths:
-      - "apps/api/Dockerfile"
-      - "apps/web/Dockerfile"
-      - "apps/web/e2e.Dockerfile"
+      - "backend/Dockerfile"
+      - "frontend/Dockerfile"
+      - "frontend/e2e.Dockerfile"
     statement: >-
       Dev and test images only (bind-mounted code, a root-owned uploads volume, the official
       Playwright image). They never run on the server; the production images of Prompt 10

@@ -22,25 +22,25 @@ flowchart LR
 
 | Part | Job | Code |
 |---|---|---|
-| Web app | screens for students, staff and admins | `apps/web/src` (`pages/`, `chat/`, `documents/`, `components/`); one menu of four pages, staff pages load only for staff |
-| API | login, permissions, documents, answers | `apps/api/app/api` (one file per area), `apps/api/app/services` (the logic) |
-| Worker | reads files, makes embeddings, sends mail, deletes old data | `apps/api/app/tasks`, `apps/api/app/ingest` |
-| AI clients | the order of providers, retries, fakes for tests | `apps/api/app/providers` |
-| Database | tables and migrations | `apps/api/app/models`, `apps/api/migrations` |
+| Web app | screens for students, staff and admins | `frontend/src` (`pages/`, `chat/`, `documents/`, `components/`); one menu of four pages, staff pages load only for staff |
+| API | login, permissions, documents, answers | `backend/app/api` (one file per area), `backend/app/services` (the logic) |
+| Worker | reads files, makes embeddings, sends mail, deletes old data | `backend/app/tasks`, `backend/app/ingest` |
+| AI clients | the order of providers, retries, fakes for tests | `backend/app/providers` |
+| Database | tables and migrations | `backend/app/models`, `backend/migrations` |
 
 ## A document: from upload to answers
 
-1. **Upload** (`api/documents.py`, `services/files.py`): PDF or DOCX, checked by content, size and
-   pages; the category is guessed from the title (`services/categories.py`).
-2. **Read** (`ingest/parsing.py`, `layout.py`, `ocr.py`): columns, tables with and without lines,
+1. **Upload** (`api/documents.py`, `services/documents/files.py`): PDF or DOCX, checked by content, size and
+   pages; the category is guessed from the title (`services/documents/categories.py`).
+2. **Read** (`services/rag/extraction/parsing.py`, `layout.py`, `ocr.py`): columns, tables with and without lines,
    tables that go on over several pages, scans and pictures with text (Tesseract, on our server).
-3. **Cut into pieces** (`ingest/chunking.py`): a row keeps its column names and its table's title.
-4. **Personal data check** (`ingest/pii.py`): a person must confirm before publishing.
-5. **Draft -> published** (`services/publishing.py`): staff decide. A new version replaces the old
+3. **Cut into pieces** (`services/rag/chunking/chunking.py`): a row keeps its column names and its table's title.
+4. **Personal data check** (`services/rag/preprocessing/pii.py`): a person must confirm before publishing.
+5. **Draft -> published** (`services/documents/publishing.py`): staff decide. A new version replaces the old
    one when it is published. "Changes a part of" links a circular to the document it amends.
    Failed files show the reason; "Reprocess" reads the file again.
 
-## A question: from text to a checked answer (`services/answer.py`)
+## A question: from text to a checked answer (`services/rag/generation/answer.py`)
 
 One question is one AI call. Everything else is plain Python.
 
@@ -63,7 +63,7 @@ question -> search -> what the AI reads -> ONE AI call -> Python: calculate, che
    written short: the column names once, then the values. At most about 4,000 tokens.
    **Python alone** (`table_answers.py`) answers "which dates or totals are wrong?"
    (`date_audit.py`) and "how many days from ... to ...?": no AI call.
-6. **The AI call** (`prompts/answer_v10.txt`): it understands the question, chooses the facts, handles
+6. **The AI call** (`prompts/answer_v11.txt`): it understands the question, chooses the facts, handles
    conditions and conflicts, and marks every sentence with its source [S1]. It never calculates: it
    writes a tag such as `{{days: 2026-08-03, 2026-11-30}}`.
 7. **Calculate** (`calculate.py`): Python puts the result in the place of the tag.
@@ -79,7 +79,7 @@ The staff page "Check an answer" shows these steps for one question.
 
 ## Who sees what
 
-One filter for every way to a document's text: `services/permissions.py`. Members and demo guests:
+One filter for every way to a document's text: `services/authentication/permissions.py`. Members and demo guests:
 published documents for everyone. Staff and admins: also staff-only ones, and drafts in the preview.
 Nobody: replaced, unpublished, failed documents, or another college. Search, answers, the source
 viewer, the library and old chats all use it; an old answer whose source may no longer be read is
@@ -95,7 +95,7 @@ since migration 0018 also `category`, `department`, `amends_id`; since 0019 `ext
 
 ## API
 
-Base path `/api`. Machine-readable: `apps/api/openapi.json`; pages to try it: http://localhost:8000/docs
+Base path `/api`. Machine-readable: `backend/openapi.json`; pages to try it: http://localhost:8000/docs
 (development only). The web app's types are generated from it (`npm run gen:api`).
 
 Since D101 these have no screen, only the API: escalations, verified answers, glossary, insights,
@@ -129,11 +129,11 @@ closes the request; the server closes its connection to the AI and saves "stoppe
 `LLM_PROVIDERS` (the first one answers), `GROQ_MODEL`, `LLM_FALLBACK` (try the next providers when the
 first is down; off), `ANSWER_PROMPT_VERSION`, `CONTEXT_TOKEN_BUDGET` (how much the AI reads), `RAG_DEBUG`
 (staff check page in production).
-All settings with their defaults: `apps/api/app/core/config.py`; for a server:
-`infra/deploy/env.production.example`.
+All settings with their defaults: `backend/app/core/config.py`; for a server:
+`infrastructure/deployment/env.production.example`.
 
 ## Tests
 
 API (pytest, fakes, offline), web (Vitest), browser (Playwright: phone and PC, Chromium and WebKit),
-answer quality (`evals/README.md`). To run the API suite in half the time, run two halves side by
+answer quality (`evaluation/README.md`). To run the API suite in half the time, run two halves side by
 side, each with its own `TEST_DATABASE_URL` (a name with `_test`) and `TEST_REDIS_DB` (1-15).

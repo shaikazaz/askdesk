@@ -10,7 +10,7 @@ with what you found, how to see it, and what it could expose. You get an answer 
 | What | Tool | When |
 |------|------|------|
 | Secrets in the whole Git history | gitleaks 8.30.1 (redacted output) | every push that changes code or dependencies; weekly; by hand |
-| Python code (apps/api: app, scripts), medium and high severity | Bandit 1.9.4 | same |
+| Python code (backend: app, scripts), medium and high severity | Bandit 1.9.4 | same |
 | Python packages in `uv.lock` (production packages) | pip-audit 2.10.1 | same |
 | Web packages in `package-lock.json` (production packages), high and critical | npm audit | same |
 | Code patterns (Python, TypeScript, React, secrets), ERROR level | Semgrep OSS 1.189.0, `--metrics=off` | same |
@@ -21,8 +21,8 @@ with what you found, how to see it, and what it could expose. You get an answer 
 
 Workflow: `.github/workflows/security.yml` (all scanners in one job; each step runs even if
 an earlier one failed, so one log shows everything). Docker Compose files are not a Trivy
-config type; the compose rules are tested in `apps/api/tests/test_compose.py`.
-Every GitHub Action is pinned to a full commit SHA (`apps/api/tests/test_ci_files.py`).
+config type; the compose rules are tested in `backend/tests/test_compose.py`.
+Every GitHub Action is pinned to a full commit SHA (`backend/tests/test_ci_files.py`).
 
 ## Secrets policy
 - Real secrets live only in `.env` files on the machine that needs them (the laptop, the
@@ -43,14 +43,14 @@ Never a whole rule.
 
 | Tool | Finding | Why accepted | Review by |
 |------|---------|--------------|-----------|
-| gitleaks | `generic-api-key` in `apps/api/tests/test_production_guard.py:26` (commit a6853836) | Test data: base64 of the readable string "test-only-key-not-the-dev-key-!!", used to prove production accepts a real-looking key. Not a real secret; nothing to rotate. | 2027-06-30 |
-| gitleaks | `generic-api-key` in `apps/api/tests/test_two_factor.py:82` (commit a6853836) | Test data: base64 of "real-looking-key-for-the-test-01". Not a real secret. | 2027-06-30 |
-| Trivy config | DS-0002 "no non-root USER" in `apps/api/Dockerfile`, `apps/web/Dockerfile`, `apps/web/e2e.Dockerfile` | Dev/test images only: the code is bind-mounted from Windows, the uploads volume is root-owned, the e2e image is Microsoft's official Playwright image. They never run on the server. The production images (Prompt 10) must run as a non-root user. Scoped in `.trivyignore.yaml` (expires 2027-01-31). | 2027-01-31 (Prompt 10) |
+| gitleaks | `generic-api-key` in `backend/tests/test_production_guard.py:26` (commit a6853836) | Test data: base64 of the readable string "test-only-key-not-the-dev-key-!!", used to prove production accepts a real-looking key. Not a real secret; nothing to rotate. | 2027-06-30 |
+| gitleaks | `generic-api-key` in `backend/tests/test_two_factor.py:82` (commit a6853836) | Test data: base64 of "real-looking-key-for-the-test-01". Not a real secret. | 2027-06-30 |
+| Trivy config | DS-0002 "no non-root USER" in `backend/Dockerfile`, `frontend/Dockerfile`, `frontend/e2e.Dockerfile` | Dev/test images only: the code is bind-mounted from Windows, the uploads volume is root-owned, the e2e image is Microsoft's official Playwright image. They never run on the server. The production images (Prompt 10) must run as a non-root user. Scoped in `.trivyignore.yaml` (expires 2027-01-31). | 2027-01-31 (Prompt 10) |
 | Trivy image | CVE-2026-114613 and GHSA-6v7p-g79w-8964 (msgpack), CVE-2026-97687 and CVE-2026-97689 (urllib3), CVE-2025-47273 (setuptools) in `askdesk-api-dev` | All four are inside the base image's own pip (`/usr/local/lib/python3.13/site-packages/pip/_vendor`), which the app never runs: it runs from `/opt/venv`, installed by uv. Prompt 10's production image removes pip. Scoped in `.trivyignore.yaml` (expires 2027-01-31). | 2027-01-31 (Prompt 10) |
 | Trivy image (scope) | npm's bundled `tar` and the Go code in the TypeScript 7 compiler in `askdesk-web-dev` | The web dev image is scanned for OS packages only: npm, node_modules and the compiler are build tools that never ship (the production web is static files); app packages are checked by npm audit. TypeScript 7.0.2 and npm 11.21.3 are the newest releases (2026-12-17). Only findings with a fix fail the scan (`--ignore-unfixed`); Debian security updates are installed when the images are built. | 2027-01-31 |
-| Semgrep | `avoid-sqlalchemy-text` in `apps/api/scripts/e2e_setup.py` (DROP/CREATE DATABASE) | A database name can't be a bound parameter. The e2e setup only runs in the e2e test stack and only on a name matching `[a-z0-9_]+_e2e` (checked just before). Inline `nosemgrep` on those two lines only. | 2027-06-30 |
+| Semgrep | `avoid-sqlalchemy-text` in `backend/scripts/e2e_setup.py` (DROP/CREATE DATABASE) | A database name can't be a bound parameter. The e2e setup only runs in the e2e test stack and only on a name matching `[a-z0-9_]+_e2e` (checked just before). Inline `nosemgrep` on those two lines only. | 2027-06-30 |
 
-Fixed instead of accepted: Semgrep `avoid-sqlalchemy-text` in `app/services/search.py` (`SET LOCAL hnsw.ef_search` with an f-string; now `set_config(..., :value, true)` with a bound parameter).
+Fixed instead of accepted: Semgrep `avoid-sqlalchemy-text` in `app/services/rag/retrieval/search.py` (`SET LOCAL hnsw.ef_search` with an f-string; now `set_config(..., :value, true)` with a bound parameter).
 
 ## Scan results (first run, 2026-12-17, Security run 50008862272)
 | Tool | Result |
@@ -70,6 +70,6 @@ statement + expiry). `test_ci_files.py` refuses unscoped entries.
 ## CI minutes (private repo, free plan)
 Before Prompt 9B every push ran the API (2.6 min), web (0.7 min) and E2E (18.9 min) jobs:
 about 22 job-minutes, even for a docs-only commit. Now: docs-only pushes run nothing; the
-E2E job runs only when `apps/`, `docker-compose.yml`, a Dockerfile or a package/lock file
+E2E job runs only when `backend/`, `frontend/`, `database/`, `docker-compose.yml`, a Dockerfile or a package/lock file
 changes; the security scan runs only when code or dependencies change. uv and npm are
 cached; the Playwright browsers come inside the pinned Playwright image.
