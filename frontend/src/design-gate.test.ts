@@ -17,7 +17,7 @@ function files(dir: string): string[] {
   })
 }
 
-const SOURCES = files(SRC).map((path) => ({ path: relative(SRC, path), text: readFileSync(path, 'utf-8') }))
+const SOURCES = files(SRC).map((path) => ({ path: relative(SRC, path).replaceAll('\\', '/'), text: readFileSync(path, 'utf-8') }))
 
 // Words students read: JSX text and string literals (comments are not shown to anyone).
 function shownText(text: string): string {
