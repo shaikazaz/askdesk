@@ -83,3 +83,10 @@ def test_every_number_in_the_readme_results_comes_from_the_cited_file():
         for number in _NUMBER.findall(result):
             value = float(number)
             assert value in found or any(abs(value - f) < 0.051 for f in found), (number, row)
+
+
+def test_our_code_never_uses_pillow_imagemath():
+    # CVE-2026-137940 is accepted in docs/SECURITY.md only because nothing uses ImageMath
+    files = [f for d in ("backend/app", "backend/scripts") for f in (ROOT / d).rglob("*.py")]
+    assert files
+    assert [f.name for f in files if "ImageMath" in f.read_text(encoding="utf-8")] == []

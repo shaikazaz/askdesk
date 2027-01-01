@@ -70,8 +70,12 @@ jobs:
         working-directory: backend
         run: |
           uv export --frozen --no-dev --no-emit-project --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
+          # Accepted until 2027-01-31 (docs/SECURITY.md): pillow's ImageMath, which AskDesk never
+          # uses; no fixed version exists. After that day the finding fails the scan again.
+          ignore=()
+          if [[ "$(date -u +%F)" < "2027-02-01" ]]; then ignore=(--ignore-vuln CVE-2026-137940); fi
           uvx "pip-audit==${PIP_AUDIT_VERSION}" -r "$RUNNER_TEMP/requirements.txt" \
-            --require-hashes --disable-pip --progress-spinner off
+            --require-hashes --disable-pip --progress-spinner off "${ignore[@]}"
 
       - name: npm audit (production packages, high and critical)
         if: success() || failure()
