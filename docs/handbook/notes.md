@@ -1264,3 +1264,379 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Tests:** http.test.ts, Chat.test.tsx, SourceViewer.test.tsx (new), trust.test.tsx, test_insights.py, test_files.py, test_prod_files.py. All 9 new tests were seen failing on the old code.
 **Interview Q1:** *Why can a test pass when the code is broken?* Because it asserts the wrong thing. Here a comment swallowed the comparison; the only way to know is to break the code on purpose and watch the test fail (mutation check).
 **Interview Q2:** *Why key a whole layout by the user id?* React keeps component state while the same component stays at the same place in the tree. A new key tells React it is a different thing, so every page's local state (chat, forms) starts fresh for the new user, with no per-page cleanup code to forget.
+
+## Real emails through Brevo (D79)
+**Feature/why:** the owner wants the password-reset mail in a real inbox. QueueGate already sends through Brevo from a verified Gmail address, so AskDesk uses the same way.
+**How it works:** `EMAIL_PROVIDER=brevo` in .env makes the factory build `BrevoEmailSender` (`apps/api/app/providers/brevo.py`). The API still only queues the email; the worker posts it to Brevo's HTTPS API. A busy or broken Brevo (429, 5xx, no network) raises an OSError, so Celery tries again. A refusal (wrong key, unverified sender) or a test address (example.com, .local) fails at once and is never logged as sent.
+**Limits:** Brevo's free plan is 300 emails a day for both projects together. Links point to APP_BASE_URL, so on the laptop they open only there.
+**Tests:** test_brevo.py, test_compose.py::test_real_email_is_opt_in, test_production_guard.py (a missing key or a .local sender stops production).
+**Interview Q1:** *Why not send from the college address?* Its domain has a strict DMARC policy: only the college's own servers may send for it, so other mail servers refuse the email.
+**Interview Q2:** *Why retry some errors and not others?* A busy server may accept the email later. A wrong key gives the same answer every time, so retrying only hides the problem.
+
+## RAG repair: complete answers, revised documents, fewer wrong "not found" (D80, 2026-12-22)
+**Feature/why:** the owner tested with real college documents and got "not found" for questions the documents answer ("total days of the regular exams", "compare both semesters", "according to Circular N ..."). Traced step by step, the AI's answer was often right and our own check deleted it.
+**Root causes:** (1) the number check deleted every sentence with a number not printed in the source, so a right day count ("4 to 19 January = 16 days") killed the sentence, and one bad line killed a whole list; (2) rows of a long calendar table did not know their title ("Even Semester - AY 2026-27"), so search could not tell the semesters apart; (3) calendars of four academic years took the source places; (4) a document named in the question got no priority; (5) the prompt had no rule for questions with several parts or for two documents that disagree.
+**How it works:**
+- `services/durations.py`: `inclusive_days`, `checked_day_counts` (accept "16 days" only next to a range of exactly 16 days whose dates are in the cited source), `wrong_day_counts` (refuse a count that contradicts its range), `days_without` ("no exams on Sundays or on ..."), `duration_notes` (the counts go into the prompt for "how many days" questions), `with_calendar_days` (adds the full count when the answer gives only exam days).
+- `services/grounding.py`: `good_items` checks a failed list item by item; `tables_to_lists` turns a Markdown table into a list, one checked item per row; a lone "Source: [S1]" is not an answer; a heading is kept with its list; `_without_denied` lets the answer correct the student's own wrong date.
+- `services/citations.py`: a marker with an invisible character inside and a date written with narrow spaces are repaired before the check.
+- `ingest/parsing.py` (`_is_title_row`, `_title_above`), `ingest/chunking.py`: every row and every later piece of a table carries the table's title. Stored documents get this only after Reprocess.
+- `services/focus.py`: `years_asked`, `named_documents`, `question_parts`, `focus_ranking`; `search.search_in_document` finds the best parts of a named document (through the one permission filter).
+- `prompts/answer_v7.txt`: answer every part, say which part is missing, name both documents when they disagree.
+- `answer.py`: `checks.reason` says why nothing was found (weak_search, model_not_found, no_citation, check_removed). When the check removed the answer the student no longer reads "I couldn't find this in the published documents".
+- `api/debug.py` + `pages/AnswerCheck.tsx`: staff see every step of one question (Insights, "Check an answer"); off in production unless RAG_DEBUG=true; nothing is saved.
+**Eval:** 38 real questions in the private set (never in Git): `--mode retrieval` now measures nDCG, recall/precision of the sources and "facts@ctx" (can the AI read the facts it needs?); `--mode answer` measures completeness, wrong "not found" and unsafe answers. `--rechunk` tries a new parser on real documents inside a rolled-back transaction; `--reply-cache` replays the AI's replies, so a change after the AI is measured for free.
+**Result (38 questions, same models):** correct 21 → 35, wrong "not found" 10 → 1 of 33, completeness 0.565 → 0.941. Facts the AI could read in its sources: 0.855 → 0.984 with the calendars read again, 0.860 without. The rules were tuned on these questions, so new ones will score lower.
+**Limits:** deep-07 (a second date in another document is not found), deep-36, deep-38 (a "no" without a source mark is not shown).
+**Tests:** test_citations.py, test_prompts.py, test_durations.py, test_focus.py, test_retrieve_focus.py, test_grounding.py (D80), test_table_rows.py (D80), test_debug_api.py, test_role_matrix.py, AnswerCheck.test.tsx.
+**Interview Q1:** *Your RAG said "not found" although the right page was retrieved. How did you find out why?* I logged each step for the real questions: sources, the model's raw text, and what the check removed. The raw text was right, so retrieval and the model were not the problem; the check was. Without the raw text I would have tuned the wrong part.
+**Interview Q2:** *Two documents give different dates. Which one is right?* "Newest wins" is not enough: a circular that sets a detailed schedule still counts next to a newer general calendar. The answer names both documents and dates, so the student can see the difference and ask.
+
+## Any PDF: read the page like a person, read the whole document (D81, 2026-12-23)
+**Feature/why:** the owner wants the app to work like ChatGPT or Claude with any PDF: reports, contracts, papers, invoices, CVs, manuals, scans, not only college circulars.
+**Root causes (measured on random PDFs, not guessed):** (1) a page was read line by line across its whole width, so two-column papers and CVs were mixed; (2) only tables with drawn lines were tables, so in "Revenue 5,894.90 18,552.38" nobody knew which year is which; (3) text inside a picture (a chart) was never read; (4) the AI got only the 2-3 best pieces of a document, so a fact one paragraph further was missing; (5) "not found" was said after reading a part of a long document; (6) our own check deleted right sums with commas or decimals ("48,673.85 - 5,894.90 = 42,778.95").
+**How it works:**
+- `ingest/layout.py` (`page_items`): words -> segments -> columns (a white strip with running text on both sides, or boxes with their own headings) -> tables without lines (cells standing under each other, with a header row). It uses only positions, never a document type. Limits (`MAX_WORDS`, `_MAX_STRIPS`, `_MAX_STARTS`, `_MAX_ENDS`) stop a strange page from keeping the worker busy.
+- `ingest/ocr.py` (`words`, `only_strokes`): for a chart, solid bars are removed before Tesseract runs, and each value is paired with its label by its place: "Level 2 | 39". `ingest/parsing.py` finds the pictures (big enough, not a repeated letterhead, at most 40 in a document) and reads a page whose font has no character map like a scan.
+- `services/reading.py`: `read_documents` gives the AI the whole of the best documents when they fit (3,800 of our tokens), else the closest pieces with their neighbours; a summary question gets the start of every part. `read_further` gives the next unread parts: `answer.py` asks the AI a second time before it says "not found". If only one part is missing ("Not in the documents: ..."), it asks only that part and adds it to the first answer with new source numbers (`_joined`). All of it through `visible_chunks`, the one permission filter.
+- `services/calculations.py`: a small reader for + - x / % of ( ). A sum counts when its inputs are in the sources and code gets the same result; a wrong sum is refused. "3 years" is grounded by "three years", "4.2 million" by "4,200,000", and "9.1" no longer by a 9 and a 1.
+- Cut answers: gpt-oss models think in hidden tokens that count as answer tokens. `LLM_REASONING_EFFORT=low` leaves room; `LLMUsage.cut` tells `answer.py` that a reply hit the limit, so it asks once more; `_finished_part` never shows half a sentence.
+- `ingest/ocr.py` looks at a picture twice: the loose-text mode misses a digit standing alone ("9" beside a bar), the block mode finds it.
+- `prompts/answer_v8.txt`: tables by row and column, exceptions, sums, summaries, amendments.
+- `evals/anypdf.py` (random PDFs with questions), `evals/own_questions.py` (questions made from any document's own text), see evals/README.md.
+**Result:** see docs/STATUS.md.
+**Limits:** the free Groq plan takes 8,000 tokens a minute, so a long document is read in parts, not at once like in ChatGPT; a second look costs a second AI call; a picture without words (a photo, a line chart without numbers) is not understood; handwriting is not read; documents already published need Reprocess to get the new reading.
+**Tests:** test_layout.py, test_reading.py, test_calculations.py, test_own_questions.py, test_ocr.py, test_parsing.py, test_grounding.py, test_ask_api.py, test_prompts.py (D81).
+**Interview Q1:** *How do you test a RAG system for "any" document?* With documents nobody tuned on. A generator makes new PDFs with random facts and layouts from a seed; I fix problems on some seeds and report the score on seeds the code has never seen.
+**Interview Q2:** *Why let code check the AI's sums instead of trusting them?* A language model writes the most likely digits, not the calculated ones. Code recomputes every shown sum from the numbers in the sources, so a wrong result never reaches the student.
+
+## No daily question limit (D82, 2026-12-23)
+**Feature/why:** the owner tests a lot and hit the 15 questions a day. The limit only protected Groq's free answers.
+**How it works:** `MEMBER_ASK_PER_DAY=0` means no limit: `check_ask_limits` (`services/ask_limits.py`) skips the daily counter and returns None, so the chat shows no "questions left". The minute limit stays. On the laptop `docker-compose.yml` sets a very high `LLM_GLOBAL_DAILY_CAP`; when every Groq model is used up, the provider chain goes on with local Ollama.
+**Tests:** test_ask_limits.py::test_no_daily_limit_by_default (20 questions), Chat.test.tsx (no count on the screen).
+**Interview Q1:** *Why keep a limit per minute but not per day?* The minute limit stops a script that floods the server; a person never notices it. The day limit only shared a small free budget.
+**Interview Q2:** *What happens when the free AI budget is used up?* The chain tries the next provider. On the laptop that is a local model: slower and weaker, but free and without a limit.
+
+## Evidence by code: complete answers or an honest "partial" (D83, 2026-12-23)
+**Feature/why:** the owner's own hard questions: compare odd and even semester exams, two dates for one result, all events of one office, add working days, a subject-wise timetable that does not exist. The AI often answered one half, skipped rows, or was silent about a second date.
+**Root causes:** (1) a table that goes on over several pages lost its column names, so rows were loose words; (2) nothing compared the answer with what was asked; (3) the old calendar was read beside the amended one; (4) a small model took the row "Mid-Term Examinations" for "the regular exams".
+**How it works:**
+- `ingest/parsing.py`: a table at the top of a page with the same columns goes on with the names of the table before; a number cut in two cells is put together.
+- `services/evidence.py`: `needs_of` (the parts of the question), `choose_rows` (table rows by office, month and year), `differences` (one fact, two dates), `current_editions` (the amended document wins), `unmet` (which part has no line in the answer), `completed` (adds left-out rows and dates), `without_midterm_dates`, `exam_kind_note`.
+- `services/answer.py`: gives these as notes to the AI, asks once more for a missing part, names what is still missing, and answers from the rows and dates alone when the AI is down.
+- `services/calculations.py`: sums with the question's own numbers are always said with the calculation.
+**Result:** see docs/STATUS.md.
+**Limits:** `needs_of` knows five pairs of words, not every possible comparison; rows need a real table; a "different dates" note needs the same words in both documents; the mid-term rule is about English words.
+**Tests:** test_evidence.py, test_parsing.py, test_table_rows.py, test_calculations.py, test_ask_api.py.
+**Interview Q1:** *Why not just use a bigger model?* It helps, but it also skips rows without saying so. Code can count: eight rows fit, the answer has six, so two are missing. The check works for every model, also the free ones.
+**Interview Q2:** *What does the student see when only half can be answered?* The half that is proven, a "Partial answer" badge, and one line that names the missing part. A wrong date is worse than a missing one.
+
+## Library, past chats, overview, activity log (D84, 2026-12-23)
+**Feature/why:** students want to read a document without asking a question and find yesterday's answer; staff want one page that says what waits for them.
+**How it works:**
+- `api/library.py` + `services/library.py`: browse and read page by page. Every query goes through `services/permissions.py`, so a draft, staff-only or replaced document gives 404, not "forbidden" (a 403 would tell that it exists).
+- `api/conversations.py` + `services/history.py`: own chats only. An answer whose source was replaced or unpublished comes back with `withheld: true` and no text; the page offers "Ask again".
+- `api/overview.py`: counts for staff. `services/insights.py`: common questions (masked) and most used documents.
+- `services/categories.py` + migration 0018: category from the title; the model sets it for every new document.
+- Web: `pages/Library.tsx`, `PastChats.tsx`, `Overview.tsx`, `ActivityLog.tsx`; the start page shows last chats, new and often used documents; "Try again" after an error; the source viewer opens the whole document.
+**Tests:** test_library.py, test_role_matrix.py (every new endpoint, every role), test_attacks.py (other people's chats and documents), library.test.tsx, Documents.test.tsx, e2e/library.spec.ts (phone and PC).
+**Interview Q1:** *Why can an old answer be hidden from the person who got it?* It quotes a document that is now withdrawn or for staff only. If old chats kept the text, they would be a way around the permission filter.
+**Interview Q2:** *Why is the category guessed by simple words and not by AI?* It is only a filter in a list. Words are free, instant and testable, and staff can correct one with a click.
+
+## Reader checked against the originals (D85, 2026-12-24)
+**Feature/why:** the owner asked for a reprocess only after the new text was compared with the original PDFs.
+**How the check works:** every document was read outside the live index. A second PDF library (pdfium) gave the original's own words. Compared: every word, every date (lost or invented), every row number in a table (is one missing?), and the weekday beside each date. Pages with a difference were looked at by eye.
+**What it found:** an event row on top of a page without a line above it was outside the table; "Guru Nanak / Jayanthi" were two rows; "D a te"; the middle line of a bold note was taken as a heading and dropped; small sections lost their heading.
+**How it is fixed:** `ingest/parsing.py`: `_with_open_ends`, `_join_wrapped_cells`, `_without_letter_gaps`, `_goes_on_as_sentence`; `ingest/chunking.py`: `_with_its_heading`.
+**Limits:** scanned pages have no text of their own, so only a person can compare them. Words that the PDF itself splits ("Sport s") stay split.
+**Tests:** test_tables.py (open tables, wrapped names, totals are never joined, bold sentences, headings), test_chunking.py.
+**Interview Q1:** *All words were found, so why was a row still wrong?* A word check does not see structure. The row's words were there, but not with their column names. Counting the row numbers (85, 87) showed the hole.
+**Interview Q2:** *How do you change a live search index safely?* Back up and test the restore, build the new text beside the old one, compare it with the source, then swap in one database transaction.
+
+## Question planner: answers from table rows without an AI (D86, 2026-12-24)
+**Feature/why:** the owner's seven hard questions on the real calendar. The rows were found, but the AI (above all the small local one) skipped some, or its answer had no source and was dropped.
+**How it works:**
+- `ingest/parsing.py` (`_second_header`, `_spread`) joins a header of two rows; `ingest/layout.py` (`_side_by_side`) keeps two tables beside each other apart.
+- `services/rows.py`: a stored row becomes a record again: cells, the title of its table, its page, its semester.
+- `services/plan.py`: `make_plan` first tries `_by_days` ("what is on 8 December 2026?", "events in September 2026": every row of every table that touches these days; when the question asks more, the AI gets exactly these rows), then eight readers: `_by_overview` ("summarise the even semester"), `_by_gap` ("how many days between X and Y"), `_by_check` (wrong dates), `_by_codes` ("CLA-1, CLA-2"), `_by_range` ("after teaching ends until the results"), `_by_series` ("all Governing Body meetings"), `_by_fields` (one date or a list of them, and "how many days"), `_by_totals`. `find_row` accepts a row only when it has every word of the phrase, no other row fits equally well, and the row is not about something else ("exams" is not "exam registration"). A year in the question must be in the row. Before code answers, `_same_facts` (services/reading.py) searches every document this person may see for another date of the same thing; if there is one, the answer shows both, with the names of the documents, and its status is CONFLICT.
+- `services/date_audit.py`: impossible days, wrong weekdays, an end before its start, a year that does not fit the rows around it.
+- `services/answer.py`: `_from_rows` writes the answer without an AI when the plan is complete; `closest_note` adds near facts to "not found"; `Outcome.status` is COMPLETE, PARTIAL, CONFLICT, NOT_AVAILABLE, NOT_VERIFIED or ERROR.
+- `services/datecheck.py` (`with_right_weekdays`): a weekday the AI made up is corrected; one the document prints wrongly stays, with a note. The weekdays of a range ("30.11 to 12.12, Monday to Saturday") belong to no single date (`_pairs`): before, 7 right rows of the demo got a false warning. `services/rows.py` (`Row.days`): with "Printed as" and "Read as" columns both dates are named and only the new one counts; `services/plan.py` (`_real_tables`): a letterhead with a date is no table row. `services/grounding.py` (`only_missing`): a reply that only says what is not in the documents is "not found", also with a source mark. `services/grounding.py` (`_asked_days_inside`): "6 October falls in the exams, 5 to 8 October" is no longer removed only because "6 October" is not printed.
+- `providers/chain.py` (`_wait_for`): waits for the better model when only the slow local one is left.
+- `python -m app.trace_document FILE.pdf --ask "..."` shows what was read and which records answer a question. No AI, no database, nothing is stored.
+**Limits:** it helps with schedules, deadlines and totals in tables. Contracts, papers and rules still need the AI: on 322 questions about such invented PDFs the planner answered none, right or wrong. English words only. Semesters are known as "odd" and "even".
+**Tests:** test_plan.py, test_unseen_schedules.py (24 random schedules, written to PDF and read back), test_trace_document.py, test_tables.py, test_llm_chain.py, AnswerCheck.test.tsx.
+**Interview Q1:** *Why answer without an AI at all?* When the question asks for facts that stand in table rows, the rows are the answer. Code copies them without a mistake, in milliseconds and free. The AI stays for questions that need reading.
+**Interview Q2:** *How do you stop such rules from giving wrong answers?* The plan must be complete: every phrase matches exactly one row and no word of the request is left over. Anything else goes to the AI. Tests check both sides: known facts are found, facts that are not there are never answered.
+
+## Found facts are never lost (D87, 2026-12-24)
+**Feature/why:** a question about four date ranges got one. All four were found by code and then thrown away.
+**How it works:**
+- `services/plan.py`: `_BOTH_ENDS`, `_FORMAT` and `_COMMAND` take out the words that say how to answer; `_both_ends` finds one row with two dates, or the row of the start and the row of the end. `Plan.looked_up` are facts that stand even when another part is missing.
+- `services/evidence.py`: `Evidence.hits` joins the rows of `choose_rows` with those of the plan; `without_mixed_rows` removes a line that has the dates of a neighbouring row or of the other semester; `unsaid_facts` and `completed` add what the AI left out; `left_open` names what nobody answered; `fields` and `route` are for the trace.
+- `services/answer.py`: `_with_needed` brings the sources of the facts back after a second reading; `_add_attempt` keeps every AI reply.
+- `services/datecheck.py`: `_right_in_ranges` pairs the first weekday with the first date.
+**Limits:** only facts in table rows. Free text still depends on the AI.
+**Tests:** test_asked_facts.py (invented plans, 40 random PDFs, a scripted weak AI through the API), AnswerCheck.test.tsx.
+**Interview Q1:** *How did you find the cause?* One question, stage by stage. The rows were right and all four facts were in the plan, so reading and search were fine. The plan also listed "ending dates" as a missing fact, and that made the code drop its own answer.
+**Interview Q2:** *How do strong and weak models give the same facts?* Code looks the facts up first and compares them with the reply afterwards. A model can add an explanation, but it can't lose a found date.
+
+## What to look up and how to show it (D88, 2026-12-24)
+**Feature/why:** "Give the exact starting dates, ending dates, and weekdays for all four periods" made six missing facts out of a wish about the form.
+**How it works:**
+- `services/request.py`: `read_request` puts every phrase into `facts`, `form` or `judged`. `plan.py` (`_by_fields`) looks up only the facts. `_with_column` finds "venue of the museum visit".
+- `services/plan.py`: `make_plan` adds a warning beside each record (`_warn`), sorts by date when asked (`_sort_by_date`), and answers the records first when the question also asks for wrong dates (`_checked_facts`). `_asked_columns` reads "from January to June" in a table of totals. `Plan.records` is the evidence of an answer; `proved` checks it against the sources.
+- `services/evidence.py`: `_with_titles` keeps the table title with the chosen rows; `_rows_named_in` lets the row check work without a plan.
+- `services/answer.py`: the daily limit stops the AI, not the search; `_route` records who answered. `providers/chain.py` records each skipped model with the kind of failure only, never its message.
+**Limits:** English words. Only facts in table rows. A layout word that is also a missing fact on its own ("and the pages") is read as form.
+**Tests:** test_request.py (invented), test_real_calendar.py (skips without the private file), AnswerCheck.test.tsx.
+**Interview Q1:** *Why not one more pattern for each wording?* Because wordings never end. A rule about what a phrase is (does it name something?) covers wordings nobody has tried yet.
+**Interview Q2:** *What is the danger of ignoring words?* An answer that looks complete and is not. So the document decides in doubt, and tests check that real gaps beside a wish about the form are still named.
+
+## What a date stands for (D89, 2026-12-24)
+**Feature/why:** asked for one subject's exam, AskDesk said "It was first set for 12 November 2026" and cited a table of working days. The date was on the page; the exam was not.
+**How it works:**
+- `services/claims.py`: `records_of` finds the row or line that prints a date, `named_in` reads the name in the question, `unproved_dates` compares both with the sentence. `grounding.py` calls it for every unit and list item, so the sentence goes and, if nothing is left, the answer is "not found".
+- `services/plan.py`: `_by_totals` adds up each table when sums are asked for (`_ASKS_SUM`); `_choices` counts a list with slashes as one word.
+- `services/evidence.py`: `_short_name` finds an office by the name people use.
+- `services/date_audit.py`: `_only_the_year` also works over New Year; `_of` names the academic year of the table.
+- `services/context.py`: `keep_all` keeps a piece inside another one for answers by code.
+**Limits:** it compares words, not meaning. An unusual synonym that no document prints can remove a right sentence; the student then gets "not found", never a wrong date. Names in lower case are only seen beside "exam", "test" or "paper".
+**Tests:** test_claims_and_totals.py (invented), test_real_calendar.py (skips without the private file).
+**Interview Q1:** *Why was a citation check not enough?* It proved that the date exists, not that it belongs to the exam. Now the same record must name both.
+**Interview Q2:** *How do you know the check is not too strict?* It ran over 189 saved replies of real models. The first version removed 15, most of them right, so the rule was narrowed until none was lost.
+
+## The AI engine (D90, 2026-12-24)
+**Feature/why:** the rules in plan.py answer only wordings somebody thought of. With `ANSWER_ENGINE=ai` a model reads the question.
+**How it works (`services/ai_rag`):**
+- `schemas.py`: what each step must return. `calls.py`: `ask_json` asks, validates, repairs once, and counts calls (`Budget`).
+- `pipeline.py`: `make_plan` -> `gather_evidence` (search, read, search again) -> `write_and_check`.
+- `search.py`: `search_texts` embeds the planner's texts and lets the sub-questions take turns.
+- `integrity.py`: `proved_fact` finds the quote in the source and keeps its whole row and title; `calculate` does the sums the AI asked for; `block_problem` refuses a claim with a number its own evidence lacks.
+- `answer.py`: `_from_ai_engine`; when a step fails, the classic way goes on.
+**Limits:** four or more AI calls for a question. A small model may write a poor plan or invalid JSON. The verifier is a model too, so the number check and the check of D89 run after it.
+**Tests:** test_ai_engine.py (a scripted AI in ai_helpers.py), test_ai_parts.py.
+**Interview Q1:** *If the AI plans, why keep any code checks?* Understanding is a judgement; "does this quote stand in the source?" and "18 + 21" are not. Code answers those the same way every time.
+**Interview Q2:** *How do you stop an endless loop?* Every question has a budget of searches, calls and seconds, and two calls are always kept for writing and checking.
+
+## A row must fit the question (D92, 2026-12-25)
+**Feature/why:** "attendance 72% hai, exam de sakta?" was answered with the dates of the exam registration. The small AI called the question a "fact", and code trusted it.
+**How it works:**
+- `services/meaning.py`: `asks_no_date` stops reasons, permissions and amounts; `_CHECKING` guards the report about wrong dates; `_names_something` drops a bare day; `_coming` picks the next semester from today's date.
+- `services/plan.py`: `about_it` refuses rows about the thing (release, registration); `dated_elsewhere` compares with the other documents that were read; `_said_days` reads only the sentence about the thing; `other_semester_note` names what was left out.
+**Limits:** word lists in English and Hinglish. A question that is stopped here goes to the AI, and a 3B model often fails on it.
+**Tests:** test_asked_for_a_date.py (invented documents).
+**Interview Q1:** *Why not only improve the prompt?* A small model will misread some questions with any prompt. A check in code works the same way every time.
+**Interview Q2:** *How did you know the fix did not break other answers?* The same 53 questions ran before and after. That showed a false "another date" beside Republic Day, which no test had caught, so it got its own test.
+
+## A short question for a small AI (D93, 2026-12-25)
+**Feature/why:** the 3B model on the laptop got 18 pieces of text and 14 rules. It got lost and said "not found" with the rule in front of it. Our own check also deleted right answers.
+**How it works:**
+- `services/short_answer.py`: `fits` picks plain questions, `ask_short` sends five pieces with `prompts/short_v1.txt`, `number_notes` compares numbers by code, `cleaned` puts the markers in the right place.
+- `services/verdict.py`: `unsound` finds a Yes or No that its reason does not carry, `rule_instead` shows the rule and the comparison instead, `cite_the_limit` moves a marker to the source that prints the limit.
+- `services/grounding.py`: `_only_markers`, `cite_quotes`, `without_false_missing`, `quoted_from`.
+- `services/answer.py`: `checked` is the one check for both ways.
+**Limits:** only for Ollama. One more AI call when the short way fails (it counts for the daily limit). The answer is not streamed. The small AI leans to "No"; code hides only the two kinds it can prove.
+**Tests:** test_short_answer.py (invented documents).
+**Interview Q1:** *Why do fewer sources give better answers?* A small model has little attention to share. With five pieces the right one is not buried. If they are not enough, the long way still follows.
+**Interview Q2:** *Why did you keep a check that made the score lower?* The score was higher because "75% [S1]" passed while 75% stands in S2. A right number with a wrong source teaches students to trust links that prove nothing. Moving the marker fixed both.
+
+## One day, and the rule itself (D94, 2026-12-25)
+**Feature/why:** "when is the next holiday?" got the first row of the wrong list, and "are there exams on 15 January?" got "Yes" for a holiday. When the small AI failed, a student got nothing, although the rule was on the page.
+**How it works:**
+- `services/holidays.py`: `asked_about` finds the day a question means, `statements` collects what every document says about a day, `holidays` lets the newest one decide, `day_plan` writes the facts. `read_days` uses the one permission filter.
+- `services/quoted_rule.py`: `rule_for` picks the sentence that shares the most words with the question; `right_ending` compares a name with the source; `second_way` finds another limit in the same rule.
+- `services/verdict.py`: `other_year`. `services/plan.py`: `own_branch_first`, `_FILE_NUMBER`. `services/grounding.py`: `_without_own_figures`.
+**Limits:** English and some Hinglish words. A quoted rule can be long or stiff. A day that no document names still goes to the AI.
+**Tests:** test_day_and_rule.py (invented documents), test_short_answer.py.
+**Interview Q1:** *Why show a quote instead of an answer?* A 3B model often picks the wrong Yes or No. The sentence of the policy can't be wrong, and the student can judge it.
+**Interview Q2:** *What did you learn from the CGPA question?* My first fix showed a "No" that the check had hidden. It was true for one rule and false for the next line. So I read every changed answer against the document, not only the score.
+
+## Conditions, parts, periods and clock times (D95, 2026-12-25)
+**Feature/why:** six wrong answers on the real calendar had one pattern: code said "complete" after it had dropped a word it did not understand ("8th semester", "begin", "how many days after", "odd", "timing").
+**How it works:**
+- `services/conditions.py`: `condition_of` reads the limit of a row, `group_in` the group in the question, `holds` compares them; `rows_for_asker` removes rows for others, `with_exceptions` shows the rule with its exception.
+- `services/plan.py`: `_by_name` (whole printed names), `_by_gap` and `gap_fact` (days), `no_time` and `told_without_time` (clock times), `in_semester`.
+- `services/periods.py`: `periods_in` finds the first and last day of a semester. `services/evidence.py`: `_semester_of_rows`.
+- `services/request.py`: `asks_clock`, `_NEXT_QUESTION`. `services/rewrite.py`: `other_semester`. `services/meaning.py`: `_counted`, year check. `services/short_answer.py`: "[S4,S5]" is two markers.
+**Tests:** test_conditions_and_parts.py (invented calendar), test_calendar_regression.py (R01 to R15, real PDF, skips without it).
+**Interview Q1:** *Why was a correct answer rejected?* Three small causes together: the word "Tentative" hid the row, the name was split at its commas, and the marker "[S4,S5]" was not read. The check itself was right, so I did not weaken it.
+**Interview Q2:** *Why does code count days and choose the period?* A language model guesses numbers. Code reads the two printed dates, subtracts them and shows both, so a student can check it.
+
+## Exact days and whole lists (D96, 2026-12-26)
+**Feature/why:** "How many elapsed calendar days ..." got two dates and no number. "All events of the department from 3 August to 30 November" missed one of four. The right page was found both times; code or AI then lost a part of the question.
+**How it works:**
+- `services/window.py`: `window_in` reads a range of days, `dates_left` finds days that nobody used.
+- `services/day_questions.py`: `read_day_question` tries one small reader after the other; no reader fits, nothing is said.
+- `services/evidence.py`: `choose_rows` filters by office and days, `without_foreign_rows` and `names_another_office` remove lines about another office, `unsure_list` warns.
+- `services/plan.py`: `besides_the_date` (venue, fee, speaker). `services/meaning.py`: `_parts_left`. `services/claims.py`: `names_of_one`. `services/grounding.py`: `named_missing`.
+- `app/evals/grading.py`: `entries_in`, `cited_right`, dates in any writing.
+**Limits:** English wordings. Lists come from tables with dates; other text goes to the AI.
+**Tests:** test_day_questions.py (invented calendar, with negative ones), test_plan.py. One old test changed: "events from 1 to 10 October 2031" used to go to the AI, now code answers it.
+**Interview Q1:** *Why not search for more pages when a list is incomplete?* I measured the search first. It had found every page. The filter after it was wrong, so more pages would only have added noise.
+**Interview Q2:** *How do you know that a list is complete?* Every word of the question must be used: the office, the days, the semester. If one is left over, the answer says it may not be complete.
+
+## Scanned tables and numbered rules (D97, 2026-12-26)
+**Feature/why:** a scanned policy prints offences on the left and penalties on the right. The reader mixed both columns and lost "10,000/-". The small AI then gave the fine of another offence.
+**How it works:**
+- `ingest/grid.py`: `find_rows` finds the drawn lines, `read_by_cells` gives every cell to Tesseract alone. No table: the page is read as before.
+- `ingest/ocr.py`: `_cell_text` reads an unsure cell again with only dark ink (a stamp is grey), `sure_text` drops lines Tesseract is not sure of.
+- `ingest/parsing.py`: `_NAMED_PART` ("LEVEL - 3: ..." is a heading), `_is_wrapped_item` (the first line of a long list item is none), `_READ_BULLET`.
+- `services/point_rules.py`: `read_point_rules` (point, then its block), `borrowed_fine` (a fine that belongs to other points is not shown).
+- `services/proof.py`: `with_proof` finds the sentence that proves a number. `services/quoted_rule.py`: `right_doer`, `right_line`. `services/verdict.py`: `_against_itself`. `services/short_answer.py`: `of_named_documents`.
+**Limits:** stored scans must be reprocessed. Only English wordings. A page without drawn lines is read as before. A stamp darker than the letters still hides them.
+**Tests:** test_ocr_tables.py, test_point_rules.py (invented pages and rules, with negative ones).
+**Interview Q1:** *Why did the AI give a wrong fine with a right source link?* Page and link were right, but the amount belonged to other rules on the same page. A check that only asks "does this number stand in the source?" can't see that. So code now follows the rule numbers.
+**Interview Q2:** *You reached 30 of 30. Is the system 100% right?* No. I fixed those 30 until they passed. On questions I had not used, the first try was right in 34 of 45. That is the honest number, and it showed me the next faults.
+
+## What a row says besides its date (D98, 2026-12-26)
+**Feature/why:** "Is the date of the board meeting final?" got only the date. The word "(Tentative)" stood in the title of the table, and no row knew it. Other questions lost a month without a day, an office, or one of three parts.
+**How it works:**
+- `services/rows.py`: `Row.status` (from the title), `Row.period` (also a month without a day), `last_day` (an end with a misprinted year).
+- `services/row_questions.py`: `by_sure`, `by_doubt`, `by_office`, `by_deadlines`, `by_edges`; `rows_called` finds the rows of one name; `no_deadline_note`.
+- `services/plan.py`: `_by_gap` (events and meetings), `_without_day`, `has_office`. `services/request.py`: `whole_parts`. `services/evidence.py`: `_part_by_part`, `_naming_the_year`, `without_foreign_rows`. `services/window.py`: `month_window`.
+- `ingest/parsing.py`: `_without_stray_spaces` ("Fresh ers" is "Freshers").
+**Limits:** English wordings, and tables with dates. PDFs already stored must be reprocessed for the letter fix.
+**Tests:** test_row_questions.py (invented calendar, with negative ones).
+**Interview Q1:** *How did you measure it fairly?* I wrote each set of questions before I asked it, and counted only the first try. After a fix the same set proves nothing new, so I wrote another one.
+**Interview Q2:** *The script said 36 right, you say 34. Why?* The script looks for the right words. Two answers had them by chance: one never said the number of days, one had two rows nobody asked for. So I read every answer too.
+
+## Weak answers from other documents (D99, 2026-12-26)
+**Feature/why:** The calendar was good, other PDFs were not: 29 of 44 new questions right. The small AI compared numbers wrongly ("70% is more than 75%"), named things that stand nowhere, or said "not found" while a sentence said it.
+**How it works:**
+- `services/limits.py`: `by_range` (value and printed range), `percent_row` (the table row of the asked kind), `right_comparison`.
+- `services/quoted_rule.py`: `best_sentence_first`, `made_up`, `said_there`, `denied_but_said`, `all_of_them`, `right_line`.
+- `services/short_answer.py`: `said_clearly`, `by_sentence`, `length_notes`, `worth_a_second_look`. `services/answer.py`: `from_a_sentence`, the last look before "not found".
+- `services/holidays.py`: `_made_working`. `services/plan.py`: `_changed_by`. `services/row_questions.py`: `by_edge_day`, `by_move`, `by_series_edge`, `by_same_span`, `by_office_and_days`. `services/verdict.py`: `without_wrong_no`, `_against_the_duty`.
+**Limits:** English wordings. The AI writes most of these answers, so the same question can come out differently another time.
+**Tests:** test_other_documents.py (invented documents, with negative ones).
+**Interview Q1:** *Why does code compare the numbers and not the AI?* A 3B model reads both numbers right and still picks the wrong word between them. Comparing two numbers needs no judgement, so code does it and is always right.
+**Interview Q2:** *What did repeating the old questions show?* One new check refused right answers that only had the wrong source number, and all tests were green. The old questions found it. So I repeat them before each commit.
+
+## One question, one AI call (D100, 2026-12-27)
+**Feature/why:** the answer part had grown to 21,000 lines. Code read the wording of a question with more than 450 patterns, and each new wording needed a new one. In the forensic check, most wrong answers came from these rules and the small AI, not from the search. So the rules went, and one better model reads the question.
+**How it works:**
+- `services/answer.py`: `_answer` is the whole pipeline: `find_evidence` (search and what the AI reads), `stream_draft` (the one AI call), `checked_answer` (calculate and check), then `finish` in `services/answer_record.py` saves it.
+- `services/reading.py`: `read_documents` chooses the text; `Piece.text` writes a table short (column names once); `closest_parts` takes the rows that fit; a long document leaves places for the others.
+- `prompts/answer_v9.txt`: how to understand the question, conditions, conflicts. The AI writes `{{days: ...}}` or `{{calc: ...}}` and never a result.
+- `services/calculate.py`: `fill_in` works these out. Only numbers, + - * / and rounding are allowed, so text from a PDF can never run as code.
+- `services/grounding.py`: `ground_answer` goes through the sentences; `Checker.unsupported` names the numbers and dates that the source does not have; `forgotten_citation` adds a source only when it has them all.
+- `providers/factory.py`: only the first model answers, unless `LLM_FALLBACK=true`.
+**Limits:** a value that is only drawn in a chart is not text, so it is not found. The check compares numbers, dates and words; it cannot see every wrong conclusion. Groq's free plan gives about 40 answers a day.
+**Tests:** test_calculate.py, test_grounding.py, test_reading.py, test_ask_api.py (one question is one call; no silent fallback), test_real_calendar.py (every fact needed is in what the AI reads).
+**Interview Q1:** *Why does Python calculate and not the AI?* The AI once said 6 days where it was 4. Finding the two dates is language work, and the AI is good at it. Counting is not, and Python never gets it wrong. So the AI writes what to calculate and Python writes the result.
+**Interview Q2:** *Why did you delete code that passed 3,800 tests?* The tests used the wordings that the rules were made for. On new questions the first try was much worse. A small pipeline that I can explain, measured on new PDFs, is worth more than many rules that only fit old questions.
+
+## One small app, and honest failures (D101, 2026-12-27)
+**Feature/why:** students need four pages, not seventeen. And when the AI gave no answer, the app always said "try again in a few minutes", also when the free limit of the day was used up.
+**How it works:**
+- `App.tsx`: the routes; staff pages are `lazy`, so students never download them. `components/ErrorBoundary.tsx`: a crashed page shows "Reload". `components/pageTitle.ts`: the text of the browser tab.
+- `chat/useChat.ts`: `ask`, `stop`, `open`. It makes the `question_id`, and Stop ends the request with an `AbortController`. `chat/messages.ts`: the open chat in the browser. `chat/AnswerCard.tsx` and `chat/Composer.tsx`: what you see.
+- `api/ask.py`: `_asked_before` finds the question that is tried again (own chat, same text, newest question). `_free_id` keeps ids of other people safe.
+- `providers/base.py`: each error has a `reason`. `providers/chain.py`: `AllProvidersFailed` carries it. `services/model_budget.py`: `why_off` says why a model is paused, and until when if Groq said so. `services/answer_record.py`: `LLM_MESSAGES`.
+- `services/history.py`: `_without_replaced_failures` hides a failed answer once a newer one exists.
+**Limits:** Stop closes our connection to Groq. Tokens already used still count, and we can't see if Groq stops at once. The removed screens leave some jobs only in the API (roles, verified answers).
+**Tests:** test_ask_api.py (one stored question, another student's id, six reasons), test_groq_models.py, Chat.test.tsx (stop, limits, scrolling), auth.test.tsx (login page, menu), ErrorBoundary.test.tsx.
+**Interview Q1:** *How do you stop "Try again" from saving a question twice?* The browser gives each question an id and sends the same id again. The server uses it as the primary key, so the database itself refuses a second row. This is called an idempotency key.
+**Interview Q2:** *What happens on the server when a student presses Stop?* The browser closes the request. FastAPI notices it, our generator ends, and that closes the connection to the AI service. The answer is saved as "stopped", so Past chats shows it.
+
+## The weak joints of the pipeline (D102, 2026-12-27)
+**Feature/why:** the owner's test showed right answers that were refused, events of the wrong department, and a named row that was never read. The pipeline stayed the same; its joints were weak.
+**How it works:**
+- `services/rewrite.py`: `stands_alone` counts the topic words before any word like "it" or "their". A complete question skips the extra AI call.
+- `services/reading.py`: `exact_rows` finds the rows of a group that the question names ("Department of Physics") or of a quoted word. The values come from the table, so it works for every PDF. `months_in` understands "between August and December". `closest_parts` takes the best matches first. `rows_note` tells the AI that the rows are complete.
+- `services/grounding.py`: `_completed` adds the missing source when a sentence joins two rows. `_of_another_row` refuses a department or a semester of another row. `conclusion` keeps "so the end is before the start" when it says nothing new.
+- `prompts/answer_v10.txt`: one source number after each fact.
+- `providers/chain.py`: waiting for Groq's limit per minute is not a failed try. The log says how long Groq asked to wait.
+- `core/code_version.py` and `api/health.py`: in development `/health` says "old_code" when the files are newer than the running program. `docker-compose.yml`: when the file watcher dies, the container starts again.
+**Limits:** a group is found only by its words, as printed or through the glossary. A table of a short document is given complete, so there the AI still filters. The check cannot see that the AI forgot a row.
+**Tests:** test_reading.py, test_grounding.py, test_rewrite.py, test_llm_chain.py, test_health.py, test_compose.py, test_ask_api.py (a complete question in a chat is one AI call).
+**Interview Q1:** *Why does Python filter the rows and not the AI?* The AI got 60 rows and had to keep five. It forgot some and added others. A filter is exact work: compare one cell with one name. Python does it the same way every time, and the prompt gets shorter too.
+**Interview Q2:** *You changed the source check. How do you know it is not weaker now?* It accepts more only when a row proves the fact, and it refuses more: a date of the even semester in a sentence about the odd one got through before. Each new rule has a test with a wrong answer that must be refused.
+
+## Python does the exact work on tables (D103, 2026-12-27)
+**Feature/why:** the owner's second test got 14 of 20. The AI forgot an event, lost a calculation, and could not list what is "tentative" or which dates are wrong. These are exact jobs: filter, count, compare. So Python does them, and the AI explains.
+**How it works:**
+- `services/row_filter.py`: `records_of` makes a `Record` of each table row (cells, page, title of the table). `days_asked` and `months_asked` read the period in a question. `choose_rows` picks the rows. `is_list` is true only when the question asks for all of them and has no other condition.
+- `services/table_answers.py`: `missing_rows` compares the answer of the AI with these rows and adds what is missing. `row_list` shows the rows when the AI fails. `date_problems` and `duration` answer without the AI. `forgotten_duration` adds the number of days.
+- `services/date_audit.py`: `audit` finds days that do not exist, wrong weekdays, an end before its start, and (new, `_totals`) a total that is not the sum of its row.
+- `services/grounding.py`: `_without_pages` accepts the page of a cited source. `group_named` reads "Department of Physics" above a list as its heading.
+**Limits:** it needs tables that the reader could read as tables. A label must be printed in brackets. "All conferences of a department" has a condition that code can't be sure of, so there the AI decides alone.
+**Tests:** test_row_filter.py, test_table_answers.py, test_grounding.py (all with invented documents), test_real_calendar.py, test_calendar_regression.py.
+**Interview Q1:** *How do you know that a list is complete?* I don't trust the AI for that. Python picks the rows with a filter first. After the AI has written, Python looks for each row in the answer and adds the ones that are missing. If they are too many, the answer says that it is not complete.
+**Interview Q2:** *Why does the app not correct a wrong date?* The document is the official source, and AskDesk can't know which value is right. The date may be wrong, or the weekday. So it shows the printed value, says what the calendar says, and sends the reader to the office.
+
+## No right line is lost at the end (D104, 2026-12-27)
+**Feature/why:** in the third test the AI wrote right lines and our own checks removed them. Rows that Python found stood in a block below the answer, so the answer itself looked incomplete.
+**How it works:**
+- `services/citations.py`: `with_brackets` turns "S3" into "[S3]" when it can only be a source.
+- `services/grounding.py`: `_other_heading` ignores words that stand in the row itself.
+- `services/row_filter.py`: `months_asked` skips a month that is only an end ("continue into January"). `_starts_in` puts an event in the period where it starts. `_quoting` looks in the names first.
+- `services/table_answers.py`: `with_missing_rows` finds the place of a forgotten row (`_place`, `_insert`). Rows of a table with a labelled title come as a list of their own.
+**Limits:** a wrong page number still removes the line; the row then comes back from the table.
+**Tests:** test_table_answers.py, test_row_filter.py, test_grounding.py.
+**Interview Q1:** *How did you find the cause?* I kept the raw reply of the AI and compared it with the final answer. The missing line was in the raw reply. So the search and the AI were right, and our check was wrong.
+**Interview Q2:** *Why not make the check less strict?* It protects students from invented dates. I only told it two things it did not know: a marker can come without brackets, and a word from the row itself is no claim about another table. Wrong dates and wrong departments are still refused, and tests prove it.
+
+## Faster reading of PDFs with coloured text boxes (D105, 2026-12-28)
+**Feature/why:** a 52-page rulebook needed 2 min 24 s after its upload. Highlighted paragraphs were read as tables, and a whole paragraph was copied into every row as its "column names". That cost time and put long, wrong texts into the search.
+**How it works:**
+- `ingest/parsing.py`: `_has_paragraph` counts the words of a cell. `_ruled_tables` leaves out a frame with more than 250 words in one cell, so its text is read as normal text. `table_lines` and `_header_row` never take a cell with more than 30 words as the name of a column.
+**Limits:** small boxes with one or two lines can still be read as small tables. The embeddings are made one by one on the graphics card, so a long document still needs a minute or more.
+**Tests:** test_tables.py.
+**Interview Q1:** *How did you find out what was slow?* I measured each step: upload 1 second, reading 20 seconds, embeddings 2 minutes. Then I looked at the longest texts and saw the same paragraph in many of them.
+**Interview Q2:** *Why not simply send more texts at once?* I tried it, and it was not faster: the graphics card was already busy all the time. Less text was the only real saving in the code.
+
+## PDFs of any layout (D106, 2026-12-28)
+**Feature/why:** questions about a second PDF failed although the answers were in it. The reasons were general, so the rules are general too: no rule knows a document by name.
+**How it works:**
+- `ingest/parsing.py`: `_is_no_fill` hides coloured areas before the search for table lines. `_turn_needed` looks at the direction of the letters, and `_turned_page` turns the page. `_find_page_numbers` removes page numbers.
+- `ingest/ocr.py`: a scan with almost no common words is turned as Tesseract advises and read again; the better reading is kept.
+- `ingest/quality.py`: one status and clear notes for every page, by simple counts. Stored in `documents.extraction`, shown on the document page.
+- `ingest/chunking.py`: `_over_page_breaks` completes a cut sentence on both pages; an exception ("However, ...") keeps the sentence before it; a list that goes on repeats its first line.
+- `services/focus.py`: a question that lists several things gets one search for each. `services/reading.py`: clearly unrelated documents take no place.
+- `services/grounding.py`: the real page instead of a source number; a table number must come from the row that the sentence names.
+**Limits:** OCR reads printed English only. Charts drawn with lines and formulas are not understood. The quality checks find text that looks damaged; they cannot prove that a page is right, and a wrong reading order is not noticed. The source check compares numbers, dates and words, not meaning: a wrong explanation without a number can pass. A completed sentence is cited with the page where the piece starts.
+**Tests:** test_pdf_reliability.py (made-up files only), StaffDocuments.test.tsx.
+**Interview Q1:** *How do you know a coloured box is not a table?* A real line is thin or has a border. A highlighter mark is a filled area as high as a line of text, without a border. I looked at the drawings in 19 PDFs before I chose this rule.
+**Interview Q2:** *How did you avoid breaking the first document?* I read it with the old and the new code and compared every piece: they were the same. For 60 earlier questions I checked that the passages their answers had cited still reach the AI.
+
+## Whole words, codes, and saying what was not read (D107, 2026-12-28)
+**Feature/why:** four general gaps were left after D106. Words cut at a line end ("engi-neering") were not found by the search. An answer could name a grade that no source has. A rule could be given without its "However, ...". And nobody told the student when a page or a part of a document had not been read.
+**How it works:**
+- `ingest/parsing.py`, `_whole_words`: the document itself decides how a cut word is written. If "engineering" stands somewhere else in it, the two halves are joined; if "end-semester" does, the hyphen stays.
+- `services/grounding.py`: `_codes_not_in` wants every code in capitals ("DX") in the cited source. `left_out_conditions` quotes the next sentence of the source when it changes the rule and the answer left it out.
+- `services/reading.py`, `about_the_question`: a document saved on the website stores "for everyone" as empty lists. The filter took that for a branch, so calendar pages came into answers about the rulebook. Now it asks `applies_of(...).everyone`.
+- `services/grounding.py`, `_by_sentence`: a list line with several sentences is checked sentence by sentence when it fails as a whole, so one weak sentence does not take a right one with it.
+- `services/coverage.py`: the notes about pages that could not be read, and about long documents of which only parts were read. For "every mention of X", `services/reading.py` looks for X in every piece of the document, and the answer names the pages it does not cite: also a page that the AI had read and forgotten.
+- `services/ingest.py`: when a document is read again, a piece that did not change keeps its id and its vector. Old citations still open, and only new text is embedded.
+**Limits:** a cut word that stands nowhere else stays cut inside a table cell. A right code beside a wrong explanation can still pass. The next sentence is only looked for inside the same piece.
+**Tests:** test_coverage.py, test_table_rows.py.
+**Interview Q1:** *How did you know that the new checks do no harm?* I ran them on 135 saved answers. They changed one answer, and that one really had a wrong grade in it.
+**Interview Q2:** *Why does code quote the exception, and not the AI?* The AI had already forgotten it once. A quote from the source can't be a new mistake.
+
+## The right evidence for this question (D108, 2026-12-28)
+**Feature/why:** an answer about credit limits ended with a line about project stages, and rules for a repeat exam were missing. It looked as if the chat had leaked into the next question. It had not: the saved standalone question was unchanged, and the answer model never sees earlier answers.
+**What really happened:**
+- A table row had the label "(Final)", and the question said "final-semester". Code took the row for a requested list, added it to the answer, and cut the context for the rest. So an exception was lost too.
+- "Also explain the limit" was read like "also include the page": an instruction, not a question. That part was never searched.
+**How it works now:**
+- `services/row_filter.py`: a joined word names no label, and one row with a label is no list. `services/reading.py`: only a question with a single part gets the short list context; the table of contents takes no place in a long document (`is_contents`).
+- `services/focus.py`: "also" alone is no instruction any more.
+- `services/grounding.py`: a moved citation goes to the source where the words stand close together (`_closeness`). When a sentence fails the check, the sentence of the source that it tried to say is quoted (`_own_words`). A left-out "In case ..." or "In all other cases ..." stands right behind its rule.
+- Tables: when the question asks for one, every row is checked and written as a table again (`AnswerRow`); a cell without proof says "not confirmed". `AnswerMarkdown.tsx` shows it without a new package. Prompt answer-v11.
+**Limits:** the checks compare words, numbers and codes, not meaning. Groq can still add a loose remark ("any number of credits") that has no number to check.
+**Tests:** test_connected_rules.py, AnswerMarkdown.test.tsx.
+**Interview Q1:** *How did you find out that the chat was not the reason?* I looked at the saved data before I changed code: the question that was searched, and the exact format of the wrong line. Only our own list code writes lines like that.
+**Interview Q2:** *A check removed a right sentence because of one misspelled word. Why not make the check softer?* Then wrong grades could pass. I kept the check and show the words of the document instead: that can't be wrong.
+
+## Folders that say what is in them (D110, 2026-12-29)
+**Feature/why:** somebody who opens the project should find the frontend, the backend and the RAG code without asking. Before, about 60 service files stood in one folder. Paths in older notes are the old ones; `docs/CODEBASE_GUIDE.md` has the table.
+**How it works:** `backend/app/services/rag/` has one folder per stage, from `ingestion` to `citations`. `services/authentication/` and `services/documents/` hold the rest that belongs together. `evaluation/` imports the backend, never the other way round.
+**How it was moved:** `git mv`, so the history stays. A script read the imports with Python's `ast` module and rewrote them; paths in comments followed.
+**What needed care:**
+- Alembic finds the migrations with a relative path. In Docker the folder is mounted at `/database/migrations`, so the same path works there and on the laptop.
+- The repo root is one folder nearer now: every `parents[3]` in the tests had to change. A wrong one would only have skipped tests, so the tests that need the repo root were run on the laptop as if in CI, where such a skip fails.
+**Tests:** the same 2,956 as before the move. test_ci_files.py and test_prod_files.py check the new paths.
+**Interview Q1:** *How do you know that moving 400 files broke nothing?* The same number of tests passed before and after, the app started, and no test was removed or made weaker.
+**Interview Q2:** *Why one backend and not several services?* One developer, one small server, one database. Clear modules give the order; several services would only add network calls and deployments.

@@ -2,9 +2,289 @@
 
 ## FEATURE FREEZE from 2026-12-17
 Only deploy (Prompt 10), reliability (Prompt 11), fixes and docs from here.
+Exceptions, asked for by the owner: new screens on 2026-12-23 (D84), a simpler app on 2026-12-27 (D101).
 
 ## Current
 Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fixed or decided (DECISIONS D63-D74, pending the owner), and the Groq checks from 8B are run. The building work is finished. Then the Principal Engineering Review Panel (2026-12-22): docs/review/PANEL-REVIEW.md, 9 small fixes, D75-D78. Next: the owner's hand check (docs/HUMAN-CHECKS.md), the decisions table, then hosting and the deploy (Prompt 10).
+
+## Clear folders and guides (2026-12-29, D110)
+- [x] Frontend, backend, database, evaluation and infrastructure are separate folders; the RAG pipeline is one package in the backend
+- [x] New guides: codebase, frontend, backend, RAG pipeline, database, evaluation, local setup, troubleshooting; new README; VS Code tasks
+- [x] Tests after the move: API 2,956 passed, 0 failed, 40 skipped, the same as before; web 204 passed; type check and build clean
+- [x] The dev stack starts in the new layout; the database was not changed
+- [ ] Playwright and the production images were not run on the new layout
+- [ ] `notebooks/askdesk_pipeline.ipynb`: three cells import modules that were removed with D100
+- [ ] Open from the unfinished D109: answers about FF can leave out the weightage rule or mix the reasons of two grades
+- [ ] Owner: approve D110
+
+## The right evidence for each question (2026-12-28, D108)
+- [x] The foreign line in an answer came from our own list code, not from the chat history; the same mistake had pushed an exception out of the context
+- [x] "Also explain ..." is searched; the table of contents takes no place among the sources
+- [x] Exceptions stand beside their rule; a failed sentence is replaced by a quote of the source; a requested table is a table
+- [x] Live with Groq, all three questions: the project table, the grade rules, the credit limits with their exceptions. The page of one grade rule was corrected after its live run and checked again on the same text without Groq
+- [x] Tests: API 2,956 passed, 0 failed, 40 skipped; web 202 passed, 2 skipped. Playwright not run
+- [ ] Owner: approve D108
+
+## General accuracy (2026-12-28, D107)
+- [x] Words cut at a line end are whole again; codes such as grades must stand in the cited source; a left-out "However, ..." is quoted
+- [x] Fixed: calendar pages came into answers about the rulebook (an empty audience counted as a branch)
+- [x] The answer says what was not read, and for "every mention of X" which pages it does not cover
+- [x] The published rulebook was read again: 585 -> 282 pieces, 114 kept their id; the old pieces are in `private/backups`
+- [x] Eight real questions with Groq: grades, categories, attendance, a project table, every mention of a word, a question without an answer, tentative entries, days between two dates
+- [x] 100 earlier questions: no document that an answer had cited was left out
+- [x] Tests: API 2,939 passed, 0 failed, 40 skipped. The web app did not change; its tests and Playwright were not run
+- [ ] The 20-question calendar benchmark (17/20) was not run again after D106 and D107
+- [ ] Owner: approve D107
+
+## PDFs of any layout (2026-12-28, D106)
+- [x] Highlighted text, turned pages, turned scans and wrong letter tables are read; a rule keeps its exception over a page break
+- [x] Staff see which pages could not be read, and why ("Reading check" on the document page)
+- [x] The calendar gives exactly the same pieces as before; the 52-page rulebook 282 instead of 533
+- [x] The three questions about the rulebook: answered on the new text in a trial that changed no stored data (real Groq). The last trial of the final code had no Groq answer: the daily limit was reached
+- [x] 60 earlier questions: no calendar question lost a passage that its answer had cited
+- [x] Tests: API 2,912 passed, 0 failed, 40 skipped; web 200 passed, 2 skipped. Playwright not run
+- [x] The published rulebook was read again with the new code (D107)
+- [ ] The 20-question calendar benchmark (17/20) was not run again after D106
+- [ ] Owner: approve D106
+
+## Faster reading of PDFs with coloured text boxes (2026-12-28, D105)
+- [x] Paragraphs in coloured boxes are no longer read as tables: 37% less text to embed for the owner's 52-page rulebook
+- [x] The amended calendar gives exactly the same pieces as before
+- [x] Tests: API 2,875 passed, 0 failed, 40 skipped
+- [ ] Owner: a draft uploaded before this change is read again when its title or date is changed and saved
+- [ ] Owner: approve D105
+
+## No right line is lost at the end (2026-12-27, D104)
+- [x] "Every entry marked tentative": 4 events and all 21 rows of the labelled table, with date and page (real Groq)
+- [x] Events of a department from August to December: 5 of 5, no event that starts in January (real Groq)
+- [x] Comparison of two semesters: all five dates of each, with both result dates (real Groq)
+- [x] Tests: API 2,871 passed, 0 failed, 40 skipped. Web tests not run (no web file changed)
+- [ ] Owner: approve D104
+
+## Python does the exact work on tables (2026-12-27, D103)
+- [x] Rows are chosen by exact days, months, group, quoted word or printed label ("(Tentative)"), also over many pages and in the title of a table
+- [x] A list is compared with the table: forgotten rows are added, or the answer says that it is not complete
+- [x] "Which dates or weekdays are wrong?" and "how many days from ... to ...?" are answered without the AI; totals are checked too
+- [x] Source check: page numbers, a department above a list, a calculation below its dates
+- [x] Tests: API 2,865 passed, 0 failed, 40 skipped. Web tests and Playwright not run (no web file changed)
+- [x] Offline, other PDFs: the same facts reach the AI as before (12 of 13, 17 of 18, 23 of 24)
+- [ ] Not measured with Groq yet: the owner's 10 questions were replayed with written replies, not with the real AI
+- [ ] Owner: approve D103
+
+## The weak joints of the pipeline (2026-12-27, D102)
+- [x] A complete question in a chat costs one AI call, not two
+- [x] Rows that the question names (a department, a quoted word) are picked by Python, in any PDF; best matches before month rows; month ranges
+- [x] Source check: adds a missing source only for a named row; refuses a department or semester of another row; keeps a conclusion that says nothing new
+- [x] Prompt answer-v10; waits up to 60 seconds for Groq's limit per minute, and the wait is no failed try
+- [x] The API can no longer run old code unnoticed: checked by changing a file and by stopping the file watcher
+- [x] Offline, no AI: the needed facts reach the AI for 17 of 18 calendar questions (before: 16); two sets about other PDFs unchanged, 35 of 37. This is not answer accuracy
+- [x] Tests: API 2,835 passed, 0 failed, 40 skipped; web 199 passed, 2 skipped. Playwright not run (no screen changed)
+- [ ] Not measured with Groq yet: no accuracy number for this version
+- [ ] Known: the spelling fixer turns a right word that no document has into a similar one ("section" to "selection") for a part of the search; the words of the student are always searched too
+- [ ] Owner: approve D102
+
+## One small app (2026-12-27, D101)
+- [x] Screens: login at `/`; the menu is Ask, Past chats, Documents, Account and Log out for everybody. 13 screens removed; their APIs, tables and tests stay
+- [x] Chat: a question is saved at once and shown in Past chats without its answer; "Try again" stores it once; Stop; the page no longer jumps while an answer is written
+- [x] AI errors say the reason (daily limit, limit per minute, timeout, not reachable, other) and a time only when Groq named one
+- [x] A crashed page shows "Reload"; page titles; staff pages load only for staff; Privacy page checked line by line against the code
+- [x] Found by the browser tests and fixed: "Check an answer" crashed on the real reply of the API; a stop during the search was saved as a crash
+- [x] Search: rows with equal scores now follow the order in the document (before: a random id, so the same PDF uploaded again could give other rows)
+- [x] Tests: API 2,796 passed, 0 failed, 39 skipped; web 199 passed, 2 skipped; Playwright on phone and PC in Chromium and on the phone in WebKit: every test passed at least once on the final screens (the failed ones after their fix, not one single full run). WebKit on PC: 6 tests only
+- [ ] Two open questions to a coordinator are still in the database; no screen shows them now
+- [ ] Roles and a 2FA reset can only be changed through the API
+- [ ] Owner: approve D101
+
+## One question, one AI call (2026-12-27, D100)
+- [x] About 20 rule modules and the second engine removed; one Groq model (`openai/gpt-oss-20b`), prompt answer-v9, Python for calculations and checks
+- [x] First try, counted by script: Groq 29 of 35 (83%) on two sets of new questions; all 4 questions without an answer in the PDFs were refused. The same sets with the local model: 15 of 35
+- [x] Found there and fixed after: a kept sentence could lose its source number
+- [ ] A third set (27 questions, not used yet) has run only with the local model: 19 of 27. Groq is open (daily limit). The old code was never measured on Groq, so there is no before/after number
+- [ ] Owner: approve D100
+
+## Weak answers from other documents (2026-12-26, D99)
+- [x] 90 new questions about some 30 PDFs, written before they were asked, local AI. First try: set 1 (44): 30 right by script, 29 read by hand. Set 2 (46): 37 by script; at least 2 of these were wrong when read by hand
+- [x] After the fixes: set 1 43 of 44, set 2 46 of 46, put together from several runs while fixing. Both sets are used up now and prove nothing about new questions
+- [x] Older questions on the final code: 22 of 22, scanned policy 30 of 30, held-back set 14 of 15 (the 16th was cut off by a time limit)
+- [x] Calendar, four sets: code answers 155 of 182, all right; of the 27 left to the AI 26 are right
+- [x] Found on the way and fixed: three of the new checks first made older answers worse (a right answer with a wrong source number was refused; a table of another subject was used; a second AI call went round the check of lists)
+- [x] Asked on the live workspace through the real app code and undone after: 7 questions. The 2 from the D98 report were right; of 5 new ones none was fully right at first (2 wrong, 3 with the date but not the point of the question). Three were fixed: the last one of a series, "in the same week", an office and its days
+- [x] Tests: API 3807 passed, 0 failed, 39 skipped (Docker, four parts, two at a time)
+- [ ] Open from these: "In which month do freshers get their orientation?" names another event ("Fresh ers" is still stored in the live calendar until it is reprocessed; not tested after that), and "Is Alumni Day on a public holiday?" gives only the date
+- [ ] Known misses: "How much is the re-evaluation fee?" shows the application dates and says that the fee was not found; "When is the even semester registration complete?"; "Who won ...?" shows the date of the event too; the closing day of the 12 week MOOC course is shown under the "4 weeks" heading of a merged table cell
+- [ ] Reprocess of the calendar in the live app, and asking in the browser, are open: the browser extension was not connected
+- [ ] Playwright, web tests and Groq were not run (no web file changed)
+- [ ] Owner: approve D99
+
+## Twelve weaknesses of the calendar answers (2026-12-26, D98)
+- [x] Three new question sets about the real calendar, each written before it was asked, local AI. First try, read by hand: 29 of 44, then 34 of 44, then 31 of 36 (graded by script: 31, 36, 32). The rules were fixed after each set
+- [x] All 124 on the final code: 123 right. The other one ("Who won ...?") says that nothing was found about it, but shows the date of the event too
+- [x] Two expected answers of the second set were wrong and were corrected by hand after reading the PDF: no event runs from January into February, and only the first day of the summer break is printed
+- [x] Without any AI, code answers 155 of the 182 calendar questions, all right (gather() only, on the PDF); 27 go to the AI
+- [x] Nothing older got worse: calendar set 58 of 58, scanned policy 30 of 30, older questions 22 of 22 and 15 of 16
+- [x] Letter fix compared on 23 PDFs: 23 broken words repaired, no other text changed
+- [x] Tests: API 3772 passed, 0 failed, 39 skipped (Docker, four parts, two at a time)
+- [ ] All three sets are used up now: only new questions can measure it again
+- [ ] Known miss: "When is the even semester registration complete?"
+- [ ] PDFs already in AskDesk need "Reprocess" for the letter fix. The live workspace was not touched
+- [ ] Playwright, web tests and Groq were not run (no web file changed)
+- [ ] Owner: approve D98
+
+## Scanned tables and numbered rules (2026-12-26, D97)
+- [x] 30 questions on a 42-page scanned policy, local AI: 19 right before, 30 of 30 after (asked in full several times while fixing; one question failed once in between)
+- [x] 45 new questions on the same policy, first try: 34 right (12, 12 and 10 of 15). After fixes made with them in view: 15, 15 and 12 of 15. They are no longer unseen
+- [x] Calendar set (58 questions): all 58 right in three full runs. Search is unchanged
+- [x] Older questions on 27 PDFs: 22 of 22 and 15 of 16
+- [x] Tests: API 3729 passed, 0 failed, 39 skipped (Docker, four parts one after the other)
+- [ ] Known misses: "Can I run a business in the hostel?" (not found, the rule is there), "penalty for tearing library books" (says misconduct, not the penalty), "medicines prescribed by a doctor" (sometimes not found)
+- [x] The 30 questions and the calendar set were asked once more on the final code: 30 of 30 and 58 of 58. The 45 newer and the older questions were not repeated after the last small change
+- [ ] **Scanned documents already in AskDesk must be reprocessed** to get the better reading. The live workspace was not touched
+- [ ] Playwright, web tests and Groq were not run (no web file changed)
+- [ ] Owner: approve D97
+
+## Exact days, whole lists (2026-12-26, D96)
+- [x] New fixed question set about the real calendar (58 rows in private/eval, answers worked out by a separate script): 31 of 58 right before, 56 of 58 after, local AI. The two others were fixed and asked again: right. The 58 were not all repeated after that last fix
+- [x] Without any AI, code answers 53 of the 58, all right; 5 go to the AI
+- [x] Search before the change: every needed page was found (recall 1.0), so the search was not changed
+- [x] Tests: API 3660 passed, 0 failed, 39 skipped (Docker, four parts one after the other; two at once used up the memory)
+- [ ] The rules were made with these 58 questions in view: new questions will score lower
+- [ ] Playwright, web tests and Groq were not run (no web file changed)
+- [ ] Owner: approve D96
+
+## Conditions, parts, periods and clock times (2026-12-25, D95)
+- [x] The owner's list R01 to R15 on the real calendar, local AI: 8 of 16 questions right before, 16 of 16 now. 16 more in other words: 11 at first, 16 after fixes (so they are no longer unseen)
+- [x] Older questions on 27 PDFs: 22 of 22 (21 before), 15 of 16 (14), 48 of 53 (46). After that one regression was fixed (Convocation 2028) and asked again
+- [x] Tests: API 3586 passed, 0 failed, 39 skipped (Docker); web 250 passed, 2 skipped (one worker: with more the laptop is too slow and tests time out)
+- [ ] Still open: exam session timings in January 2027 ("could not check"); a question that needs the AI takes 30 to 100 seconds on the laptop
+- [ ] Playwright and Groq were not run
+- [ ] Owner: approve D95; try new PDFs and new questions
+
+## One day, and the rule itself (2026-12-25, D94)
+- [x] Local AI, same questions as D93: 22 questions on 2 PDFs 21 right (19 before), 16 control questions 14 (12), 52 older questions 45 (39). The control questions were used to find errors this time, so they are no longer untouched
+- [x] After these runs five more fixes; only the questions they touch were asked again, all right: OD travel, CGPA 7.5, cyclone holidays, the sum of 25%, the seed grant name
+- [x] Tests: full suite API 3516 passed, 0 failed, 39 skipped (Docker). After one last small fix only the 7 test files around it ran again: 300 passed. The 5 old failures are fixed
+- [ ] Still wrong or unclear: exam session timings in January 2027 (now "could not check"), "when do the exams start?" and "when is the registration complete?" (one of two possible readings)
+- [ ] Playwright was not run
+- [ ] New control questions are needed for the next measurement
+- [ ] Owner: approve D93 and D94; push
+
+## A short question for a small AI (2026-12-25, D93)
+- [x] 22 questions about 2 college PDFs (attendance, on-duty), local AI: 19 right, 8 before. Prompt and rules were tuned on these
+- [x] 16 control questions about 3 other PDFs: 12 right, 10 before. Afterwards one more rule ("does not mention" is no answer) and only 3 of them asked again: the trip abroad is right now
+- [x] 52 older questions: 39 right, 30 before (automatic grade; "is 25th a holiday?" and "Monday ko chutti hai?" pass it with a poor answer)
+- [x] Tests: API 3473 passed, 5 failed, 39 skipped (Docker). Four are the old ones below. The fifth, test_email_sending, depends on the order of the files; it fails in the same order without this change
+- [ ] Still "not found": how many leaves, exam during an open appeal, 15% + 10% OD, 65% and appeal, CGPA 7.5 and seed grant
+- [ ] The check refuses the CGPA the student wrote (7.5): right answer hidden
+- [ ] New wrong answer in the control: in whose name the seed grant is released
+- [ ] Owner: approve D93; push
+
+## Table rows that answered another question (2026-12-25, D92)
+- [x] Test of the search and answers alone on 27 college PDFs, 53 old pilot questions, local AI (qwen2.5:3b): reading 26/26, search 44/46, right answers 25/46, "not found" 4/7
+- [x] The 5 wrong answers written by code are gone or corrected: 2 are right now, 1 says that it covers the even semester only, 2 go to the AI, which still fails on them
+- [x] The same 53 questions after the fix: 31 right (29 before). One false "another date" (Republic Day) seen there was fixed afterwards; 7 date questions were asked again, not all 53
+- [x] Tests: API 3425 passed, 4 failed, 39 skipped (Docker). The 4 fail on the code before this change too
+- [ ] Those 4: test_ask_limits (2, AI calls of a follow-up) and test_demo_journeys (2)
+- [ ] Still wrong, written by the AI: next holiday, "is 25th a holiday?", exams on 15 January 2027, Convocation 2028
+- [ ] Right answers hidden by the citation check: not looked at yet
+- [ ] Owner: approve D92; commit
+
+## The AI engine (2026-12-24, D90)
+- [x] `ANSWER_ENGINE=ai`: an AI plans, reads, writes and verifies; code checks quotes, sums, permissions and limits (services/ai_rag). No rule of plan.py, request.py or evidence.py reads the question on this way (tested: they are not called)
+- [x] OpenAI and Claude as providers, off until `ALLOW_PAID_LLM=true`
+- [x] `python -m app.evals.engine_benchmark` runs both engines on the same questions: accuracy, coverage, unsupported answers, calls, time, cost. 19 questions with other wordings in private/eval/engine_questions.jsonl
+- [x] Tests: API 3367 passed, 0 failed, 1 skipped (Linux, not the project's Docker image); 89 are new, with a scripted AI
+- [x] First runs with real models (Groq, 24 Dec 2026), cut short by the free daily limits. classic, gpt-oss-20b, 19 questions: 14 right; it misses freely worded ones. ai engine: 1 of 2 right with gpt-oss-20b, 1 of 5 with gpt-oss-120b, about 10,000 tokens and 20 to 120 s a question (classic: 0 to 11,000 tokens, 1 to 27 s)
+- [x] Fixed after them, tested offline only: right claims deleted by a word check, a printed total called a sum, the neighbour piece not read, waiting for the limit per minute, a false "nothing found" note
+- [ ] NOT PROVED BETTER yet: run the benchmark again when the free limits are back. The default stays `classic`
+- [ ] The staff page "Check an answer" gets the plan and the evidence in its data (`ai`), but does not show them yet
+- [ ] Owner: run the benchmark; then decide the default (D90)
+
+## The evaluation of 8 questions (2026-12-24, D89)
+- [x] False exam date: "It was first set for 12 November" was copied from the example in our prompt (answer_v8.txt) and accepted because the working-day table has a 12 in November. A date now needs a record about the same thing (services/claims.py)
+- [x] Both semesters' working days with sums, printed totals and the difference; the assessment marks deadline; the Student Affairs events in every wording tried
+- [x] "Scan the academic calendar for anomalies" went to the AI since D88 (our own regression); code answers it again
+- [x] The evaluation says the PDF prints 29.04.2026 and 04.01.2026. Its text and its page image print 29.04.2027, Thursday, and 04.01.2027, Monday; both are right, so they are not flagged. Misprints like these are tested on invented calendars
+- [x] 189 saved replies of real AI models checked again: the new check removes nothing from them (it was tuned on them, so new wordings can still surprise)
+- [x] Tests: API 3278 passed, 0 failed, 1 skipped (Linux, not the project's Docker image). Web code is unchanged since D88. Playwright was not run
+- [ ] The example in the prompt is unchanged: a new prompt version (v9) needs a run with real models first
+- [ ] Not checked with a real Groq or Ollama model after this change
+- [ ] Owner: approve D89; check the 8 questions in the app; commit; push
+
+## Facts, form and judgement (2026-12-24, D88)
+- [x] The live failure ("... starting dates, ending dates, and weekdays for all four periods") is fixed at its cause: words about how to answer are no longer looked up as facts (services/request.py)
+- [x] Table facts need no AI: they are answered with every provider down and with the daily AI limit used up; a half that was found is shown with the missing part named and "Ask a coordinator"
+- [x] A date that looks wrong is flagged beside its own record; a question about records is never answered with a report about the whole document
+- [x] The AI gets each chosen row with its table title (its semester); an answer line with the dates of another row is removed, also when there is no plan; code checks its own answer (`proved`)
+- [x] "Check an answer" also shows the wishes about the form, the final route and which AI models did not answer and why
+- [x] The brief for this work says the calendar prints 29.04.2026 for CLA-2 (even). It prints 29.04.2027, Thursday, which is right. The warning is tested on an invented misprint
+- [x] Tests: API 3229 passed, 1 skipped, run on the files in this folder (Linux, not the project's Docker image); web 250 passed on the project's Node 24. Playwright was not run
+- [ ] Not checked with a real Groq or Ollama model
+- [ ] Owner: approve D88; restart api and worker; commit; push
+
+## Lost facts in questions with several parts (2026-12-24, D87)
+- [x] Reproduced on the real amended calendar with the owner's question (feedback window and examination registration, both semesters, "Give the exact starting and ending dates"): the reader, the pieces and the rows were right; the answer had 1 of 4 date ranges
+- [x] Causes: the planner read "starting" and "ending dates" as two more facts and gave up; a cell named word for word in the question replaced the planner's rows, so the feedback rows were not pointed out to the AI (they were in its text, inside long lists); nothing compared the AI's answer with the facts code had found
+- [x] Fixed: the question is answered from the rows without AI; when an AI is needed, found facts are always given to it and never lost; dates of a neighbouring row are removed; weekdays in ranges come from the calendar; an open part makes the answer PARTIAL
+- [x] "Check an answer" also shows who answered and why, and every AI reply with its sources
+- [x] Tests: 74 new (63 of them fail on the old code, 40 are random unseen PDFs). API 3172 passed, 1 skipped (Linux, not the project's Docker image). Web 247 passed, 1 failed (Insights BOM test; it fails without this change too on that machine). Playwright was not run
+- [x] Owner's 45 calendar questions: 32 of 34 right, 0 wrong, same as before. 138 questions on 30 unseen PDFs of other kinds: code answered none, so none wrong
+- [ ] Not checked with a real Groq or Ollama model: the AI was scripted in these tests
+- [ ] Owner: approve D87; commit; push
+
+## Forensic audit of PDF answers (2026-12-24, D85 + D86)
+- [x] Root causes traced on a real calendar, not guessed: column names lost on continuation pages (D85) and in two-row headers (D86); one busy minute at Groq sent questions to the small local AI; no check of dates over a whole document; wrong reasons for "not found"
+- [x] Questions a table can answer are now answered from its rows by code, without AI: one date or several, CLA-1 to CLA-3, all meetings of a series, everything between two milestones, day counts, totals and differences, wrong dates. Anything that does not fit exactly goes to the AI
+- [x] "Check an answer" shows the status (COMPLETE, PARTIAL, CONFLICT, NOT_AVAILABLE), a trace ID and the facts that were looked up; `python -m app.trace_document` shows how a PDF was read
+- [x] Before code answers, every document the reader may see is searched for another date of the same thing; both dates are then shown with the names of the documents (status CONFLICT)
+- [x] Tests: the 3,039 API tests of the morning in parts (Windows, and Docker for scanned pages), then every test file near answering again on the final code: 931 passed, 1 skipped (23 of them in Docker); repo checks 39 passed; web 245 passed, 2 skipped. Playwright was not run
+- [x] 45 student questions on the calendar, without any AI: 32 of 34 answered right, 0 wrong, 2 left to the AI; 11 of 11 questions that are not in the document were not answered. 129 more trick questions found 2 wrong answers, both fixed. A look at the demo screen found 4 more faults (old and new date not named, letterhead read as an event, false weekday warning, a conflict with another year), all fixed
+- [x] Live app after the reload of the calendar (same ID, 341 pieces, 211 dates): the owner's tests A to F complete and right in about 1 second each, without AI; G correctly "not found". These ran as a separate program on the real database, not through the login screen
+- [x] Not the model, not Top-K: no model, prompt or search number was changed
+- [x] Owner's request: 31 old documents deleted, only the amended calendar stays (backup in private/backups)
+- [ ] Owner: approve D85 and D86; push
+- [ ] Code answers help with tables of dates and totals. Contracts, papers and free text still need the AI, and the small local AI is weak on hard questions
+
+## Final engineering prompt (2026-12-23, D83 + D84)
+- [x] Answers: every asked part has its own line or is named as missing ("Partial answer"); left-out table rows and second dates are added by code; sums always shown; mid-term dates never given as the regular exam; amended calendar before the old one
+- [x] Screens: library, past chats, staff overview, activity log, start page with last chats and documents, document search and categories, "Changes a part of", common questions and most used documents, "Try again"
+- [x] docs/ARCHITECTURE.md with every API endpoint
+- [x] Search on all question sets (no fact lost): owner's 11 questions 0.917 of the facts reach the AI (0.887 before), deep set 0.984 (same), pilot 1.0 (same), demo 0.982 (same)
+- [x] Tests on the final code: API 2803 passed, 39 skipped (repo-file tests run on the host: 39 passed); web 245 passed, 2 skipped; full Playwright matrix (phone and PC, Chromium and WebKit): 173 passed, 6 skipped, 5 failed. The 5: one was the laptop out of memory, four were the student test's old expectation about source 1; test fixed, both tests then pass on all four sizes
+- [x] Owner's 11 hard questions with real free Groq models: 7 right (result-date conflict, one office's events, sums, no subject-wise timetable, meetings, department events ...), some of them on the day's code before the last fixes
+- [ ] NOT verified with a Groq model after the last fixes (daily limits used up): own-01 (odd/even comparison; gpt-oss-120b right, gpt-oss-20b took the mid-term dates, fixed since), own-06 (even-semester timeline), own-09 (all assessment deadlines), own-10, own-11
+- [ ] The small local model (qwen2.5:3b, used when Groq's day is over) answers none of these 5 completely: it gives a part, and mostly names what is missing. Not good enough for hard questions
+- [ ] Owner: approve D83 and D84; Reprocess the published documents (tables over several pages keep their column names only after that); push
+
+## No daily question limit (2026-12-23, owner's request, D82)
+- [x] 15 questions a day removed for logged-in accounts; the laptop goes on with the local AI when Groq's free answers are used up (2 of 2 real answers right, 13-45 s each)
+- [ ] Owner: `docker compose up -d api worker` once, so the laptop's new server setting is loaded; set a daily number again before many students use the online server
+
+## Any PDF (2026-12-23, owner's request "like ChatGPT or Claude", D81)
+- [x] Reads columns, tables without lines, boxes, charts with numbers, scans and unreadable fonts in the right order; limits against hostile pages
+- [x] The AI reads whole documents when they fit, reads on before "not found", and looks again for a part that is missing; sums are checked by code; answer-v8
+- [x] Cut answers: shorter thinking by default, one more try, never half a sentence
+- [x] Random PDFs (9 kinds, new facts and layouts per seed; `evals/README.md`): facts in the AI's sources 0.91-0.94 before, 0.974 now on tuned seeds 11-13 and on unseen seeds 21-22 (184 questions); the rest are sums, whose result is not printed in a document
+- [x] Real AI answers on random PDFs: tuned seeds 38 of 38 (old code: 15 of 19 on seed 11); unseen seeds 23 of 24. The one miss (a lone digit in a chart) was then fixed and is right on a second run
+- [x] Real college questions (deep set, 16 of 38 asked with gpt-oss-120b before Groq's daily limit): 14 right. Search on all older sets: no fact lost
+- [x] Tests (2026-12-23): API 2677 passed, 39 skipped (repo-file tests run on the host: 39 passed); after one last fix the 590 tests it touches were run again; web 229 passed, 2 skipped; Playwright quality + csp: 28 passed, 4 failed on a loose text match in "check an answer" (17 sources now), test fixed, the 4 pass (the full matrix was not run)
+- [ ] Not verified: deep-03 (compare both semesters) with the final settings. Its missing date now reaches the AI, but all three Groq daily limits were used up. deep-07 stays wrong (a second date in another document)
+- [ ] Answers with the final settings (short thinking, bigger source space) were checked on 6 random-PDF questions only: repeat the answer runs when the limit is back
+- [ ] Owner: approve D81; add GROQ_MODELS to `.env`; Reprocess the published documents to give them the new reading; push
+
+## RAG repair (2026-12-22, owner's failed questions, D80)
+- [x] Root causes found by tracing real questions: our own check deleted right answers; table rows did not know their semester; other years' calendars crowded the sources
+- [x] Fixed: day counts, lists line by line, table titles, named documents first, question parts, answer-v7, honest "not found" reasons
+- [x] Staff page "Check an answer" (Insights): every step behind one answer; off in production by default
+- [x] 38 real questions, same Groq models: 21 → 35 correct, wrong "not found" 10 → 1 of 33, completeness 0.565 → 0.941 (private report; tuned on these questions)
+- [x] Tests: API 2610 passed, 39 skipped (repo-file tests run on the host: 39 passed); web 229 passed, 2 skipped; Playwright quality + csp specs 32 passed on phone and PC, Chromium and WebKit (the full matrix was not run)
+- [x] Reprocessed all 28 published pilot documents (2026-12-22, owner's yes): 28 swapped, 0 failed, no word lost; live search: facts in the sources 0.855 → 0.978 on the 38 questions, older sets the same or better except MRR 0.804 → 0.768 on the 22-row test set (the right page still reaches the AI in every row)
+- [ ] Owner: approve D80; decide about the old AY 2026-27 calendar that is published beside the amended one
+- [ ] 5 older pilot test rows with answer-v7 (pilot-079, 085, 099, 216, 220): stopped at Groq's daily limit
+
+## Real emails through Brevo (2026-12-22, owner's request)
+- [x] EMAIL_PROVIDER=brevo (D79), as in QueueGate; Mailpit stays the default; tests can't send real mail
+- [x] Owner copied the settings; one real reset mail arrived (2026-12-22). On the laptop its link opens only there
+- [x] API suite: 2502 passed, 39 skipped (repo-file tests run on the host: 39 passed)
 
 ## Panel review (2026-12-22): Principal Engineering Review Panel
 - [x] Eight-role review with findings tables: docs/review/PANEL-REVIEW.md (scorecard 7.4/10)

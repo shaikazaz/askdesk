@@ -13,6 +13,10 @@ audited; the document stays published and nothing is shown half-done):
 - **DO7:** a scan with a tiny text layer (a page number, "Scanned with ...") was never OCR'd;
   now such pages are.
 
+- **D80 (2026-12-22):** the rows and later parts of a table now carry the table's title ("Even
+  Semester - AY 2026-27"). This changes documents whose tables have a title, so the list below (made
+  before it) is too short: reprocess all published documents.
+
 ## What reprocessing would change in the pilot workspace (dry run, 17 Dec 2026)
 
 Made by a one-off comparison in 9C2 (the new parser's chunks against the stored ones; nothing

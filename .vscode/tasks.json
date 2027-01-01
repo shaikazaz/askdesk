@@ -1,0 +1,72 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "AskDesk: start everything (Docker)",
+      "type": "shell",
+      "command": "docker compose up -d",
+      "problemMatcher": []
+    },
+    {
+      "label": "AskDesk: stop everything (data is kept)",
+      "type": "shell",
+      "command": "docker compose stop",
+      "problemMatcher": []
+    },
+    {
+      "label": "Data: start PostgreSQL, Redis and Mailpit",
+      "type": "shell",
+      "command": "docker compose up -d postgres redis mailpit",
+      "problemMatcher": []
+    },
+    {
+      "label": "Backend: start the API and the worker (Docker)",
+      "type": "shell",
+      "command": "docker compose up -d api worker",
+      "problemMatcher": []
+    },
+    {
+      "label": "Backend: show the API log",
+      "type": "shell",
+      "command": "docker compose logs -f --tail 50 api",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Frontend: start the web app (Docker)",
+      "type": "shell",
+      "command": "docker compose up -d web",
+      "problemMatcher": []
+    },
+    {
+      "label": "Frontend: start Vite without Docker",
+      "type": "shell",
+      "command": "npm run dev",
+      "options": { "cwd": "${workspaceFolder}/frontend" },
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Test: backend (pytest)",
+      "type": "shell",
+      "command": "docker compose run --rm api python -m pytest",
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Test: frontend (Vitest)",
+      "type": "shell",
+      "command": "docker compose run --rm --no-deps web npm test",
+      "options": { "cwd": "${workspaceFolder}/frontend" },
+      "group": "test",
+      "problemMatcher": []
+    },
+    {
+      "label": "Check: Python style (ruff)",
+      "type": "shell",
+      "command": "uv run ruff check --config pyproject.toml . ../evaluation ../database",
+      "options": { "cwd": "${workspaceFolder}/backend" },
+      "problemMatcher": []
+    }
+  ]
+}

@@ -71,7 +71,7 @@ G3 Weekly review CSV: 20 random answers with the model and prompt version hidden
 H. Evals
 H1 A public demo dataset (in the repo) and a private pilot dataset (in private/, never in Git). Categories: factual, table, replaced_version, date_reasoning, unanswerable, near_miss, canary, injection. A dev/test split, with the test file frozen by checksum.
 H2 hit@5 and MRR. The judge is a different local Ollama model (dev set only). The test set is graded by hand through a CSV.
-H3 Reports v1 and v2 in evals/reports; CI runs the offline tests, including canaries.
+H3 Reports v1 and v2 in evaluation/reports; CI runs the offline tests, including canaries.
 
 I. Security and privacy
 I1 IDOR (404), XSS-safe rendering, CSRF, prompt-injection and SQL-injection tests.

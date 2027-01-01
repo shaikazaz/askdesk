@@ -8,9 +8,12 @@ on:
     branches: [main]
     # Only when code or dependencies change (docs-only pushes don't spend CI minutes).
     paths:
-      - "apps/**"
+      - "backend/**"
+      - "frontend/**"
+      - "database/**"
+      - "evaluation/scripts/**"
       - "docker-compose.yml"
-      - "infra/**"
+      - "infrastructure/**"
       - ".github/workflows/**"
       - ".gitleaksignore"
       - ".trivyignore.yaml"
@@ -47,7 +50,7 @@ jobs:
         with:
           version: "0.13.6"
           enable-cache: true
-          cache-dependency-glob: apps/api/uv.lock
+          cache-dependency-glob: backend/uv.lock
 
       - name: gitleaks (full Git history; secrets redacted in the log)
         if: success() || failure()
@@ -57,14 +60,14 @@ jobs:
             "$GITLEAKS_IMAGE" git /repo --redact --no-banner --exit-code 1 \
             --gitleaks-ignore-path /repo/.gitleaksignore
 
-      - name: Bandit (apps/api, medium and high severity)
+      - name: Bandit (backend, medium and high severity)
         if: success() || failure()
-        working-directory: apps/api
-        run: uvx "bandit==${BANDIT_VERSION}" -r app scripts -ll -q
+        working-directory: backend
+        run: uvx "bandit==${BANDIT_VERSION}" -r app scripts ../evaluation/scripts ../database/migrations -ll -q
 
       - name: pip-audit (production packages from uv.lock)
         if: success() || failure()
-        working-directory: apps/api
+        working-directory: backend
         run: |
           uv export --frozen --no-dev --no-emit-project --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
           uvx "pip-audit==${PIP_AUDIT_VERSION}" -r "$RUNNER_TEMP/requirements.txt" \
@@ -72,7 +75,7 @@ jobs:
 
       - name: npm audit (production packages, high and critical)
         if: success() || failure()
-        working-directory: apps/web
+        working-directory: frontend
         run: npm audit --omit=dev --audit-level=high
 
       - name: Semgrep OSS (python, typescript, react, secrets; no metrics)
@@ -82,14 +85,14 @@ jobs:
             --config p/python --config p/typescript --config p/react --config p/secrets \
             --severity ERROR --error \
             --exclude node_modules --exclude dist --exclude playwright-report --exclude test-results \
-            apps
+            backend frontend evaluation database
 
       - name: Trivy fs (dependencies and secrets, HIGH/CRITICAL)
         if: success() || failure()
         run: |
           docker run --rm -v "$PWD:/src" -w /src "$TRIVY_IMAGE" fs \
             --scanners vuln,secret --severity HIGH,CRITICAL --exit-code 1 \
-            --ignorefile .trivyignore.yaml --skip-dirs apps/web/node_modules --no-progress .
+            --ignorefile .trivyignore.yaml --skip-dirs frontend/node_modules --no-progress .
 
       - name: Trivy config (Dockerfiles and compose, HIGH/CRITICAL)
         if: success() || failure()

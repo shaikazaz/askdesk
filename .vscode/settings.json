@@ -1,0 +1,40 @@
+{
+  "editor.formatOnSave": false,
+  "files.eol": "\n",
+  "files.insertFinalNewline": true,
+  "files.exclude": {
+    "**/__pycache__": true,
+    "**/.pytest_cache": true,
+    "**/.ruff_cache": true,
+    "**/.venv": true,
+    "**/node_modules": true,
+    "**/dist": true,
+    "frontend/test-results": true,
+    "frontend/playwright-report": true,
+    "frontend/e2e-screenshots": true,
+    "evaluation/anypdf": true,
+    ".hallmark": true
+  },
+  "search.exclude": {
+    "**/*.lock": true,
+    "**/package-lock.json": true,
+    "frontend/src/api/schema.d.ts": true,
+    "backend/openapi.json": true,
+    "backend/app/data/common_passwords.txt": true,
+    "evaluation/reports": true
+  },
+  "files.watcherExclude": {
+    "**/.venv/**": true,
+    "**/node_modules/**": true
+  },
+  "[python]": {
+    "editor.defaultFormatter": "charliermarsh.ruff",
+    "editor.formatOnSave": true,
+    "editor.rulers": [100]
+  },
+  "ruff.configuration": "${workspaceFolder}/backend/pyproject.toml",
+  "python.defaultInterpreterPath": "${workspaceFolder}/backend/.venv/Scripts/python.exe",
+  "python.analysis.extraPaths": ["${workspaceFolder}/backend", "${workspaceFolder}"],
+  "python.testing.pytestEnabled": true,
+  "python.testing.cwd": "${workspaceFolder}/backend"
+}

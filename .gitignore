@@ -10,7 +10,12 @@ private/
 .venv
 __pycache__
 .pytest_cache
+*.egg-info
 coverage
+
+# Local uploads and runtime files (Docker keeps them in named volumes)
+storage/
+uploads/
 
 # Node / frontend
 node_modules
@@ -23,8 +28,27 @@ playwright-report
 e2e-screenshots
 
 # Local-only extra CA certificates (e.g. antivirus HTTPS scanning)
-infra/certs/*.crt
-infra/certs/*.pem
+infrastructure/certs/*.crt
+infrastructure/certs/*.pem
 
 # Hallmark design-tool records (9D): local only
 .hallmark/
+
+# Random test PDFs (evaluation/scripts/anypdf.py): made again from a seed
+evaluation/anypdf/
+
+# Database dumps and local databases
+*.dump
+*.sql.gz
+*.sqlite
+*.sqlite3
+
+# Tool caches and editor/OS files
+.ruff_cache/
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+!.vscode/tasks.json
+.idea/
+.DS_Store
+Thumbs.db

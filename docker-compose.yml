@@ -17,7 +17,7 @@ services:
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-askdesk}
       POSTGRES_DB: ${POSTGRES_DB:-askdesk}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run apps/api/scripts/make_env.py to create .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Run backend/scripts/make_env.py to create .env}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
@@ -47,9 +47,9 @@ services:
 
   api:
     build: &api_build
-      context: ./apps/api
+      context: ./backend
       additional_contexts:
-        certs: ./infra/certs
+        certs: ./infrastructure/certs
     image: askdesk-api-dev
     # Come back after a crash (9B.1: the worker once died with "Cannot allocate memory"
     # inside watchfiles and stayed down for hours). `docker compose stop` still stops it.
@@ -62,6 +62,11 @@ services:
       SMTP_HOST: mailpit
       SMTP_PORT: "1025"
       OLLAMA_BASE_URL: http://host.docker.internal:11434
+      # D82, laptop only: no early stop for the whole server. When Groq's free answers are used
+      # up, the local Ollama model goes on for free. Production keeps its cap (80 calls a day).
+      LLM_GLOBAL_DAILY_CAP: ${LLM_GLOBAL_DAILY_CAP:-100000}
+      # /app first; / makes `python -m evaluation.scripts.run` find /evaluation
+      PYTHONPATH: "/app:/"
       WATCHFILES_FORCE_POLLING: "true"
       # Uploaded files: one named volume shared by the api (writes) and the worker (reads).
       STORAGE_DIR: /data/uploads
@@ -69,17 +74,22 @@ services:
       FIXTURES_DIR: /fixtures
       # Fictional public demo documents, loaded by `python -m app.seed_demo`.
       DEMO_DOCS_DIR: /demo_docs
+    # watchfiles starts the server again when Python files change, as for the worker. When the
+    # watcher itself dies, the container ends and Docker starts it again. `uvicorn --reload` left
+    # the server running without a watcher, on old code (DECISIONS D102).
     command: >-
       sh -c "alembic upgrade head &&
-      uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --no-access-log
-      --reload --reload-dir app --reload-dir migrations"
+      exec watchfiles --filter python
+      'uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --no-access-log'
+      app /database/migrations"
     volumes:
-      - ./apps/api:/app
+      - ./backend:/app
+      - ./database/migrations:/database/migrations:ro
       - uploads:/data/uploads
       - ./tests/fixtures:/fixtures:ro
-      - ./demo_docs:/demo_docs:ro
+      - ./database/seeds/demo_docs:/demo_docs:ro
       # Eval questions and reports (SPEC H1): public set + the private pilot set (never in Git).
-      - ./evals:/evals
+      - ./evaluation:/evaluation
       - ./private/eval:/private_eval
     ports:
       - "127.0.0.1:8000:8000"
@@ -114,7 +124,7 @@ services:
       "celery -A app.worker.celery_app worker --beat --schedule /tmp/celerybeat-schedule --loglevel=INFO --concurrency=1"
       app
     volumes:
-      - ./apps/api:/app
+      - ./backend:/app
       - uploads:/data/uploads
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -136,19 +146,19 @@ services:
 
   web:
     build:
-      context: ./apps/web
+      context: ./frontend
       additional_contexts:
-        certs: ./infra/certs
+        certs: ./infrastructure/certs
     image: askdesk-web-dev
     environment:
       VITE_API_PROXY_TARGET: http://api:8000
       VITE_USE_POLLING: "true"
     volumes:
-      - ./apps/web:/app
+      - ./frontend:/app
       - /app/node_modules  # keep the Linux node_modules from the image
-      # The API schema, at the same relative path as in the repo (../api/openapi.json),
+      # The API schema, at the same relative path as in the repo (../backend/openapi.json),
       # for `npm run gen:api` (typed API client).
-      - ./apps/api/openapi.json:/api/openapi.json:ro
+      - ./backend/openapi.json:/backend/openapi.json:ro
     ports:
       # Only this laptop by default. To open the app from your phone on the same Wi-Fi,
       # set WEB_BIND=0.0.0.0 in .env (and COOKIE_SECURE=false), then `docker compose up -d`.
@@ -174,6 +184,7 @@ services:
       SMTP_STARTTLS: "false"
       SMTP_USER: ""
       SMTP_PASSWORD: ""
+      BREVO_API_KEY: ""
       EMAIL_FROM: AskDesk E2E <no-reply@askdesk.local>
       LLM_PROVIDERS: fake
       SEARCH_REWRITE_PROVIDERS: fake
@@ -217,9 +228,10 @@ services:
       sh -c "python scripts/e2e_setup.py &&
       uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --no-access-log"
     volumes:
-      - ./apps/api:/app
+      - ./backend:/app
+      - ./database/migrations:/database/migrations:ro
       - e2e-uploads:/data/e2e-uploads
-      - ./demo_docs:/demo_docs:ro
+      - ./database/seeds/demo_docs:/demo_docs:ro
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 3s
@@ -243,7 +255,7 @@ services:
     environment: *e2e_env
     command: celery -A app.worker.celery_app worker --loglevel=WARNING --concurrency=1
     volumes:
-      - ./apps/api:/app
+      - ./backend:/app
       - e2e-uploads:/data/e2e-uploads
     depends_on:
       api-e2e:
@@ -254,9 +266,9 @@ services:
     profiles: [e2e]
     image: askdesk-web-dev
     build:
-      context: ./apps/web
+      context: ./frontend
       additional_contexts:
-        certs: ./infra/certs
+        certs: ./infrastructure/certs
     environment:
       VITE_API_PROXY_TARGET: http://api-e2e:8000
       # SPEC I2: the browser tests run with the CSP enforced (zero violations expected).
@@ -264,7 +276,7 @@ services:
     # The production build, served by `vite preview` (same /api proxy as dev).
     command: sh -c "npx vite build --outDir /tmp/dist-e2e --emptyOutDir && npx vite preview --host 0.0.0.0 --outDir /tmp/dist-e2e"
     volumes:
-      - ./apps/web:/app
+      - ./frontend:/app
       - /app/node_modules
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:4173/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
@@ -280,10 +292,10 @@ services:
   playwright:
     profiles: [e2e]
     build:
-      context: ./apps/web
+      context: ./frontend
       dockerfile: e2e.Dockerfile
       additional_contexts:
-        certs: ./infra/certs
+        certs: ./infrastructure/certs
     image: askdesk-playwright
     environment:
       E2E_BASE_URL: http://web-e2e:4173
@@ -292,7 +304,7 @@ services:
       E2E_TOTP_SECRET: E2ETESTONLYTOTPSECRETAAAAAAAAAAA
       CI: ${CI:-}
     volumes:
-      - ./apps/web:/app
+      - ./frontend:/app
       - /app/node_modules
     ipc: host  # Chromium needs more shared memory than Docker's default 64 MB
     depends_on:
