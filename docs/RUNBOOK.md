@@ -23,6 +23,26 @@ in a browser, security headers, the 1 MB / 21 MB request limits and the visitor'
 About 6.5 GB at most; a server with 8 GB or more is comfortable, 4 GB works if Ollama is the
 only big one. Every image is available for normal (amd64) and ARM servers.
 
+## Free hosting (no server, D112)
+The public demo in one small container on Render's free plan (`render.yaml`,
+`infrastructure/deployment/render/`), with Neon (PostgreSQL), Upstash (Redis), Cloudflare
+Workers AI (bge-m3) and Groq. The rest of this file is for a server of your own.
+
+1. **Neon:** new project, region Singapore. Copy the connection string with *connection pooling
+   off*.
+2. **Upstash:** new Redis database. Copy the address that starts with `rediss://`.
+3. **Cloudflare:** copy the account ID; make an API token with only the *Workers AI* permission.
+4. **Render:** New > Blueprint > this repository. Type the five secrets there, nowhere else.
+
+Every start runs the migrations, adds missing demo documents and writes the original files again
+(`app/demo_server.py`). A merge to main is deployed when CI is green. Roll back: Render >
+Events > Rollback.
+
+- Measured on a laptop with Render's reported limits: 221 MB at most (512 MB allowed) in the
+  first start; 81 seconds to wake up with 0.1 CPU.
+- Render stops a free service after about 15 minutes without visitors.
+- No worker: no uploads and no emails. Old guest data is deleted by the API (`RETENTION_IN_API`).
+
 ## Steps only the owner can do
 1. **A server** (Prompt 10 decides which; see `private/prompts/notes-for-prompt-10.md`):
    Ubuntu 24.04, 4 GB+ RAM, 30 GB+ disk, a public IP. In the provider's firewall open TCP 80,

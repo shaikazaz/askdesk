@@ -105,6 +105,7 @@ export function PrivacyPage() {
 
       <Section title="Outside services">
         <ul className="list-disc pl-6">
+          <li>Cloudflare (search service, only on the public demo): gets your question, to find the matching parts of the documents. Not your email or name.</li>
           <li>Groq (AI service): gets your question and parts of the documents, to write the answer. For a follow-up question it also gets your last few questions and answers in this chat. Not your email or name.</li>
           <li>Gemini (Google’s AI service): may be used only for the public demo with made-up documents, never for your college’s data. Google may use demo questions to improve its products.</li>
           <li>An email service (Brevo or Gmail, set by the server’s owner): sends AskDesk’s emails to your address, such as confirm email, reset password and new-login alerts.</li>

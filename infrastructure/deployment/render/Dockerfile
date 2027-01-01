@@ -51,7 +51,10 @@ COPY database/migrations/ /database/migrations/
 COPY database/seeds/demo_docs/ /demo_docs/
 COPY backend/app ./app
 # Compiled ahead of time: a free server has little CPU, and it starts again after every sleep
-RUN python -m compileall -q app /database/migrations && chmod 755 /usr/local/bin/askdesk-start
+# (the base image ships Python's own library uncompiled).
+RUN python -m compileall -q -x 'test|idlelib|lib2to3' /usr/local/lib/python3.13 \
+    && python -m compileall -q app /database/migrations \
+    && chmod 755 /usr/local/bin/askdesk-start
 ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \

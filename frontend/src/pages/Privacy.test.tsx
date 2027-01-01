@@ -23,6 +23,7 @@ describe('privacy page', () => {
     expect(within(table).getByText('365 days')).toBeInTheDocument()
     expect(within(table).getByText('24 hours after the session ends')).toBeInTheDocument()
     expect(screen.getByText(/Groq/)).toHaveTextContent('question')
+    expect(screen.getByText(/Cloudflare/)).toHaveTextContent('question')
     expect(screen.getByText(/Gemini/)).toHaveTextContent('public demo')
     // 9C P8: what the code really does
     expect(screen.getByText(/Gemini/)).toHaveTextContent('Google may use demo questions')
