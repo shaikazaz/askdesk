@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from fastapi import Request
 
 from app.core.config import FAKE, Settings
+from app.core.logging import get_logger
 from app.providers.base import EmailMessage
 from app.providers.fakes import FakeEmailSender
 
@@ -37,7 +38,17 @@ class CeleryMailer:
         return False
 
 
+class NoMailer:
+    """EMAIL_PROVIDER=none: a demo-only server sends no email (guests have no address)."""
+
+    async def send(self, message: EmailMessage, *, escalation_id: str | None = None) -> bool:
+        get_logger("app.mail").warning("email_not_sent", reason="EMAIL_PROVIDER=none")
+        return False
+
+
 def make_mailer(settings: Settings) -> Mailer:
+    if settings.EMAIL_PROVIDER == "none":
+        return NoMailer()
     return FakeEmailSender() if settings.EMAIL_PROVIDER == FAKE else CeleryMailer()
 
 

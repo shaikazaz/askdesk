@@ -1,5 +1,6 @@
 """FastAPI app factory. Run with: uvicorn app.main:create_app --factory"""
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -49,6 +50,7 @@ from app.services.mail import make_mailer
 from app.services.rag.generation.model_budget import ModelBudget
 from app.services.rag.generation.prompts import load_prompt
 from app.services.rag.ingestion.ingest_queue import CeleryIngestQueue
+from app.services.retention_loop import retention_loop
 
 API_VERSION = "0.1.0"
 
@@ -64,7 +66,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         get_logger("app").info("startup", env=settings.ENV)
         async with app.state.sessionmaker() as session:  # 9E E5: the public server is demo-only
             await ensure_demo_only(session, settings)
+        cleanup = (
+            asyncio.create_task(retention_loop(app.state.sessionmaker, settings))
+            if settings.RETENTION_IN_API
+            else None
+        )
         yield
+        if cleanup is not None:
+            cleanup.cancel()
+            await asyncio.gather(cleanup, return_exceptions=True)
         await app.state.redis.aclose()
         await app.state.engine.dispose()
         get_logger("app").info("shutdown")

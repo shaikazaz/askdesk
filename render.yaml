@@ -1,0 +1,60 @@
+# The free public demo on Render (docs/RUNBOOK.md, "Free hosting"). No secret is in this file:
+# Render asks for the values marked "sync: false" and makes the "generateValue" ones itself.
+services:
+  - type: web
+    name: askdesk-demo
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    dockerfilePath: ./infrastructure/deployment/render/Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: ENV
+        value: production
+      - key: DATABASE_URL # Neon, the direct address (connection pooling off)
+        sync: false
+      - key: REDIS_URL # Upstash, rediss://...
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: CLOUDFLARE_ACCOUNT_ID
+        sync: false
+      - key: CLOUDFLARE_API_TOKEN # only the "Workers AI" permission
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: TOTP_ENCRYPTION_KEY
+        generateValue: true
+      - key: EMBED_PROVIDER
+        value: cloudflare
+      - key: LLM_PROVIDERS
+        value: groq
+      - key: GROQ_MODELS
+        value: openai/gpt-oss-20b,openai/gpt-oss-120b,qwen/qwen3.8-27b
+      - key: SEARCH_REWRITE_PROVIDERS
+        value: groq
+      - key: SEARCH_REWRITE_GROQ_MODEL
+        value: qwen/qwen3.8-27b
+      - key: EMAIL_PROVIDER
+        value: none
+      - key: RETENTION_IN_API
+        value: "true"
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: TRUSTED_PROXY_IPS
+        value: 127.0.0.1
+      - key: DEMO_WORKSPACE_SLUG
+        value: demo
+      - key: ALLOW_PRIVATE_WORKSPACES
+        value: "false"
+      - key: DAILY_REQUEST_CAP
+        value: "35"
+      - key: LLM_GLOBAL_DAILY_CAP
+        value: "80"
+      - key: DEMO_DAILY_CAP
+        value: "10"
+      - key: CSP_MODE
+        value: report-only
