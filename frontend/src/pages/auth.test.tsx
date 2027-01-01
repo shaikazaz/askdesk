@@ -257,6 +257,7 @@ describe('login page at / and route guards', () => {
     const first = renderAt('/')
     expect(await screen.findByRole('button', { name: 'Start the demo' })).toBeInTheDocument()
     expect(screen.queryByLabelText('Password')).toBeNull()
+    expect(document.title).toBe('Demo - AskDesk')
     first.unmount()
 
     mockApi({ 'GET /me': json(makeMe({ is_guest: true })) })

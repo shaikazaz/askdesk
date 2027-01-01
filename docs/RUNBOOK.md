@@ -24,6 +24,8 @@ About 6.5 GB at most; a server with 8 GB or more is comfortable, 4 GB works if O
 only big one. Every image is available for normal (amd64) and ARM servers.
 
 ## Free hosting (no server, D112)
+Live at https://askdesk-demo.onrender.com. A merge to `main` deploys by itself when CI is green.
+
 The public demo in one small container on Render's free plan (`render.yaml`,
 `infrastructure/deployment/render/`), with Neon (PostgreSQL), Upstash (Redis), Cloudflare
 Workers AI (bge-m3) and Groq. The rest of this file is for a server of your own.
@@ -63,7 +65,6 @@ Run these on the server (SSH), as a normal user that may use Docker.
    ```bash
    git clone https://github.com/shaikazaz/askdesk.git && cd askdesk
    ```
-   (The repo is private: use a GitHub deploy key or a fine-grained read-only token.)
 3. Make `.env` with fresh random secrets (never printed), then edit it:
    ```bash
    python3 backend/scripts/make_env.py --example infrastructure/deployment/env.production.example
