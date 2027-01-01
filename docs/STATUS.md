@@ -7,6 +7,14 @@ Exceptions, asked for by the owner: new screens on 2026-12-23 (D84), a simpler a
 ## Current
 Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fixed or decided (DECISIONS D63-D74, pending the owner), and the Groq checks from 8B are run. The building work is finished. Then the Principal Engineering Review Panel (2026-12-22): docs/review/PANEL-REVIEW.md, 9 small fixes, D75-D78. Next: the owner's hand check (docs/HUMAN-CHECKS.md), the decisions table, then hosting and the deploy (Prompt 10).
 
+## The public demo on free hosting (2027-01-02, D112)
+- [x] The repository is public; the release branch is merged into main
+- [x] One small container for Render, with Neon, Upstash and Cloudflare Workers AI; 221 MB at most under a 512 MB limit
+- [x] Tried locally in production mode: first start, a restart with an empty disk, a verified answer, a Groq answer with sources, limits per visitor
+- [ ] Owner: the accounts and the secrets in Render (docs/RUNBOOK.md, "Free hosting")
+- [ ] The live link tested, then added to the README and to GitHub
+- [ ] Cloudflare's own bge-m3 was tested with fake replies only; the first real call is the first deploy
+
 ## Clear folders and guides (2026-12-29, D110)
 - [x] Frontend, backend, database, evaluation and infrastructure are separate folders; the RAG pipeline is one package in the backend
 - [x] New guides: codebase, frontend, backend, RAG pipeline, database, evaluation, local setup, troubleshooting; new README; VS Code tasks

@@ -36,6 +36,19 @@ SAFE_FREE_DAILY_LLM_CALLS = 90
 WEAK_DB_PASSWORDS = frozenset({"changeme", "change-me", "askdesk", "password", "postgres", ""})
 
 
+def asyncpg_url(value: str) -> str:
+    """The address a hosted PostgreSQL shows (postgresql://...?sslmode=require), in the form
+    SQLAlchemy's asyncpg driver needs. Every other address is returned unchanged."""
+    if not value.startswith(("postgres://", "postgresql://")):
+        return value
+    url = make_url("postgresql" + value[value.index("://") :]).set(drivername="postgresql+asyncpg")
+    query = dict(url.query)
+    query.pop("channel_binding", None)  # libpq only
+    if "sslmode" in query:
+        query["ssl"] = query.pop("sslmode")
+    return url.set(query=query).render_as_string(hide_password=False)
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=_REPO_ROOT_ENV,
@@ -62,13 +75,21 @@ class Settings(BaseSettings):
     # available the student gets a clear message, not an answer of another, weaker model.
     # Offline mode: LLM_PROVIDERS=ollama. true: the next providers and models are tried too.
     LLM_FALLBACK: bool = False
-    EMBED_PROVIDER: Literal["ollama", "fake"] = "ollama"
-    EMAIL_PROVIDER: Literal["smtp", "brevo", "fake"] = "smtp"
+    EMBED_PROVIDER: Literal["ollama", "cloudflare", "fake"] = "ollama"
+    # "none": no email at all, for a demo-only server (guests have no email address).
+    EMAIL_PROVIDER: Literal["smtp", "brevo", "none", "fake"] = "smtp"
+    # A server without a Celery worker: the API itself runs the retention jobs (SPEC I4).
+    RETENTION_IN_API: bool = False
     OLLAMA_BASE_URL: str = "http://host.docker.internal:11434"
     OLLAMA_CHAT_MODEL: str = "qwen2.5:3b"
     OLLAMA_JUDGE_MODEL: str = "llama3.2:3b"
     OLLAMA_EMBED_MODEL: str = "bge-m3"
     EMBED_DIM: int = 1024
+    # EMBED_PROVIDER=cloudflare: bge-m3 at Cloudflare Workers AI, for a server too small for
+    # Ollama. Only for the public demo (texts leave the server).
+    CLOUDFLARE_ACCOUNT_ID: str = Field(default="", pattern=r"^([0-9a-f]{32})?$")
+    CLOUDFLARE_API_TOKEN: SecretStr | None = None
+    CLOUDFLARE_EMBED_MODEL: str = "@cf/baai/bge-m3"
     GROQ_API_KEY: SecretStr | None = None
     # llama-3.1-8b-instant was retired (HTTP 404 model_not_found, 2026-12-16). gpt-oss-20b
     # answered the owner's 10 questions correctly, Q4 (version test) included.
@@ -389,6 +410,11 @@ class Settings(BaseSettings):
             )
         return self
 
+    @field_validator("DATABASE_URL", mode="before")
+    @classmethod
+    def _hosted_database_url(cls, value: object) -> object:
+        return asyncpg_url(value) if isinstance(value, str) else value
+
     @field_validator("TOTP_ENCRYPTION_KEY", mode="before")
     @classmethod
     def _empty_totp_key_means_unset(cls, value: object) -> object:
@@ -396,7 +422,8 @@ class Settings(BaseSettings):
         # production refuses (_no_dev_totp_key_in_production).
         if value is None or (isinstance(value, str) and not value.strip()):
             return DEV_TOTP_ENCRYPTION_KEY
-        return value
+        # Hosts that generate secrets use plain base64 (+ and /); Fernet needs - and _.
+        return value.translate(str.maketrans("+/", "-_")) if isinstance(value, str) else value
 
     @field_validator("TOTP_ENCRYPTION_KEY")
     @classmethod
@@ -438,11 +465,13 @@ class Settings(BaseSettings):
             password = self.SMTP_PASSWORD.get_secret_value() if self.SMTP_PASSWORD else ""
             if self.SMTP_USER.startswith("your-") or password.startswith("your-"):
                 problems.append("SMTP_USER or SMTP_PASSWORD is an example placeholder")
+        if self.EMAIL_PROVIDER == "none" and self.ALLOW_PRIVATE_WORKSPACES:
+            problems.append("EMAIL_PROVIDER=none is only for the public demo")
         if self.EMAIL_PROVIDER == "brevo":
             key = self.BREVO_API_KEY.get_secret_value() if self.BREVO_API_KEY else ""
             if not key or key.startswith("your-"):
                 problems.append("BREVO_API_KEY is empty or the .env.example placeholder")
-        if self.EMAIL_PROVIDER != FAKE and ".local" in self.EMAIL_FROM.lower():
+        if self.EMAIL_PROVIDER not in (FAKE, "none") and ".local" in self.EMAIL_FROM.lower():
             problems.append("EMAIL_FROM is the dev sender address")
         if "your-name" in self.APP_BASE_URL.lower():
             problems.append("APP_BASE_URL is the example placeholder (your-name...)")
@@ -464,6 +493,12 @@ class Settings(BaseSettings):
             value = secret.get_secret_value() if secret is not None else ""
             if provider in self.LLM_PROVIDERS and (not value or value.startswith("your-")):
                 problems.append(f"{name} is empty or the .env.example placeholder")
+        if self.EMBED_PROVIDER == "cloudflare":
+            token = self.CLOUDFLARE_API_TOKEN
+            if not self.CLOUDFLARE_ACCOUNT_ID or not (token and token.get_secret_value()):
+                problems.append("CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN are needed")
+            if self.ALLOW_PRIVATE_WORKSPACES:
+                problems.append("EMBED_PROVIDER=cloudflare is only for the public demo")
         if not self.TRUSTED_PROXY_IPS:
             problems.append(
                 "TRUSTED_PROXY_IPS is empty (behind Caddy every visitor would share one IP for"

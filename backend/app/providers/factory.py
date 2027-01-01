@@ -11,6 +11,7 @@ from app.core.config import FAKE, Settings
 from app.providers.base import EmailSender, Embedder, LLMClient, ProviderNotAvailableError
 from app.providers.brevo import BrevoEmailSender
 from app.providers.chain import LLMChain
+from app.providers.cloudflare import CloudflareEmbedder
 from app.providers.fakes import FakeEmailSender, FakeEmbedder, FakeLLM
 from app.providers.ollama import OllamaEmbedder
 from app.providers.openai_compat import (
@@ -43,6 +44,7 @@ LLM_BUILDERS: dict[str, Callable[[Settings], LLMClient]] = {
 EMBEDDER_BUILDERS: dict[str, Callable[[Settings], Embedder]] = {
     FAKE: lambda s: FakeEmbedder(dim=s.EMBED_DIM),
     "ollama": OllamaEmbedder.from_settings,
+    "cloudflare": CloudflareEmbedder.from_settings,
 }
 EMAIL_BUILDERS: dict[str, Callable[[Settings], EmailSender]] = {
     FAKE: lambda s: FakeEmailSender(),

@@ -1640,3 +1640,12 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Tests:** the same 2,956 as before the move. test_ci_files.py and test_prod_files.py check the new paths.
 **Interview Q1:** *How do you know that moving 400 files broke nothing?* The same number of tests passed before and after, the app started, and no test was removed or made weaker.
 **Interview Q2:** *Why one backend and not several services?* One developer, one small server, one database. Clear modules give the order; several services would only add network calls and deployments.
+
+## The public demo on free hosting (D112, 2027-01-02)
+**Feature/why:** recruiters need a link. The full stack needs about 6.5 GB; free hosts give 512 MB.
+**How it works:** the heavy parts moved to free services: the embedding model to Cloudflare, PostgreSQL to Neon, Redis to Upstash. One container is left with Caddy (web app, headers) and the API. `app/demo_server.py` runs the migrations, adds missing demo documents and writes the original files again, because the disk is empty after every restart.
+**Files:** `app/demo_server.py` (`is_complete`, `restore_files`, `prepare`), `app/providers/cloudflare.py`, `app/services/retention_loop.py`, `infrastructure/deployment/render/`, `render.yaml`.
+**What needed care:** without a worker nobody deleted old guest data, which the privacy page promises, so the API does it every hour. A visitor can send a false X-Forwarded-For; Caddy replaces it with the address from the host's edge.
+**Tests:** `test_free_hosting.py`.
+**Interview Q1:** *How did you get a 6.5 GB stack into 512 MB?* I measured what used the memory. The model was the biggest part, so it runs as a service; the API and Caddy need about 220 MB.
+**Interview Q2:** *What happens when the free server restarts?* The data is in PostgreSQL. The start compares file hashes, so it writes the files again without reading the PDFs or calling the AI.
