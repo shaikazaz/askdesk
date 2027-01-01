@@ -272,3 +272,4 @@ Full review: docs/review/PANEL-REVIEW.md.
 | # | Decision | Why |
 |---|---|---|
 | D112 | **The owner asked for the deploy on 2027-01-02, after the Oracle sign-up failed.** The public demo runs on Render (free plan), Neon, Upstash and Cloudflare Workers AI instead of one VM (SPEC J1-J3). Cloudflare embeddings and `EMAIL_PROVIDER=none` are refused in production when private workspaces are allowed. Uploads, emails and the Celery worker are not part of it. The VM setup stays. | Azure for Students is not allowed for a graduate, and Ollama's 3 GB fit on no free host without a card. |
+| D113 | **Approved by the owner, 2027-01-02.** Live demo only: 30 demo starts an hour per address (was 5) and 50 AI calls a day for all visitors (was 10). The message of a limit says how long the wait is. | People in one office share one address, and ten AI calls are used up by two or three visitors. One visitor can still use a large part of the 50 (D75). |

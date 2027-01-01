@@ -1647,6 +1647,7 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **Files:** `app/demo_server.py` (`is_complete`, `restore_files`, `prepare`), `app/providers/cloudflare.py`, `app/services/retention_loop.py`, `infrastructure/deployment/render/`, `render.yaml`.
 **What needed care:** without a worker nobody deleted old guest data, which the privacy page promises, so the API does it every hour. A visitor can send a false X-Forwarded-For; Caddy replaces it with the address from the host's edge.
 **Found on the live site:** the home page was a login that no visitor can use. `VITE_PUBLIC_DEMO=true`, set only in the demo image, makes `HomePage` (`pages/auth.tsx`) show the demo.
-**Tests:** `test_free_hosting.py`, `auth.test.tsx`.
+**Limits (D113):** five demo starts an hour per address blocked the owner after a few tests. The demo allows 30 now and 50 AI calls a day; `wait_message` (`core/ratelimit.py`) says how long the wait is.
+**Tests:** `test_free_hosting.py`, `auth.test.tsx`, `test_guest.py`.
 **Interview Q1:** *How did you get a 6.5 GB stack into 512 MB?* I measured what used the memory. The model was the biggest part, so it runs as a service; the API and Caddy need about 220 MB.
 **Interview Q2:** *What happens when the free server restarts?* The data is in PostgreSQL. The start compares file hashes, so it writes the files again without reading the PDFs or calling the AI.

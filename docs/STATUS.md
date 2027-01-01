@@ -15,6 +15,7 @@ Prompt 9G done (2026-12-22): every finding of the 2026-12-18 morning check is fi
 - [x] Live at https://askdesk-demo.onrender.com: an answer with sources, the source window, a question without an answer, a document page
 - [x] The home page of the demo server offers the demo (it showed a login that no visitor can use)
 - [x] The real Cloudflare, Neon and Upstash services work together
+- [x] 30 demo starts an hour per address, 50 AI calls a day; the limit message says how long the wait is (D113)
 
 ## Clear folders and guides (2026-12-29, D110)
 - [x] Frontend, backend, database, evaluation and infrastructure are separate folders; the RAG pipeline is one package in the backend

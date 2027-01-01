@@ -43,6 +43,8 @@ Events > Rollback.
 - Measured on a laptop with Render's reported limits: 221 MB at most (512 MB allowed) in the
   first start; 81 seconds to wake up with 0.1 CPU.
 - Render stops a free service after about 15 minutes without visitors.
+- Limits for visitors are in `render.yaml`: 30 demo starts an hour per address and 50 AI calls a
+  day for everybody (D113). Groq's free allowance is shared with other uses of the same key.
 - No worker: no uploads and no emails. Old guest data is deleted by the API (`RETENTION_IN_API`).
 
 ## Steps only the owner can do

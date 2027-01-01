@@ -6,6 +6,7 @@ import datetime as dt
 import pytest
 from sqlalchemy import select
 
+from app.core import ratelimit
 from app.core.security import utcnow
 from app.models import RefreshToken, User
 from tests.auth_helpers import csrf, log_in, make_guest
@@ -79,6 +80,14 @@ async def test_guest_sessions_are_limited_per_ip(db_client, demo, settings):
     blocked = await db_client.post("/auth/guest")
     assert blocked.status_code == 429
     assert int(blocked.headers["Retry-After"]) >= 1
+
+
+@pytest.mark.parametrize(
+    ("seconds", "text"),
+    [(1, "wait a moment"), (60, "wait a moment"), (61, "about 2 minutes"), (1319, "22 minutes")],
+)
+def test_the_limit_message_says_how_long_to_wait(seconds, text):
+    assert text in ratelimit.wait_message(seconds)
 
 
 async def test_no_demo_workspace_means_no_guest(db_client, db_session):
