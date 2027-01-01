@@ -13,4 +13,4 @@ Not in this folder, on purpose:
   `docker compose` looks for them.
 - The Dockerfiles are in `backend/` and `frontend/`, beside the code they pack.
 
-How to deploy: [docs/RUNBOOK.md](../docs/RUNBOOK.md). AskDesk is not publicly deployed yet.
+How to deploy: [docs/RUNBOOK.md](../docs/RUNBOOK.md). The live demo: https://askdesk-demo.onrender.com

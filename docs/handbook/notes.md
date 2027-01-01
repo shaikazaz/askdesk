@@ -1646,6 +1646,7 @@ For each one I removed the original fix by hand, saw the test fail, and restored
 **How it works:** the heavy parts moved to free services: the embedding model to Cloudflare, PostgreSQL to Neon, Redis to Upstash. One container is left with Caddy (web app, headers) and the API. `app/demo_server.py` runs the migrations, adds missing demo documents and writes the original files again, because the disk is empty after every restart.
 **Files:** `app/demo_server.py` (`is_complete`, `restore_files`, `prepare`), `app/providers/cloudflare.py`, `app/services/retention_loop.py`, `infrastructure/deployment/render/`, `render.yaml`.
 **What needed care:** without a worker nobody deleted old guest data, which the privacy page promises, so the API does it every hour. A visitor can send a false X-Forwarded-For; Caddy replaces it with the address from the host's edge.
-**Tests:** `test_free_hosting.py`.
+**Found on the live site:** the home page was a login that no visitor can use. `VITE_PUBLIC_DEMO=true`, set only in the demo image, makes `HomePage` (`pages/auth.tsx`) show the demo.
+**Tests:** `test_free_hosting.py`, `auth.test.tsx`.
 **Interview Q1:** *How did you get a 6.5 GB stack into 512 MB?* I measured what used the memory. The model was the biggest part, so it runs as a service; the API and Caddy need about 220 MB.
 **Interview Q2:** *What happens when the free server restarts?* The data is in PostgreSQL. The start compares file hashes, so it writes the files again without reading the PDFs or calling the AI.

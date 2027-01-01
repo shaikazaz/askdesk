@@ -7,8 +7,12 @@ documents. It has a React frontend, a FastAPI backend, and PostgreSQL with pgvec
 every sentence of the AI against its source. When the documents don't hold the answer, AskDesk is
 built to say so instead of guessing.
 
-It runs locally. There is no public demo, there are no real users yet, and it is not ready for
-production.
+### [Try the live demo](https://askdesk-demo.onrender.com)
+
+No account needed: press **Start the demo** and ask a question. The server is free and sleeps when
+nobody uses it, so the first page can take a minute or two to open. After that it is fast.
+
+The demo is a showcase with fictional documents. There are no real users yet.
 
 ![An answer with its sources](docs/screenshots/answer.png)
 
@@ -71,6 +75,7 @@ these documents and can invent a date.
 | Documents | pdfplumber, python-docx, Tesseract OCR |
 | Tests | pytest, Vitest, Playwright, axe |
 | Infrastructure | Docker Compose, Caddy, GitHub Actions |
+| Live demo | Render, Neon (PostgreSQL), Upstash (Redis), Cloudflare Workers AI (`bge-m3`), Groq |
 
 ## Architecture
 
@@ -307,8 +312,8 @@ These ran on the fictional demo documents with earlier versions of the pipeline.
 
 ### Software tests
 
-Last full run, 2026-12-29: backend 2,956 passed, 0 failed, 40 skipped (they need files outside the
-container; CI runs them). Frontend 204 passed. The browser tests (Playwright) were not run on this version.
+Full run in GitHub Actions, 2027-01-01: backend 2,998 passed, 21 skipped. Frontend 204 passed.
+Browser tests (Playwright, phone and desktop, Chromium and WebKit) 146 passed, 6 skipped. None failed.
 
 ## Security
 
@@ -323,8 +328,7 @@ workflow runs gitleaks, Bandit, pip-audit, npm audit, Semgrep and Trivy. Details
   the right words can pass.
 - **An answer can leave out a condition.** Some answers about the FF re-examination omitted its
   weightage rule.
-- The full browser test matrix and the 20-question calendar benchmark have not been run on the
-  current version.
+- The 20-question calendar benchmark has not been run on the current version.
 - Quality depends on the document, on what the search finds and on how complex the question is.
   Poor scans and unusual table layouts are the hardest.
 - The same question can get a differently worded answer. Python completes lists, but it cannot
@@ -332,11 +336,10 @@ workflow runs gitleaks, Bandit, pip-audit, npm audit, Semgrep and Trivy. Details
 - Small local models give clearly weaker answers than the Groq models.
 - Groq's free tier has request and token limits, so heavy use can pause answers.
 - Labels such as "Tentative" are found only when they are printed in brackets.
-- The app is not publicly deployed yet.
+- The live demo has daily limits, sleeps when unused, and has no uploads or accounts.
 
 ## Future improvements
 
-- Deploy the public demo.
 - Score the full benchmark again, and add documents from more colleges.
 - Check comparisons for missing fields, as lists are checked today.
 - Check that a reason or condition belongs to the rule it is given for.
@@ -356,5 +359,4 @@ workflow runs gitleaks, Bandit, pip-audit, npm audit, Semgrep and Trivy. Details
 
 ## Credits
 
-Built by [shaikazaz](https://github.com/shaikazaz) with AI-assisted development (Claude Code),
-reviewed and directed by the author. Licence: [MIT](LICENSE).
+Built by [shaikazaz](https://github.com/shaikazaz). Licence: [MIT](LICENSE).

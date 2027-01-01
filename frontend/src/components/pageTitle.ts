@@ -22,6 +22,8 @@ const TITLES: readonly (readonly [string, string])[] = [
 ]
 
 export function titleFor(path: string): string {
+  // the public demo server's home page is the demo (pages/auth.tsx, HomePage)
+  if (path === '/' && import.meta.env.VITE_PUBLIC_DEMO === 'true') return titleFor('/demo')
   const found = TITLES.find(([pattern]) => matchPath(pattern, path))
   return `${found ? found[1] : 'Page not found'} - AskDesk`
 }
