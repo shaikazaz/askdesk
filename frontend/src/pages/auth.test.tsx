@@ -8,6 +8,7 @@ import { json, makeMe, mockApi, renderAt } from '../test/render'
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
   vi.restoreAllMocks()
   resetHttpStateForTests()
   localStorage.clear()
@@ -248,6 +249,19 @@ describe('login page at / and route guards', () => {
     expect(banner).toHaveTextContent("Fictional college. Don't type real personal information.") // 9E E4
     expect(banner).toHaveTextContent('Demo date: 17 Dec 2026.') // 9F: the demo's fixed date
     expect(api.calls.some((r) => r.url.endsWith('/auth/guest') && r.method === 'POST')).toBe(true)
+  })
+
+  it('the public demo server offers the demo at "/", and the chat to a running session', async () => {
+    vi.stubEnv('VITE_PUBLIC_DEMO', 'true')
+    mockApi({})
+    const first = renderAt('/')
+    expect(await screen.findByRole('button', { name: 'Start the demo' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Password')).toBeNull()
+    first.unmount()
+
+    mockApi({ 'GET /me': json(makeMe({ is_guest: true })) })
+    renderAt('/')
+    await waitFor(() => expect(window.location.pathname).toBe('/chat'))
   })
 
   it('a logged-out visitor of /chat is sent to the login page', async () => {

@@ -11,6 +11,8 @@ WORKDIR /app
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ .
+# the home page offers the demo: this server has no accounts
+ENV VITE_PUBLIC_DEMO=true
 RUN npm run build
 
 FROM python:3.13.18-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS python

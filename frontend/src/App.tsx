@@ -13,6 +13,7 @@ import { SkeletonRows } from './components/ui'
 import {
   DemoPage,
   ForgotPasswordPage,
+  HomePage,
   LoginPage,
   NotFoundPage,
   ResetPasswordPage,
@@ -66,7 +67,7 @@ export function AppRoutes() {
       <ReauthProvider />
       <Suspense fallback={LOADING}>
         <Routes>
-          <Route path="/" element={<LoginPage />} />
+          <Route path="/" element={<HomePage />} />
           <Route path="/w/:slug/login" element={<LoginPage />} />
           <Route path="/w/:slug/signup" element={<SignupPage />} />
           <Route path="/w/:slug/forgot-password" element={<ForgotPasswordPage />} />

@@ -40,7 +40,8 @@ function AuthCard({ title, children }: { title: string; children: ReactNode }) {
 }
 
 // The public demo: made-up documents, no account. It is not promoted on the login page; share
-// the link /demo with someone who has no college email.
+// the link /demo with someone who has no college email. On the public demo server, which has no
+// accounts at all, it is the home page (HomePage below).
 export function DemoPage() {
   const demo = useStartDemo()
   const navigate = useNavigate()
@@ -59,6 +60,21 @@ export function DemoPage() {
       </div>
     </AuthCard>
   )
+}
+
+// VITE_PUBLIC_DEMO=true (only the public demo server): "/" offers the demo, not a login that
+// nobody there can use.
+export function HomePage() {
+  const { data: me, isPending } = useMe()
+  if (import.meta.env.VITE_PUBLIC_DEMO !== 'true') return <LoginPage />
+  if (isPending) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center">
+        <Spinner label="Loading" />
+      </div>
+    )
+  }
+  return me ? <Navigate to="/chat" replace /> : <DemoPage />
 }
 
 export function LoginPage() {
