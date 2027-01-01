@@ -14,6 +14,7 @@ Keys hold hashes, not raw emails, so Redis never stores personal data in clear t
 import datetime as dt
 import hashlib
 import ipaddress
+import math
 import time
 from zoneinfo import ZoneInfo
 
@@ -25,6 +26,13 @@ from app.core.errors import AppError
 TOO_MANY = "Too many requests. Please wait a moment and try again."
 LOCKED = "Too many failed attempts. Please try again later."
 KOLKATA = ZoneInfo("Asia/Kolkata")
+
+
+def wait_message(seconds: int) -> str:
+    """Says how long the wait is when it is more than a minute."""
+    if seconds <= 60:
+        return TOO_MANY
+    return f"Too many requests. Please try again in about {math.ceil(seconds / 60)} minutes."
 
 
 def client_ip(request: Request) -> str:
@@ -66,7 +74,7 @@ async def hit(redis: Redis, name: str, ident: str, limit: int, window_seconds: i
         count, _ = await pipe.execute()
     if count > limit:
         retry_after = window_seconds - int(now) % window_seconds
-        raise RateLimited(retry_after)
+        raise RateLimited(retry_after, wait_message(retry_after))
 
 
 class RateLimited(AppError):

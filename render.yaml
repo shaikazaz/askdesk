@@ -54,7 +54,9 @@ services:
         value: "35"
       - key: LLM_GLOBAL_DAILY_CAP
         value: "80"
-      - key: DEMO_DAILY_CAP
-        value: "10"
+      - key: DEMO_DAILY_CAP # AI calls a day for all visitors together
+        value: "50"
+      - key: GUEST_SESSIONS_PER_IP_PER_HOUR # one office often shares one address
+        value: "30"
       - key: CSP_MODE
         value: report-only
