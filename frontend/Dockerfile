@@ -1,6 +1,6 @@
 # Dev image for the Vite dev server. Code is bind-mounted at /app by docker compose;
 # node_modules stays inside the container (an anonymous volume), never the Windows copy.
-FROM node:24-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8
+FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 
 # 9F: Debian security updates (the weekly image scan found fixed CVEs in the base image)
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
