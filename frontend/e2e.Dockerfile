@@ -1,7 +1,7 @@
 # Browser tests (Playwright) for the docker compose "e2e" profile. The official image has
 # Chromium and WebKit with their system libraries. Keep its version equal to
 # @playwright/test in package-lock.json.
-FROM mcr.microsoft.com/playwright:v1.66.0-noble
+FROM mcr.microsoft.com/playwright:v1.66.1-noble
 
 # Optional extra CA certificates from infrastructure/certs (see its README), as in the web image.
 COPY --from=certs . /tmp/extra-certs/
